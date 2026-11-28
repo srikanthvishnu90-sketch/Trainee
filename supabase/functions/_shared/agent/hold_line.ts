@@ -51,11 +51,11 @@ const ASK_WORD = /\bfind\b(?!\s+out\b)|\b(?:search|look for|look up|dig up|pull 
 const BOUNDARY_CLAUSE = /\b(?:don'?t|dont|do not|never|no need to)\b[^,.;:!?\u2014\u2013]*/gi;
 // (review of #884, B2: and nothing else is asked or said beside it: what is left outside the boundary's clause is only the hold's
 // own words, so "don't submit it yet, change the cover letter first", "don't apply yet. I got the offer from Ramp!" are not holds;
-// nor is "I'll submit it myself": that boundary is theirs to act on)
+// nor is "I'll submit it myself", whose remainder is their own act)
 const FILLER = new Set(["stop", "hold", "on", "off", "wait", "pause", "freeze", "please", "pls", "plz", "ok", "okay", "now", "for", "yet", "just", "actually", "hey", "hmm", "um", "thanks", "thank", "you", "everything", "anything", "all", "right", "sec", "second", "minute", "moment", "a", "until", "till", "i", "say", "so", "tell", "me", "go", "ahead", "it", "that", "this", "up", "there", "no", "not", "and", "but", "still"]);
 export function holdAsk(message: string, boundary: Boundary | null): boolean {
   const m = String(message ?? "").replace(/[’`]/g, "'");
-  if (!boundary || !HOLD_WORD.test(m) || m.includes("?") || /\bmyself\b|\bmy ?self\b/i.test(m)) return false;
+  if (!boundary || !HOLD_WORD.test(m) || m.includes("?")) return false;
   const rest = m.replace(BOUNDARY_CLAUSE, " ");
   if (ASK_WORD.test(rest)) return false;
   return (rest.toLowerCase().match(/[\p{L}']+/gu) ?? []).every((w) => FILLER.has(w.replace(/'s$/, "")));

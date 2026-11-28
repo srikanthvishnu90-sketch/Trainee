@@ -541,3 +541,9 @@ Deno.test("r12i-9 a pointer at a list the turn dropped goes, and code's entry-ro
   eq(floorReply({ ...o, reply: "Which of these roles sounds best?\n\n1. Help desk technician\n2. Data entry clerk" }), null, "the list is still shown");
   eq(floorReply({ ...o, reply: "They're hiring mostly through agencies here. Nothing has been sent or applied to." }), null, "a pronoun alone is kept content");
 });
+Deno.test("r12i-9 a 'which role sounds best' pointer with no roles shown goes, and nothing of the model's left but questions gets the routes line", () => {
+  const ROUTES = "General career knowledge, not postings: people moving into computer and IT work commonly start as IT support or help desk technician, technical or customer support at a software company, data entry or records clerk, or QA tester.";
+  const o = { dropped: true, droppedText: "People moving into computer work commonly start as IT support, help desk technician, or data entry clerk.", codeLines: [] as string[], message: "i bag groceries and want a computer job, look for me", emptyQuery: "help desk", count: 0, anyFound: false, routes: ROUTES, nextStep: SEARCH_AGAIN };
+  const out = floorReply({ ...o, reply: 'The search for "help desk" returned 0 postings. Which role sounds best to you?' })!;
+  ok(out && !/Which role sounds best/.test(out) && /^I searched for roles and found 0 postings\./.test(out) && /commonly start as IT support or help desk technician/.test(out), out);
+});

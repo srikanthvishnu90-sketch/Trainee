@@ -1316,3 +1316,6 @@ model now reaches for a lookup or a search where it did not, and the reply guard
     reports the search with its query quoted is code's searched line instead (the query is never restated as written, review B1 of
     4908e3df7), and a pointer at a list the turn dropped ("Which of these roles sounds best?") goes, with code's entry-route line after
     what was kept. A list the reply still shows, and a bare pronoun, are kept. Line: `agent/floor_reply.ts` amendKept.
+  - Probe 2 at c052f5ac8 (H034): "Which role sounds best to you?" after the roles were dropped, beside only code's searched line. The
+    pointer now also reads "which role/option/one … sounds/looks/fits"; and when nothing of the model's is left but questions, code's
+    entry-route line follows.

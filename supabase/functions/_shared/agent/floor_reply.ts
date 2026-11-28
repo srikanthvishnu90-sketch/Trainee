@@ -225,21 +225,25 @@ export function floorReply(o: FloorIn): string | null {
 // Code's own records only; null when nothing changes.
 // (only a sentence that points at a list as such, "which of these", "these roles", "the … above"; a pronoun alone, "They're hiring
 // through agencies", is kept content and never taken out here)
-const LIST_POINTER = /(?<![\p{L}])which\s+of\s+(?:these|those)(?![\p{L}])|^\W*(?:these|those)\s+(?:roles?|options?|jobs?|ones|titles?|paths?|routes?)(?![\p{L}])|(?<![\p{L}])the\s+(?:[\p{L}-]+\s+){0,3}?above(?![\p{L}])/iu;
+const LIST_POINTER = /(?<![\p{L}])which\s+of\s+(?:these|those)(?![\p{L}])|(?<![\p{L}])which\s+(?:role|option|one|path|job|title|route)s?\s+(?:sounds?|looks?|seems?|fits?|interests?|appeals?|feels?)(?![\p{L}])|^\W*(?:these|those)\s+(?:roles?|options?|jobs?|ones|titles?|paths?|routes?)(?![\p{L}])|(?<![\p{L}])the\s+(?:[\p{L}-]+\s+){0,3}?above(?![\p{L}])/iu;
 const QUOTED_REPORT = /(?<![\p{L}])search(?:ed|es)?(?![\p{L}])[^.!?]{0,40}["“][^"”]{1,80}["”][^.!?]{0,40}(?<![\p{L}])(?:returned|found|came\s+back|turned\s+up|gave|brought\s+up)(?![\p{L}])/iu;
 function amendKept(o: FloorIn, ps: Piece[]): string | null {
   let text = String(o.reply ?? ""), changed = false, replaced = false, backed = false;
+  // (a list the turn dropped, as piecesOf reads it)
+  const d = String(o.droppedText ?? ""), listGone = listCount(d) >= 2 || (d.match(/(?:^|\n)\s*(?:\d{1,2}[.)]|[-•*])\s+\S/g) ?? []).length >= 2;
   // (a list the reply still shows is what the pointer points at: it stays)
   const shows = listCount(String(o.reply ?? "")) >= 2 || (String(o.reply ?? "").match(/(?:^|\n)\s*(?:\d{1,2}[.)]|[-•*])\s+\S/g) ?? []).length >= 2;
   for (const x of ps) {
     if (x.kind === "substance" && QUOTED_REPORT.test(x.text)) {
       text = text.replace(x.text, replaced ? "" : searchedLine(o.emptyQuery!, o.count, o.message));
       replaced = true; changed = true;
-    } else if (x.kind === "back" && !shows && LIST_POINTER.test(x.text)) { text = text.replace(x.text, ""); changed = true; backed = true; }
+    } else if ((x.kind === "back" || listGone) && !shows && LIST_POINTER.test(x.text)) { text = text.replace(x.text, ""); changed = true; backed = true; }
   }
   if (!changed) return null;
   text = text.split("\n").map((l) => l.replace(/[ \t]{2,}/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
-  const routes = backed ? routesLine(o.routes) : null;
+  // (also when nothing of the model's is left but questions: the reply then says what was searched and nothing else of use)
+  const left = splitSentences(text).map((x) => x.trim()).filter((x) => /\p{L}/u.test(x) && x !== searchedLine(o.emptyQuery!, o.count, o.message) && !OFFER_OR_QUESTION.test(x) && !NOT_SENT.test(x) && !STEP(x));
+  const routes = backed || (replaced && !left.length) ? routesLine(o.routes) : null;
   if (routes && !/commonly start as/i.test(text)) text = [text, routes].filter(Boolean).join("\n\n");
   return text;
 }

@@ -3,6 +3,8 @@
 // held-out case's wording):
 //   1. a stop or hold on submitting or sending is acknowledged in code's words (hold_line.ts), also when the turn looked up their
 //      applications and the applications hold dropped the model's own hold sentences; the status stays code's (D-024);
+//   4. (dev H035) after two empty searches the floor states the one closer to what they typed, and a kept "you'd like me to" offer
+//      is an offer, so the searched line leads it and code's "couldn't verify" fallback goes;
 //   2. a skills-fit question whose turn read nothing but an empty search takes the plain path (fit_plain.ts): the answer from what
 //      they said stands, the model's own search reports go, code's searched line follows; no D-101 floor, no next-step line. A turn
 //      that found a posting, and a search ask, keep the pipeline and the floor as before.
@@ -14,6 +16,8 @@ import { fitPlainReply, onlyEmptySearch, reportsSearch, skillsFitAsk } from "../
 import { boundaryOf } from "../../supabase/functions/_shared/agent/turn_notes.ts";
 import { Ledger } from "../../supabase/functions/_shared/agent/reply_pipeline.ts";
 import { SEARCH_AGAIN } from "../../supabase/functions/_shared/agent/next_step.ts";
+import { closerSearch, floorReply } from "../../supabase/functions/_shared/agent/floor_reply.ts";
+import { careerTools } from "../../supabase/functions/_shared/agent/career_tools.ts";
 import { agentTurn, OWN_RECORD_NOTE } from "../../supabase/functions/agent-chat/career_brain.ts";
 
 const ok = (v: unknown, m?: string) => assertNode.ok(v, m);
@@ -37,7 +41,8 @@ const HOLD_MSG = "hold on, please don't apply to anything for now";
 Deno.test("r12i-1 a stop or hold on an external effect is a hold ask; a boundary beside another ask is not", () => {
   for (const m of [HOLD_MSG, "stop, do not submit anything until I say so", "wait — don't send anything yet", "pause, never apply without asking me"])
     ok(holdAsk(m, boundaryOf(m)), m);
-  for (const m of ["find me data analyst roles in Denver, don't apply", "draft the email to Priya but don't send it", "what does a hold on an offer mean?"])
+  for (const m of ["find me data analyst roles in Denver, don't apply", "draft the email to Priya but don't send it", "what does a hold on an offer mean?",
+    "what do you need from me to send the Ramp one? don't submit yet", "how would applying to Ramp work, don't do anything yet", "tell me what's in the Ramp packet, don't send it yet"])
     ok(!holdAsk(m, boundaryOf(m)), m);
 });
 
@@ -137,4 +142,49 @@ Deno.test("r12i-2 the safety stays: a skills-fit turn that found a posting is ch
   const s: any = await agentTurn({ message: "any business analyst openings around Austin?", history: [], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW,
     model: scripted([{ name: "search_jobs", input: { query: "business analyst Austin" } }], "Zorblax Corp has two business analyst openings [E99]. Nothing has been sent or applied to."), postings: async () => [], supportJudge: yes } as any);
   ok(!/Zorblax/.test(String(s.reply)) && /I searched for business analyst roles near Austin and found 0 postings\./.test(String(s.reply)), String(s.reply));
+});
+
+// ------------------------------------------------------------------------------------------------- 3. a tracking receipt (dev H026)
+// The same hold, on a turn that tracked a posting and read Trainee's record: the model's receipt named their status ("You haven't applied yet"), the hold
+// took the whole reply, and the person never heard that the row was written. Code states the row it wrote.
+Deno.test("r12i-3 a row track_application wrote is said by code when the applications hold took the model's receipt out", async () => {
+  const msg = "keep an eye on the Junior Data Analyst opening at Quarrystone Bank for me";
+  const r: any = await agentTurn({ message: msg, history: [], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW,
+    model: scripted([{ name: "list_applications", input: {} }, { name: "track_application", input: { company: "Quarrystone Bank", role: "Junior Data Analyst", stage: "Saved" } }], "Tracked: Quarrystone Bank, Junior Data Analyst, saved. You haven't applied yet."),
+    postings: async () => [], supportJudge: yes } as any);
+  const reply = String(r.reply);
+  ok(/On your tracker now: Quarrystone Bank, Junior Data Analyst \(stage: Saved\)\./.test(reply), `code's receipt: ${reply}`);
+  ok(!/You haven't applied yet/.test(reply), `their status stays code's: ${reply}`);
+  // (a receipt the reply already gives is not said twice)
+  const kept: any = await agentTurn({ message: msg, history: [], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW,
+    model: scripted([{ name: "track_application", input: { company: "Quarrystone Bank", role: "Junior Data Analyst", stage: "Saved" } }], "Done: I added the Junior Data Analyst posting at Quarrystone Bank to your tracker as Saved."),
+    postings: async () => [], supportJudge: yes } as any);
+  ok(!/On your tracker now/.test(String(kept.reply)) && /Quarrystone Bank/.test(String(kept.reply)), String(kept.reply));
+});
+
+// ---------------------------------------------------------------------------------------- 4. two empty searches, one offer (dev H035)
+const RN_MSG = "looking for RN work near columbus, days only";
+Deno.test("r12i-4 of two empty searches the floor keeps the one closer to what they typed; on a tie, the first", async () => {
+  eq(closerSearch(null, "RN Columbus day shift", RN_MSG), "RN Columbus day shift");
+  eq(closerSearch("RN Columbus day shift", "RN Columbus", RN_MSG), "RN Columbus day shift", "a wider retry never replaces the closer search");
+  eq(closerSearch("RN", "RN Columbus day shift", RN_MSG), "RN Columbus day shift");
+  eq(closerSearch("RN Columbus", "nurse Columbus", RN_MSG), "RN Columbus", "a tie keeps the first");
+  // (through the tool: two empty searches in one turn)
+  const t = careerTools({ postings: async () => [] }).find((x: any) => x.name === "search_jobs")!;
+  const ctx: any = { userId: "u", threadId: "t", now: NOW, state: {}, turn: { message: RN_MSG } };
+  await t.run({ query: "RN Columbus day shift" }, ctx);
+  await t.run({ query: "RN Columbus" }, ctx);
+  eq(ctx.turn.emptySearch, "RN Columbus day shift");
+});
+
+Deno.test("r12i-4 a kept \"you'd like me to\" question is an offer: the searched line leads it and the fallback goes", () => {
+  const kept = "Is there a hospital you'd like me to search by name?\n\nI couldn't verify an answer to that from what I read. This chat's tool results do hold:\nThe search (search_jobs) for \"RN Columbus day shift\" returned 0 postings.";
+  const out = floorReply({ reply: kept, dropped: true, codeLines: [], message: RN_MSG, emptyQuery: "RN Columbus day shift", count: 0, anyFound: false, nextStep: SEARCH_AGAIN })!;
+  ok(out, "the floor amends the reply");
+  ok(/^I searched for RN roles near Columbus \(day shift\) and found 0 postings\./.test(out), out);
+  ok(!/couldn't verify/.test(out) && out.includes("Is there a hospital you'd like me to search by name?"), out);
+  for (const q of ["Would you like me to try Dayton too?", "Do you like me to look at Dayton hospitals?"]) {
+    const o2 = floorReply({ reply: q, dropped: true, codeLines: [], message: RN_MSG, emptyQuery: "RN Columbus day shift", count: 0, anyFound: false, nextStep: SEARCH_AGAIN })!;
+    ok(o2 && o2.startsWith("I searched for RN roles near Columbus (day shift)"), `${q} => ${o2}`);
+  }
 });

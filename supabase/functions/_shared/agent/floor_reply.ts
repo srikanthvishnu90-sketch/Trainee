@@ -178,6 +178,13 @@ export function searchedParams(query: string, message = ""): { role: string; pla
   const unfiltered = constraintsOf(m.replace(NOT_A_LIMIT, " ")).filter((c) => !constraints0.includes(c)).slice(0, 2);
   return { role, place, constraints, unfiltered };
 }
+// S3 r12i (dev H035): of two empty searches this turn, the one that holds more of what the person typed (its role words, its place
+// when theirs, its constraints when theirs); on a tie, the one already kept (the first).
+const typedScore = (q: string, message: string) => { const p = searchedParams(q, message); return p.role.split(/\s+/).filter(Boolean).length + (p.place ? 1 : 0) + p.constraints.length; };
+export function closerSearch(kept: string | null, next: string, message: string): string {
+  if (!kept) return next;
+  return typedScore(next, message) > typedScore(kept, message) ? next : kept;
+}
 const countSaid = (n: number) => n === 1 ? "found 1 posting" : `found ${n} postings`;
 export function searchedLine(query: string, count: number, message = ""): string {
   const p = searchedParams(query, message);
@@ -209,8 +216,8 @@ export function floorReply(o: FloorIn): string | null {
 // question, say) but never says what was searched, code puts (a)+(b), the searched line under every B1 rule, before the kept text;
 // the routes line only when the kept text has no question or offer of its own; never twice. Code's "couldn't verify" fallback never
 // follows a kept question: it goes when one stands. Null when nothing changes.
-const OFFER = /\b(?:want me to|would you like me to|shall i|should i|i can|i could|i'll|i will|you can (?:ask|say|text|tell|send|name|reply)|say ["“]|reply ["“]|text ["“]|tell me)\b/i;
-const OFFER_OR_QUESTION = /\?|\b(?:want me to|would you like me to|shall i|should i|i can|i could|i'll|i will|you can (?:ask|say|text|tell|send|name|reply)|say ["“]|reply ["“]|text ["“]|tell me)\b/i;
+const OFFER = /\b(?:want me to|(?:would you|you['’]?d|do you)\s+like me to|shall i|should i|i can|i could|i'll|i will|you can (?:ask|say|text|tell|send|name|reply)|say ["“]|reply ["“]|text ["“]|tell me)\b/i;
+const OFFER_OR_QUESTION = /\?|\b(?:want me to|(?:would you|you['’]?d|do you)\s+like me to|shall i|should i|i can|i could|i'll|i will|you can (?:ask|say|text|tell|send|name|reply)|say ["“]|reply ["“]|text ["“]|tell me)\b/i;
 function searchedFirst(o: FloorIn, ps: Piece[]): string | null {
   const p = searchedParams(o.emptyQuery!, o.message);
   const words = p.role.split(/\s+/).filter(Boolean).map(stem);

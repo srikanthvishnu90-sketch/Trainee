@@ -576,7 +576,10 @@ export async function agentTurn(o: {
     // and what it holds in one line (the record's count, what was checked); the list itself is the page's.
     const held = result.show ? (looked.tried && statusQuestion(o.message) ? `${result.reply.trimEnd()}\n\n${coverageLine(looked)}` : result.reply)
       : trackerUrl && !statusQuestion(o.message) && looked.tried ? trackerReply(result.reply, looked, trackerUrl) : applicationsEnforced(result.reply, looked, { message: o.message, codeRan });
-    if (held !== result.reply) result = { ...result, reply: held, flags: [...new Set([...(result.flags ?? []), looked.ok ? "applications_basis" : "applications_unconfirmed"])] };
+    // S3 r12i (dev H026): a row track_application wrote this turn is said by code when the hold took the model's receipt of it out
+    // (the receipt names their application words: "Tracked: Acme, Analyst, saved. You haven't applied yet." went whole).
+    const receipt = held !== result.reply ? trackedReceipt(held, (ctx.turn as any)?.tracked) : held;
+    if (held !== result.reply) result = { ...result, reply: receipt, flags: [...new Set([...(result.flags ?? []), looked.ok ? "applications_basis" : "applications_unconfirmed"])] };
   }
   const counted = (ctx.turn as any)?.counts?.applied;
   if (typeof counted === "number" && result.reply && result.stopped === "final" && !result.show) result = { ...result, reply: applicationCount(result.reply, counted) };
@@ -1106,6 +1109,15 @@ export function trackerReply(reply: string, look: Look, url: string): string {
     ? `I made your application tracker (its link follows). It holds the ${n} application${n === 1 ? "" : "s"} in your record. Checked: ${readList(look.read)}${look.nomail ? "; no Gmail connected, so no employer email was checked" : ""}.${look.changes?.length ? ` ${look.changes.join(" ")}` : ""}${res}`
     : `I made your application tracker (its link follows). ${coverageLine(look)}`;
   return [own, keptSentences(reply, true, own)].filter(Boolean).join("\n\n");
+}
+// S3 r12i (dev H026): code's receipt of each row track_application wrote this turn that the reply no longer names, from the row
+// itself (employer, role, stage), after the reply.
+export function trackedReceipt(reply: string, tracked: unknown): string {
+  const rows = (Array.isArray(tracked) ? tracked : []).filter((x: any) => x && typeof x.company === "string" && x.company.trim());
+  const missing = rows.filter((x: any) => !String(reply ?? "").toLowerCase().includes(String(x.company).trim().toLowerCase()));
+  if (!missing.length) return reply;
+  const lines = missing.map((x: any) => `On your tracker now: ${String(x.company).trim()}${String(x.role ?? "").trim() ? `, ${String(x.role).trim()}` : ""} (stage: ${String(x.stage ?? "").trim() || "Saved"}).`);
+  return [String(reply ?? "").trim(), lines.join("\n")].filter(Boolean).join("\n\n");
 }
 export function heldReply(reply: string, look: Look, strict = true): string {
   const own = coverageLine(look);

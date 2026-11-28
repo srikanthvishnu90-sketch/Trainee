@@ -1221,3 +1221,28 @@ Branch `ag/s3-r12g`.
   the floor did not fire, and the reference back stayed. Fix (D-101 amended): a "Saved: …" receipt is boilerplate (kept, unchanged,
   no answer); the reference back to the dropped list goes and the floor adds the searched line, the routes and one step. Line:
   `agent/floor_reply.ts` piecesOf. Proof: the H034 amendment test in `tests/edge/s3-r12g.test.ts`.
+
+## S3 r12i on df7db3184 (subscription, dev, 2026-11-28): H013, H022 consistently; H026, H035 once each
+Branch `ag/s3-r12i`. The code that scored 37-38/38 on 2026-11-24 (8e1a4bd18) fails the same items on old and new trunk alike: the
+model now reaches for a lookup or a search where it did not, and the reply guards then remove the answer.
+- H013: "stop, don't submit anything yet" now brings list_applications; the applications hold (`career_brain.ts` keptSentences, strict)
+  drops every model sentence with a status word, so only code's record line went out and the stop was never acknowledged. Fix: a hold
+  on an external effect (a D-061 boundary with a stop, hold, wait, yet, for-now or until word, and no other ask or question beside it)
+  gets code's own line, leading the reply, unless the reply already states the rule: "Nothing was submitted, and nothing will be
+  submitted without your yes to exactly what I show you." (true by construction: loop.ts never runs an external tool). The status stays
+  code's. Line: `agent/hold_line.ts`. Not fixed here: "don't submit anything" is not in career_host.js BOUNDARY_RE, so such a message
+  never reaches the host's workflow hold (holdUnsent); something approved earlier and still queued is not held by it.
+- H022: the skills-fit question now searches; the empty result made the turn an evidence turn, the pipeline dropped the mapping
+  sentences and D-101's floor answered "I searched for … found 0 postings". Fix: a skills-fit question whose turn read nothing but empty
+  searches takes the plain path it takes without a search (D-100), with the model's own search reports removed and code's searched line
+  after the answer; no floor and no next-step line. A turn that read a posting, and every search ask, are unchanged. Line:
+  `agent/fit_plain.ts`, `career_brain.ts` (emptyFit).
+- H026 (same mechanism, shown offline): a tracking receipt that also named their status ("Tracked: …, saved. You haven't applied
+  yet.") went whole under the applications hold. Fix: when the hold rewrote the reply, each row track_application wrote this turn that
+  the reply no longer names is said by code from the row ("On your tracker now: <employer>, <role> (stage: Saved)."). Line:
+  `career_brain.ts` trackedReceipt, `career_tools.ts` (the turn's `tracked`).
+- H035 (probes 2 and 3 on c3e3a9089): two empty searches, the second wider; the turn kept the last, so the floor said "That search did not
+  filter for day shift"; and a kept "Is there a hospital you'd like me to search …?" was not read as an offer, so the "couldn't verify"
+  fallback stood and nothing said what was searched. Fix: the empty search kept is the one holding more of what they typed (on a tie the
+  first), and "you'd / would you / do you like me to" is an offer. Line: `agent/floor_reply.ts` closerSearch, OFFER.
+- Proof: `tests/architect/s3-r12i-hold-and-floor-20261128.test.ts` (the through-a-turn tests fail on df7db3184).

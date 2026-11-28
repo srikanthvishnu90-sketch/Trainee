@@ -16,8 +16,13 @@ export const HOLD_LINE: Record<Boundary, string> = {
 // boundary is itself the ask. A boundary beside another ask with none of these ("find data roles, don't apply") keeps D-061 G6's
 // path (the brain's own closing line), unchanged.
 const HOLD_WORD = /(?<![\p{L}])(?:stop|hold(?:\s+off)?|wait|pause|freeze|not\s+yet|yet|for\s+now|until|till|unless|before\s+i\s+(?:say|tell|check|look))(?![\p{L}])/iu;
+// The boundary must be the whole ask: a question or another request beside it ("what would you need to submit it? don't apply yet")
+// is answered on its own path, unchanged (the words of career_host.js ASK_WORD_RE, read outside the boundary's own clause).
+const ASK_WORD = /\bfind\b(?!\s+out\b)|\b(?:search|look for|look up|dig up|pull up|get me|show me|give me|apply to|draft|write|tell me|research|show|list|name|explain|help)\b|\b(?:what|how|why|who|which|where|when) (?:should|do|does|did|can|could|would|is|are|was|were|has|have)\b/i;
+const BOUNDARY_CLAUSE = /\b(?:don'?t|dont|do not|never|no need to)\b[^,.;:!?\u2014\u2013]*/gi;
 export function holdAsk(message: string, boundary: Boundary | null): boolean {
-  return !!boundary && HOLD_WORD.test(String(message ?? "").replace(/[’`]/g, "'"));
+  const m = String(message ?? "").replace(/[’`]/g, "'");
+  return !!boundary && HOLD_WORD.test(m) && !m.includes("?") && !ASK_WORD.test(m.replace(BOUNDARY_CLAUSE, " "));
 }
 // The reply already states the rule itself, in any wording, as something that holds from now on: a sentence with "without / until
 // your yes (approval, ok, go-ahead, permission)" and a future or standing verb, and no past report in it.

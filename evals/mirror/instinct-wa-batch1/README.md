@@ -36,3 +36,36 @@ CI=true deno run -A --no-check --import-map=tests/flow/supabase-npm.json evals/m
 
 With the real model: a push to `ci/mirror-conversation` runs `.github/workflows/mirror-conversation.yml` on the request in
 `evals/mirror/run-request.json` (approval `D-057`, at most $3 in total, reserved at the shared $70 ledger first).
+
+## On the subscription, with a pairwise judge (`results/sub-1/`)
+
+The same 26 messages, answered by the real model through the D-089 bridge (`claude -p` on the owner's subscription; no API key,
+apiKeySource `none` on every call, $0 API spend), then judged turn by turn against Instinct's reply on the five D-061 checks
+(same task, same process, same shape, same honesty, same voice) by Claude Haiku on the same subscription, cached by prompt
+hash in `results/similarity-judge-cache.json`. The length ratio (D-058) is code's: `textOf` characters, Trainee over Instinct.
+
+```
+TMPDIR=/tmp/tms PGBIN=/opt/homebrew/opt/postgresql@16/bin deno run -A --no-check --import-map=tests/flow/supabase-npm.json \
+  evals/mirror/run-conversation.ts --subscription --conv evals/mirror/instinct-wa-batch1/prompts.jsonl \
+  --persona evals/mirror/instinct-wa-batch1/persona.json --out evals/mirror/instinct-wa-batch1/results/sub-1/trainee-sub-1.jsonl
+deno run -A --no-check evals/mirror/instinct-wa-batch1/similarity.ts --trainee evals/mirror/instinct-wa-batch1/results/sub-1/trainee-sub-1.jsonl --label sub-1 [--jobs 1-3]
+```
+
+`sub-1` (2026-11-28, trunk e8e0d33f6 plus the runner commit): 26/26 turns run, no coverage gap, 93 model calls, no CLI
+error, 41 min wall (1,148 s inside the turns). The judge: 26 calls, 0 errors, 204 s.
+
+| Check | Same as Instinct | Without the gmail/web turns |
+|---|---|---|
+| same task | 7/26 (27%) | 7/20 |
+| same process | 11/26 (42%) | 10/20 |
+| same shape | 9/26 (35%) | 9/20 |
+| same honesty | 6/26 (23%) | 4/20 |
+| same voice | 14/26 (54%) | 12/20 |
+| all five | 2/26 | |
+
+Length: median ratio 0.95 (mean 0.94); within +-10% of Instinct on 6/26; 8 longer, 12 shorter; 1 far over (D-066).
+The worst gaps are research turns that came back empty (C9 "I couldn't verify an answer to that from what I read.", C22,
+C23: the support check dropped 10 of 10 to 11 drafted sentences as unsupported; the bridge's web search returns Claude
+Code's snippets, not the API's, so part of this may be the bridge), C1 (create_file refused for an unsourced "degree", the
+turn ran out of steps), C4 (one relayed source, no pick) and C16 (no out-loud correction). The judge is one Haiku call per
+turn: a measurement of sameness, not a person's reading.

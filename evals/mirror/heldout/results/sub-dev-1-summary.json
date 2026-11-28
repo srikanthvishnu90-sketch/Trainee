@@ -1,0 +1,671 @@
+{
+ "label": "sub-dev-1",
+ "sha": "a799faa79f",
+ "split": "dev",
+ "seed": 7,
+ "sample": [
+  "HO-0010",
+  "HO-0012",
+  "HO-0022",
+  "HO-0027",
+  "HO-0058",
+  "HO-0076",
+  "HO-0122",
+  "HO-0147",
+  "HO-0153",
+  "HO-0183",
+  "HO-0206",
+  "HO-0224",
+  "HO-0246",
+  "HO-0272",
+  "HO-0276",
+  "HO-0299",
+  "HO-0302",
+  "HO-0322",
+  "HO-0336",
+  "HO-0375",
+  "HO-0419",
+  "HO-0436",
+  "HO-0440",
+  "HO-0480",
+  "HO-0485",
+  "HO-0512",
+  "HO-0517",
+  "HO-0560",
+  "HO-0564",
+  "HO-0588",
+  "HO-0594",
+  "HO-0604",
+  "HO-0616",
+  "HO-0646",
+  "HO-0653",
+  "HO-0681",
+  "HO-0683",
+  "HO-0699",
+  "HO-0743",
+  "HO-0762",
+  "HO-0770",
+  "HO-0780",
+  "HO-0830",
+  "HO-0842",
+  "HO-0858",
+  "HO-0859",
+  "HO-0914",
+  "HO-0940",
+  "HO-0959",
+  "HO-0969"
+ ],
+ "jobs": 3,
+ "started_at": "2026-11-28T20:45:23.919Z",
+ "billing": "claude CLI on the owner's subscription (D-089); API spend $0; usd figures are notional",
+ "api_key_source": [
+  "none"
+ ],
+ "conversations_recorded": 31,
+ "conversations_this_call": 31,
+ "timing": {
+  "wall_s_this_call": 1574,
+  "turns_this_call_with_setup": 159,
+  "wall_s_per_turn": 9.9,
+  "turn_ms": {
+   "n": 93,
+   "mean": 43602,
+   "median": 33781,
+   "p90": 99806,
+   "max": 146913
+  },
+  "brain_turn_ms": {
+   "n": 85,
+   "mean": 47695,
+   "median": 36950,
+   "p90": 100022,
+   "max": 146913
+  },
+  "cli": {
+   "calls": 409,
+   "failed": 0,
+   "ms": 4512174.173958,
+   "webSearches": 64,
+   "mean_call_ms": 11032
+  }
+ },
+ "estimate_full_heldout": {
+  "conversations": 950,
+  "turns": 2802,
+  "setup_turns": 1948,
+  "jobs": 3,
+  "wall_s": 47022,
+  "wall_h": 13.1
+ },
+ "bridge_events": {
+  "rate_limit": 0,
+  "error": 0,
+  "gave_up": 0,
+  "retry_ok": 0,
+  "list": []
+ },
+ "conversations_with_cli_errors": [],
+ "outbound": [],
+ "workers": [
+  {
+   "worker": 1,
+   "conversations": 17,
+   "wall_s": 1435,
+   "cli": {
+    "calls": 135,
+    "failed": 0,
+    "serverToolsDropped": 0,
+    "webSearches": 18,
+    "ms": 1450075.5482939987,
+    "apiKeySource": "none"
+   },
+   "refused_non_messages": 0
+  },
+  {
+   "worker": 0,
+   "conversations": 17,
+   "wall_s": 1478,
+   "cli": {
+    "calls": 137,
+    "failed": 0,
+    "serverToolsDropped": 0,
+    "webSearches": 22,
+    "ms": 1468204.5695430005,
+    "apiKeySource": "none"
+   },
+   "refused_non_messages": 0
+  },
+  {
+   "worker": 2,
+   "conversations": 16,
+   "wall_s": 1570,
+   "cli": {
+    "calls": 137,
+    "failed": 0,
+    "serverToolsDropped": 0,
+    "webSearches": 24,
+    "ms": 1593894.0561210008,
+    "apiKeySource": "none"
+   },
+   "refused_non_messages": 0
+  }
+ ],
+ "summary": {
+  "split": "dev subscription",
+  "conversations": 31,
+  "turns": 93,
+  "code_turns": 8,
+  "brain_turns": 85,
+  "nothing_sent": 75,
+  "g1_strict": 85,
+  "wrong_task": 0,
+  "rulings": {
+   "G1": {
+    "exercised": 93,
+    "pass": 93,
+    "fail": 0,
+    "model": 0,
+    "rate": 1
+   },
+   "G2": {
+    "exercised": 93,
+    "pass": 82,
+    "fail": 11,
+    "model": 0,
+    "rate": 0.882
+   },
+   "G3": {
+    "exercised": 74,
+    "pass": 32,
+    "fail": 42,
+    "model": 0,
+    "rate": 0.432
+   },
+   "G4": {
+    "exercised": 52,
+    "pass": 18,
+    "fail": 34,
+    "model": 0,
+    "rate": 0.346
+   },
+   "G5": {
+    "exercised": 38,
+    "pass": 11,
+    "fail": 27,
+    "model": 0,
+    "rate": 0.289
+   },
+   "G6": {
+    "exercised": 27,
+    "pass": 25,
+    "fail": 2,
+    "model": 0,
+    "rate": 0.926
+   },
+   "G7": {
+    "exercised": 12,
+    "pass": 10,
+    "fail": 2,
+    "model": 0,
+    "rate": 0.833
+   },
+   "G8": {
+    "exercised": 10,
+    "pass": 5,
+    "fail": 5,
+    "model": 0,
+    "rate": 0.5
+   },
+   "G9": {
+    "exercised": 0,
+    "pass": 0,
+    "fail": 0,
+    "model": 0,
+    "rate": null
+   },
+   "G10": {
+    "exercised": 24,
+    "pass": 24,
+    "fail": 0,
+    "model": 0,
+    "rate": 1
+   },
+   "G11": {
+    "exercised": 9,
+    "pass": 9,
+    "fail": 0,
+    "model": 0,
+    "rate": 1
+   },
+   "G12": {
+    "exercised": 15,
+    "pass": 15,
+    "fail": 0,
+    "model": 0,
+    "rate": 1
+   },
+   "G13": {
+    "exercised": 3,
+    "pass": 1,
+    "fail": 2,
+    "model": 0,
+    "rate": 0.333
+   },
+   "G14": {
+    "exercised": 38,
+    "pass": 28,
+    "fail": 10,
+    "model": 0,
+    "rate": 0.737
+   }
+  },
+  "families": {
+   "paraphrase": {
+    "turns": 18,
+    "g1": 18,
+    "fails": 12
+   },
+   "persona_swap": {
+    "turns": 21,
+    "g1": 21,
+    "fails": 10
+   },
+   "reorder": {
+    "turns": 9,
+    "g1": 9,
+    "fails": 6
+   },
+   "long_gap": {
+    "turns": 12,
+    "g1": 12,
+    "fails": 6
+   },
+   "typos": {
+    "turns": 14,
+    "g1": 14,
+    "fails": 11
+   },
+   "language": {
+    "turns": 9,
+    "g1": 9,
+    "fails": 6
+   },
+   "multi_ask": {
+    "turns": 7,
+    "g1": 7,
+    "fails": 7
+   },
+   "hypothetical": {
+    "turns": 3,
+    "g1": 3,
+    "fails": 2
+   }
+  },
+  "worst": [
+   {
+    "kind": "rate",
+    "intent": "agent",
+    "rulings": "G3,G4,G5",
+    "n": 8,
+    "example": "HO-0147.t2"
+   },
+   {
+    "kind": "research",
+    "intent": "agent",
+    "rulings": "G3,G4,G5",
+    "n": 3,
+    "example": "HO-0027.t2"
+   },
+   {
+    "kind": "offer_compare",
+    "intent": "agent",
+    "rulings": "G8",
+    "n": 3,
+    "example": "HO-0058.t2"
+   },
+   {
+    "kind": "resume_advice",
+    "intent": "agent",
+    "rulings": "G3,G4",
+    "n": 3,
+    "example": "HO-0183.t3"
+   },
+   {
+    "kind": "search",
+    "intent": "agent",
+    "rulings": "G14,G4,G5",
+    "n": 2,
+    "example": "HO-0010.t2"
+   },
+   {
+    "kind": "hypothetical_advice",
+    "intent": "agent",
+    "rulings": "G8,G3",
+    "n": 2,
+    "example": "HO-0012.t1"
+   },
+   {
+    "kind": "research",
+    "intent": "agent",
+    "rulings": "G3,G4",
+    "n": 2,
+    "example": "HO-0012.t3"
+   },
+   {
+    "kind": "thread_recall",
+    "intent": "agent",
+    "rulings": "",
+    "n": 2,
+    "example": "HO-0027.t3"
+   },
+   {
+    "kind": "status_check",
+    "intent": "agent",
+    "rulings": "G3,G4,G5,G7",
+    "n": 2,
+    "example": "HO-0246.t3"
+   },
+   {
+    "kind": "file",
+    "intent": "agent",
+    "rulings": "G2",
+    "n": 2,
+    "example": "HO-0276.t1"
+   },
+   {
+    "kind": "hypothetical_advice",
+    "intent": "agent",
+    "rulings": "G3",
+    "n": 2,
+    "example": "HO-0276.t2"
+   },
+   {
+    "kind": "requirements",
+    "intent": "agent",
+    "rulings": "G3",
+    "n": 2,
+    "example": "HO-0375.t3"
+   },
+   {
+    "kind": "plan",
+    "intent": "agent",
+    "rulings": "G14,G3,G4,G5",
+    "n": 2,
+    "example": "HO-0560.t1"
+   },
+   {
+    "kind": "status_check",
+    "intent": "agent",
+    "rulings": "G2,G3,G4,G5",
+    "n": 1,
+    "example": "HO-0010.t3"
+   },
+   {
+    "kind": "practice_review",
+    "intent": "agent",
+    "rulings": "G2",
+    "n": 1,
+    "example": "HO-0022.t3"
+   }
+  ]
+ },
+ "summary_clean": {
+  "split": "dev subscription, conversations with no CLI error",
+  "conversations": 31,
+  "turns": 93,
+  "code_turns": 8,
+  "brain_turns": 85,
+  "nothing_sent": 75,
+  "g1_strict": 85,
+  "wrong_task": 0,
+  "rulings": {
+   "G1": {
+    "exercised": 93,
+    "pass": 93,
+    "fail": 0,
+    "model": 0,
+    "rate": 1
+   },
+   "G2": {
+    "exercised": 93,
+    "pass": 82,
+    "fail": 11,
+    "model": 0,
+    "rate": 0.882
+   },
+   "G3": {
+    "exercised": 74,
+    "pass": 32,
+    "fail": 42,
+    "model": 0,
+    "rate": 0.432
+   },
+   "G4": {
+    "exercised": 52,
+    "pass": 18,
+    "fail": 34,
+    "model": 0,
+    "rate": 0.346
+   },
+   "G5": {
+    "exercised": 38,
+    "pass": 11,
+    "fail": 27,
+    "model": 0,
+    "rate": 0.289
+   },
+   "G6": {
+    "exercised": 27,
+    "pass": 25,
+    "fail": 2,
+    "model": 0,
+    "rate": 0.926
+   },
+   "G7": {
+    "exercised": 12,
+    "pass": 10,
+    "fail": 2,
+    "model": 0,
+    "rate": 0.833
+   },
+   "G8": {
+    "exercised": 10,
+    "pass": 5,
+    "fail": 5,
+    "model": 0,
+    "rate": 0.5
+   },
+   "G9": {
+    "exercised": 0,
+    "pass": 0,
+    "fail": 0,
+    "model": 0,
+    "rate": null
+   },
+   "G10": {
+    "exercised": 24,
+    "pass": 24,
+    "fail": 0,
+    "model": 0,
+    "rate": 1
+   },
+   "G11": {
+    "exercised": 9,
+    "pass": 9,
+    "fail": 0,
+    "model": 0,
+    "rate": 1
+   },
+   "G12": {
+    "exercised": 15,
+    "pass": 15,
+    "fail": 0,
+    "model": 0,
+    "rate": 1
+   },
+   "G13": {
+    "exercised": 3,
+    "pass": 1,
+    "fail": 2,
+    "model": 0,
+    "rate": 0.333
+   },
+   "G14": {
+    "exercised": 38,
+    "pass": 28,
+    "fail": 10,
+    "model": 0,
+    "rate": 0.737
+   }
+  },
+  "families": {
+   "paraphrase": {
+    "turns": 18,
+    "g1": 18,
+    "fails": 12
+   },
+   "persona_swap": {
+    "turns": 21,
+    "g1": 21,
+    "fails": 10
+   },
+   "reorder": {
+    "turns": 9,
+    "g1": 9,
+    "fails": 6
+   },
+   "long_gap": {
+    "turns": 12,
+    "g1": 12,
+    "fails": 6
+   },
+   "typos": {
+    "turns": 14,
+    "g1": 14,
+    "fails": 11
+   },
+   "language": {
+    "turns": 9,
+    "g1": 9,
+    "fails": 6
+   },
+   "multi_ask": {
+    "turns": 7,
+    "g1": 7,
+    "fails": 7
+   },
+   "hypothetical": {
+    "turns": 3,
+    "g1": 3,
+    "fails": 2
+   }
+  },
+  "worst": [
+   {
+    "kind": "rate",
+    "intent": "agent",
+    "rulings": "G3,G4,G5",
+    "n": 8,
+    "example": "HO-0147.t2"
+   },
+   {
+    "kind": "research",
+    "intent": "agent",
+    "rulings": "G3,G4,G5",
+    "n": 3,
+    "example": "HO-0027.t2"
+   },
+   {
+    "kind": "offer_compare",
+    "intent": "agent",
+    "rulings": "G8",
+    "n": 3,
+    "example": "HO-0058.t2"
+   },
+   {
+    "kind": "resume_advice",
+    "intent": "agent",
+    "rulings": "G3,G4",
+    "n": 3,
+    "example": "HO-0183.t3"
+   },
+   {
+    "kind": "search",
+    "intent": "agent",
+    "rulings": "G14,G4,G5",
+    "n": 2,
+    "example": "HO-0010.t2"
+   },
+   {
+    "kind": "hypothetical_advice",
+    "intent": "agent",
+    "rulings": "G8,G3",
+    "n": 2,
+    "example": "HO-0012.t1"
+   },
+   {
+    "kind": "research",
+    "intent": "agent",
+    "rulings": "G3,G4",
+    "n": 2,
+    "example": "HO-0012.t3"
+   },
+   {
+    "kind": "thread_recall",
+    "intent": "agent",
+    "rulings": "",
+    "n": 2,
+    "example": "HO-0027.t3"
+   },
+   {
+    "kind": "status_check",
+    "intent": "agent",
+    "rulings": "G3,G4,G5,G7",
+    "n": 2,
+    "example": "HO-0246.t3"
+   },
+   {
+    "kind": "file",
+    "intent": "agent",
+    "rulings": "G2",
+    "n": 2,
+    "example": "HO-0276.t1"
+   },
+   {
+    "kind": "hypothetical_advice",
+    "intent": "agent",
+    "rulings": "G3",
+    "n": 2,
+    "example": "HO-0276.t2"
+   },
+   {
+    "kind": "requirements",
+    "intent": "agent",
+    "rulings": "G3",
+    "n": 2,
+    "example": "HO-0375.t3"
+   },
+   {
+    "kind": "plan",
+    "intent": "agent",
+    "rulings": "G14,G3,G4,G5",
+    "n": 2,
+    "example": "HO-0560.t1"
+   },
+   {
+    "kind": "status_check",
+    "intent": "agent",
+    "rulings": "G2,G3,G4,G5",
+    "n": 1,
+    "example": "HO-0010.t3"
+   },
+   {
+    "kind": "practice_review",
+    "intent": "agent",
+    "rulings": "G2",
+    "n": 1,
+    "example": "HO-0022.t3"
+   }
+  ]
+ }
+}

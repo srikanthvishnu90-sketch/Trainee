@@ -28,7 +28,7 @@ import { factText, ownerConfirmedFacts } from "../_shared/essay_draft.ts";
 import { recordPrepAsked } from "./career_staged.ts";
 import { emptyNextStep, nextStepLine, watchVerified } from "../_shared/agent/next_step.ts";
 import { floorReply } from "../_shared/agent/floor_reply.ts"; // D-101
-import { fitPlainReply, onlyEmptySearch, skillsFitAsk } from "../_shared/agent/fit_plain.ts"; // S3 r12i (H022)
+import { fitKeptText, fitPlainReply, onlyEmptySearch, skillsFitAsk } from "../_shared/agent/fit_plain.ts"; // S3 r12i (H022)
 import { holdSaid } from "../_shared/agent/hold_line.ts"; // S3 r12i (H013)
 import { hasProfileOn, routerWatchProbe, watchHostReady } from "./career_staged.ts";
 import { NOT_CONFIRMED } from "../_shared/research_reply.ts";
@@ -316,7 +316,13 @@ export async function agentTurn(o: {
   // turn keeps the path it had before (tags stripped), as the support check never ran on those.
   // S3 r12i (dev H022): a skills-fit question whose turn read nothing but an empty search rests on no evidence: it takes the plain
   // path it would have taken without the search, and code says what the search found (fit_plain.ts; applied with the floor below).
-  const emptyFit = !!ledger && !hypo && !!(ctx.turn as any)?.emptySearch && !(Array.isArray(result.postings) && result.postings.length) && skillsFitAsk(o.message) && onlyEmptySearch(ledger.units);
+  // (review of #884, B1: only what code can check against their own words stands, fit_plain.ts fitKept; when nothing kept maps a term
+  // they stated, the turn goes the trunk way, the pipeline and D-101's floor)
+  const fitTheirs = hypo ? "" : [...(o.history ?? []).slice(-HISTORY_WINDOW).filter((m: any) => m?.role === "user").map((m: any) => String(m.content ?? "")), String(o.message ?? "")].join("\n");
+  const fitCandidate = !!ledger && !hypo && !!(ctx.turn as any)?.emptySearch && !(Array.isArray(result.postings) && result.postings.length) && skillsFitAsk(o.message) && onlyEmptySearch(ledger.units) && result.stopped === "final" && !result.show;
+  const fitText0 = fitCandidate && result.reply ? fitKeptText(stripTags(result.reply), fitTheirs, o.message) : null;
+  const emptyFit = !!fitText0;
+  if (emptyFit) result = { ...result, reply: fitText0! };
   const pipeline = ledger && result.reply && result.stopped === "final" ? (!emptyFit && isTagged(result.reply) && evidenceTurn(ledger) ? "tagged" : "untagged") : null;
   if (pipeline === "untagged" && result.reply) result = { ...result, reply: stripTags(result.reply) };
   if (pipeline === "tagged" && result.show && result.reply) result = { ...result, reply: stripTags(result.reply) };
@@ -593,7 +599,7 @@ export async function agentTurn(o: {
   // S3 r12i (dev H013): a stop or hold on submitting or sending is acknowledged in code's words, whatever else held the reply (the
   // applications hold drops the model's own hold sentences when they carry a status word): hold_line.ts. A card shown is untouched.
   if (result.reply && !result.show && result.stopped === "final") {
-    const held = holdSaid(result.reply, o.message, boundary);
+    const held = holdSaid(result.reply, o.message, boundary, o.known?.situation ?? null);
     if (held !== result.reply) result = { ...result, reply: held, flags: [...new Set([...(result.flags ?? []), "hold_line"])] };
   }
   result = { ...result, reply: nonEmptyReply(result, trace.m), shorten, ...(research ? { research } : {}) } as typeof result;
@@ -646,7 +652,9 @@ export async function agentTurn(o: {
   // never judged (floor_reply.ts).
   const emptyQ: string | null = (ctx.turn as any)?.emptySearch ?? null;
   // (S3 r12i, dev H022: on the plain path of a skills-fit question, no floor: the answer stands and code's searched line follows it)
-  if (emptyFit && emptyQ && withSupport.reply && withSupport.stopped === "final" && !withSupport.show) (withSupport as any).reply = withNotRun(fitPlainReply(String(withSupport.reply), emptyQ, o.message), nrLines);
+  // (the check again on what the later passes left; null: the floor, as on trunk)
+  const fitText = emptyFit && emptyQ && withSupport.reply && withSupport.stopped === "final" && !withSupport.show ? fitKeptText(String(withSupport.reply), fitTheirs, o.message) : null;
+  if (fitText && emptyQ) (withSupport as any).reply = withNotRun(fitPlainReply(fitText, emptyQ, o.message), nrLines);
   else if (emptyQ && withSupport.reply && withSupport.stopped === "final" && !withSupport.show) {
     const dropped = !!piped && (piped.dropped.length > 0 || piped.fallback) || !!supportTrace?.refused.length;
     const verify = (q: string) => watchVerified(q, { hasProfile: hasProfileOn(o.stores), probe: routerWatchProbe(o.stores as Record<string, unknown>) });
@@ -658,7 +666,7 @@ export async function agentTurn(o: {
       anyFound: Array.isArray(withSupport.postings) && withSupport.postings.length > 0, routes, nextStep: emptyNextStep(emptyQ, verify) });
     if (floored) (withSupport as any).reply = withNotRun(floored, nrLines);
   }
-  const nextStep = !emptyFit && withSupport.reply && withSupport.stopped === "final" && !withSupport.show
+  const nextStep = !fitText && withSupport.reply && withSupport.stopped === "final" && !withSupport.show
     ? nextStepLine(String(withSupport.reply), (ctx.turn as any)?.emptySearch ?? null, Array.isArray(withSupport.postings) && withSupport.postings.length > 0,
       (q) => watchVerified(q, { hasProfile: hasProfileOn(o.stores), probe: routerWatchProbe(o.stores as Record<string, unknown>) })) : null;
   if (nextStep) (withSupport as any).reply = `${String(withSupport.reply).trimEnd()}\n\n${nextStep}`;
@@ -1077,9 +1085,10 @@ export function consentClause(sentence: string): string | null {
 }
 // S3 r12i (dev H028, r12i-full-1: a question about a list that was never shown -> list_applications; the draft's "There's no list yet:
 // I haven't shown you any postings here, and your account has none saved or applied to." went whole, and the person was never told
-// there is no list). That there is no list, or that no posting was shown in this chat, is about the conversation, not where their
-// applications stand: its own clause stays, as the consent rule's does. Only those clause shapes, with no status word in them.
-const NO_LIST = /^(?:there'?s|there\s+is|i\s+have|i'?ve\s+got)\s+no\s+(?:list|shortlist)(?:\s+of\s+(?:jobs|postings|roles|openings))?(?:\s+(?:yet|here|in\s+this\s+chat|to\s+(?:check|rate|judge|go\s+on)))*$|^i\s+(?:haven'?t|have\s+not)\s+(?:shown|sent)\s+you\s+any\s+(?:postings|jobs|roles|openings)(?:\s+(?:here|yet|in\s+this\s+chat))*$/i;
+// there is no list). That there is no list is about the conversation, not where their applications stand: its own clause stays, as
+// the consent rule's does. Only that clause shape, with no status word in it. (Review of #884: "I haven't shown you any postings" is
+// a claim about this chat code does not check here, so it is not kept.)
+const NO_LIST = /^(?:there'?s|there\s+is|i\s+have|i'?ve\s+got)\s+no\s+(?:list|shortlist)(?:\s+of\s+(?:jobs|postings|roles|openings))?(?:\s+(?:yet|here|in\s+this\s+chat|to\s+(?:check|rate|judge|go\s+on)))*$/i;
 export function noListClause(sentence: string): string | null {
   const t = tidy(sentence).replace(/\*+/g, "").replace(BULLET, "").trim();
   const parts = t.replace(/[.!]+$/, "").split(CLAUSE_SPLIT).map((x) => x.trim()).filter(Boolean);
@@ -1125,7 +1134,9 @@ export function trackerReply(reply: string, look: Look, url: string): string {
 // itself (employer, role, stage), after the reply.
 export function trackedReceipt(reply: string, tracked: unknown): string {
   const rows = (Array.isArray(tracked) ? tracked : []).filter((x: any) => x && typeof x.company === "string" && x.company.trim());
-  const missing = rows.filter((x: any) => !String(reply ?? "").toLowerCase().includes(String(x.company).trim().toLowerCase()));
+  // (review of #884: the row is named only when the reply names its employer AND its role, when it has one)
+  const low = String(reply ?? "").toLowerCase();
+  const missing = rows.filter((x: any) => !(low.includes(String(x.company).trim().toLowerCase()) && (!String(x.role ?? "").trim() || low.includes(String(x.role).trim().toLowerCase()))));
   if (!missing.length) return reply;
   const lines = missing.map((x: any) => `On your tracker now: ${String(x.company).trim()}${String(x.role ?? "").trim() ? `, ${String(x.role).trim()}` : ""} (stage: ${String(x.stage ?? "").trim() || "Saved"}).`);
   return [String(reply ?? "").trim(), lines.join("\n")].filter(Boolean).join("\n\n");

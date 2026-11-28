@@ -1250,3 +1250,19 @@ model now reaches for a lookup or a search where it did not, and the reply guard
   took the draft's "There's no list yet: I haven't shown you any postings here, and …none saved or applied to." whole. Fix: as the consent
   rule's clause does, a clause saying there is no list, or that no posting was shown in this chat, stays on its own (no status word in
   it); the status clause goes. Line: `career_brain.ts` noListClause.
+- Review of #884 (REJECT, two blocking), fixed:
+  - B1: the skills-fit plain path kept every model sentence but its search reports, so an invented posting, an unstated skill and a
+    status claim could stand beside "found 0 postings". Now only what code checks against the person's own words stands
+    (`agent/fit_plain.ts` fitKept: no employer, posting, place, pay or status word, no name or figure they did not say, nothing credited
+    to them their words do not hold; an honesty caveat that no posting was read stays); when nothing kept maps a stated term, the turn
+    goes the trunk way (pipeline, D-101 floor). skillsFitAsk no longer reads a search request as a fit ask (plural roles or jobs, an
+    employer "at X" or "X's", a place, an apply).
+  - B2: the hold line promised what no code applied (such a message is no host stop; an approved action still drains). Now code says
+    only what its reads make true (`agent/hold_line.ts` holdLines): nothing was submitted this turn; the future clause only when the
+    situation's career_apply_jobs read shows no approved application queued or running; otherwise which ones, that they were not held,
+    and the words that reach the host's real stop ("stop all my applications" / "stop all my emails": career_stop_truth.ts holdUnsent);
+    a send hold never gets an assurance (approved actions and the send queue are not in the situation). The model's own assurances are
+    taken out of a hold reply. holdAsk needs nothing but the hold beside the boundary (an edit, news or "I'll submit it myself" is not
+    one). Routing "don't submit anything" itself through the host hold (career_host.js BOUNDARY_RE) is still open.
+  - Also: a search-report filter no longer drops "I haven't looked at a live posting"; noListClause no longer keeps the unchecked "I
+    haven't shown you any postings"; trackedReceipt needs the employer and the role named.

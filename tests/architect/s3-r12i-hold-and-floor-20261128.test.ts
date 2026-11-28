@@ -1,24 +1,28 @@
-// S3 r12i (2026-11-28): two reply-quality regressions on the dev set, the same code that scored 37-38/38 on 2026-11-24 meeting a
+// S3 r12i (2026-11-28): reply-quality regressions on the dev set, the same code that scored 37-38/38 on 2026-11-24 meeting a
 // model that now reaches for a lookup or a search where it did not before. Pinned as classes, with this file's own messages (never a
 // held-out case's wording):
 //   1. a stop or hold on submitting or sending is acknowledged in code's words (hold_line.ts), also when the turn looked up their
-//      applications and the applications hold dropped the model's own hold sentences; the status stays code's (D-024);
+//      applications; the words are true from code's own reads (review of #884, B2): nothing was submitted this turn; the future
+//      clause only when code read no approved application still queued; else what is queued, that it was not held, and how to hold it;
+//   2. a skills-fit question whose turn read nothing but an empty search keeps, from the draft, only what code can check against the
+//      person's own words (fit_plain.ts fitKept, review of #884, B1); code's searched line follows; no D-101 floor, no next-step line.
+//      An invented posting, an unstated skill or a status claim never stands; when nothing kept maps their terms, the trunk floor;
+//   3. (dev H026) a tracking receipt the hold took out is said by code;
 //   4. (dev H035) after two empty searches the floor states the one closer to what they typed, and a kept "you'd like me to" offer
 //      is an offer, so the searched line leads it and code's "couldn't verify" fallback goes;
-//   2. a skills-fit question whose turn read nothing but an empty search takes the plain path (fit_plain.ts): the answer from what
-//      they said stands, the model's own search reports go, code's searched line follows; no D-101 floor, no next-step line. A turn
-//      that found a posting, and a search ask, keep the pipeline and the floor as before.
+//   5. (dev H028) under the hold, a "no list yet" clause stays on its own.
 // No model, no network.
 //   deno test -A --no-check tests/architect/s3-r12i-hold-and-floor-20261128.test.ts
 import assertNode from "node:assert/strict";
-import { HOLD_LINE, holdAsk, holdSaid, statesRule } from "../../supabase/functions/_shared/agent/hold_line.ts";
-import { fitPlainReply, onlyEmptySearch, reportsSearch, skillsFitAsk } from "../../supabase/functions/_shared/agent/fit_plain.ts";
+import { HOLD_COMMAND, HOLD_NONE_QUEUED, HOLD_NOW, holdAsk, holdLines, holdSaid, pendingApplications, statesRule } from "../../supabase/functions/_shared/agent/hold_line.ts";
+import { caveat, fitKept, fitKeptText, fitPlainReply, onlyEmptySearch, reportsSearch, skillsFitAsk } from "../../supabase/functions/_shared/agent/fit_plain.ts";
 import { boundaryOf } from "../../supabase/functions/_shared/agent/turn_notes.ts";
 import { Ledger } from "../../supabase/functions/_shared/agent/reply_pipeline.ts";
 import { SEARCH_AGAIN } from "../../supabase/functions/_shared/agent/next_step.ts";
 import { closerSearch, floorReply } from "../../supabase/functions/_shared/agent/floor_reply.ts";
 import { careerTools } from "../../supabase/functions/_shared/agent/career_tools.ts";
-import { agentTurn, heldReply, noListClause, OWN_RECORD_NOTE } from "../../supabase/functions/agent-chat/career_brain.ts";
+import { situationFrom } from "../../supabase/functions/_shared/career_situation.ts";
+import { agentTurn, heldReply, noListClause, OWN_RECORD_NOTE, trackedReceipt } from "../../supabase/functions/agent-chat/career_brain.ts";
 
 const ok = (v: unknown, m?: string) => assertNode.ok(v, m);
 const eq = (a: unknown, b: unknown, m?: string) => assertNode.deepStrictEqual(a, b, m);
@@ -35,58 +39,82 @@ const scripted = (calls: { name: string; input: Record<string, unknown> }[], dra
       : { content: [{ type: "text", text: draft }], stop_reason: "end_turn" };
   };
 };
+// A situation as the handler reads it (career_situation.ts situationFrom): the person's applications, by table and state.
+const rows = (o: { jobs?: any[]; prepared?: any[]; unreadable?: string[] } = {}) => ({ jobs: o.jobs ?? [], wanted: [], prepared: o.prepared ?? [], card: null, questions: [], outreach: [], mail_drafts: [], interviews: [],
+  alerts: null, standing: [], threads: [], connections: [], cloud: null, channel: null, last_search: null, unreadable: o.unreadable ?? [] }) as any;
+const situation = (o: Parameters<typeof rows>[0] = {}) => situationFrom(rows(o), NOW);
+const NONE = situation();
+const QUEUED = situation({ jobs: [{ id: 1, company: "Ramp", title: "Data Analyst", state: "queued", updated_at: new Date(NOW).toISOString() }],
+  prepared: [{ id: 2, company: "Acme", state: "shown", created_at: new Date(NOW).toISOString() }] });
 
 // ------------------------------------------------------------------------------------------------------------------ 1. the hold
 const HOLD_MSG = "hold on, please don't apply to anything for now";
-Deno.test("r12i-1 a stop or hold on an external effect is a hold ask; a boundary beside another ask is not", () => {
-  for (const m of [HOLD_MSG, "stop, do not submit anything until I say so", "wait — don't send anything yet", "pause, never apply without asking me"])
+Deno.test("r12i-1 a stop or hold on an external effect is a hold ask; a boundary beside another ask, an edit or news is not", () => {
+  for (const m of [HOLD_MSG, "stop, do not submit anything until I say so", "wait — don't send anything yet", "pause, never apply without asking me",
+    "hold off, don't submit the Ramp application yet", "wait, don't send the Priya follow-up I approved yet"])
     ok(holdAsk(m, boundaryOf(m)), m);
   for (const m of ["find me data analyst roles in Denver, don't apply", "draft the email to Priya but don't send it", "what does a hold on an offer mean?",
-    "what do you need from me to send the Ramp one? don't submit yet", "how would applying to Ramp work, don't do anything yet", "tell me what's in the Ramp packet, don't send it yet"])
+    "what do you need from me to send the Ramp one? don't submit yet", "how would applying to Ramp work, don't do anything yet", "tell me what's in the Ramp packet, don't send it yet",
+    // (review of #884, B2: an edit or news beside it, or their own submit)
+    "don't submit it yet, change the cover letter first", "don't apply yet, update my resume with SQL", "don't apply yet. I got the offer from Ramp!", "I'll submit it myself, hold on"])
     ok(!holdAsk(m, boundaryOf(m)), m);
 });
 
-Deno.test("r12i-1 code's hold line leads the reply once; a model's bare 'nothing was submitted' is not said twice", () => {
+Deno.test("r12i-1 the hold lines are true from code's reads: the future clause only when nothing approved is queued", () => {
+  eq(pendingApplications(NONE), []);
+  eq(pendingApplications(QUEUED), ["Ramp (Data Analyst)"], "a card awaiting their yes is not queued; an approved application is");
+  eq(pendingApplications(null), null);
+  eq(pendingApplications(situation({ unreadable: ["jobs"] })), null, "an unread queue is not an empty one");
+  eq(holdLines("submit", NONE), `${HOLD_NOW.submit} ${HOLD_NONE_QUEUED}`);
+  const q = holdLines("submit", QUEUED);
+  ok(q.startsWith(HOLD_NOW.submit) && /Ramp \(Data Analyst\)/.test(q) && /I have not held it/.test(q) && q.includes(`"${HOLD_COMMAND.submit}"`), q);
+  ok(!q.includes("nothing will be submitted"), `no assurance while something approved is queued: ${q}`);
+  for (const u of [holdLines("submit", null), holdLines("submit", situation({ unreadable: ["jobs"] }))]) ok(/couldn't read your application queue/.test(u) && !/nothing will be submitted/.test(u), u);
+  // (messages: approved actions and the send queue are not in the situation, so never an assurance)
+  const s = holdLines("send", NONE);
+  ok(s.startsWith(HOLD_NOW.send) && !/nothing will be sent/i.test(s) && s.includes(`"${HOLD_COMMAND.send}"`), s);
+});
+
+Deno.test("r12i-1 code's hold lines lead the reply once; the model's assurances and bare 'nothing was submitted' go", () => {
   const b = boundaryOf(HOLD_MSG)!;
   eq(b, "submit");
-  const out = holdSaid("Nothing was submitted. Tell me the role you want and I'll shortlist first.", HOLD_MSG, b);
-  ok(out.startsWith(HOLD_LINE.submit), out);
-  ok(!/^Nothing was submitted\.$/m.test(out) && out.split("Nothing was submitted").length === 2, out);
+  const out = holdSaid("Nothing was submitted. Nothing goes out without your yes to the card that shows it. Tell me the role you want and I'll shortlist first.", HOLD_MSG, b, QUEUED);
+  ok(out.startsWith(holdLines("submit", QUEUED)), out);
+  ok(!/without your yes to the card/.test(out), `the model's assurance goes while Ramp is queued: ${out}`);
   ok(out.includes("Tell me the role you want and I'll shortlist first."), out);
-  eq(holdSaid(out, HOLD_MSG, b), out, "never twice");
-  // (the rule already said in the model's words, as a rule: nothing added)
-  for (const r of ["Understood. Nothing goes out without your yes to the card that shows it.", "Got it, I won't submit anything until you approve it."]) {
-    ok(statesRule(r), r);
-    eq(holdSaid(r, HOLD_MSG, b), r);
-  }
-  // (a past report is not the rule)
-  ok(!statesRule("Nothing was submitted without your yes."));
-  // (not a hold: unchanged)
+  eq(holdSaid(out, HOLD_MSG, b, QUEUED), out, "never twice");
+  ok(statesRule("Got it, I won't submit anything until you approve it.") && !statesRule("Nothing was submitted without your yes."));
   const plain = "Here are three roles.";
-  eq(holdSaid(plain, "find data roles, don't apply", boundaryOf("find data roles, don't apply")), plain);
-  // (send)
-  const s = holdSaid("Okay.", "wait, don't send anything yet", "send");
-  ok(s.startsWith(HOLD_LINE.send), s);
+  eq(holdSaid(plain, "find data roles, don't apply", boundaryOf("find data roles, don't apply"), NONE), plain, "not a hold: unchanged");
 });
 
-Deno.test("r12i-1 through a turn: a hold whose turn looked up the record keeps code's record line AND code's hold line; no model status", async () => {
+Deno.test("r12i-1 through a turn: a hold that looked up the record keeps code's record line and code's hold lines; no model status", async () => {
   const draft = "Understood, I'm holding everything. You have no applications on file, so nothing is in flight. Nothing will be submitted without your yes.";
   const r: any = await agentTurn({ message: HOLD_MSG, history: [], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW,
+    known: { standing: [], alerts: null, pipeline: null, situation: NONE },
     model: scripted([{ name: "list_applications", input: {} }], draft), postings: async () => [], supportJudge: yes } as any);
   const reply = String(r.reply);
-  ok(reply.includes(HOLD_LINE.submit), `the hold is acknowledged: ${reply}`);
+  ok(reply.includes(`${HOLD_NOW.submit} ${HOLD_NONE_QUEUED}`), `the hold is acknowledged from code's read: ${reply}`);
   ok(reply.includes(OWN_RECORD_NOTE) || /record/i.test(reply), `the record line is code's: ${reply}`);
-  ok(!/You have no applications on file|nothing is in flight/.test(reply), `the model's status stays code's: ${reply}`);
-  ok(!/\b(?:was|were|been)\s+(?:held|stopped|cancelled)\b/i.test(reply), `nothing claims a hold was written: ${reply}`);
+  ok(!/You have no applications on file|nothing is in flight|holding everything/.test(reply), `the model's status and hold claim go: ${reply}`);
+  // (an approved application still queued: what is queued, not held, and how to hold it; never the assurance)
+  const q: any = await agentTurn({ message: "hold off, don't submit the Ramp application yet", history: [], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW,
+    known: { standing: [], alerts: null, pipeline: null, situation: QUEUED },
+    model: scripted([], "Understood. Nothing goes out without your yes."), postings: async () => [], supportJudge: yes } as any);
+  ok(String(q.reply).includes("Ramp (Data Analyst)") && /I have not held it/.test(String(q.reply)) && !/Nothing goes out without your yes/.test(String(q.reply)), String(q.reply));
 });
 
-Deno.test("r12i-1 through a turn: a hold with no lookup gets the line too, and a card shown is never touched", async () => {
+Deno.test("r12i-1 through a turn: with no read of the queue, no assurance; a send hold never has one; a boundary beside an ask keeps its path", async () => {
   const r: any = await agentTurn({ message: "stop, do not submit anything until I say so", history: [], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW,
     model: scripted([], "Okay, standing by."), postings: async () => [], supportJudge: yes } as any);
-  ok(String(r.reply).startsWith(HOLD_LINE.submit) && String(r.reply).includes("standing by"), String(r.reply));
+  ok(String(r.reply).startsWith(HOLD_NOW.submit) && /couldn't read your application queue/.test(String(r.reply)) && String(r.reply).includes("standing by"), String(r.reply));
+  const s: any = await agentTurn({ message: "wait, don't send the Priya follow-up I approved yet", history: [], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW,
+    known: { standing: [], alerts: null, pipeline: null, situation: NONE },
+    model: scripted([], "Got it, nothing will be sent without your yes."), postings: async () => [], supportJudge: yes } as any);
+  ok(String(s.reply).startsWith(HOLD_NOW.send) && !/nothing will be sent without your yes/i.test(String(s.reply)) && String(s.reply).includes(HOLD_COMMAND.send), String(s.reply));
   const other: any = await agentTurn({ message: "find me data analyst roles in Denver, don't apply", history: [], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW,
     model: scripted([], "Tell me your city and I'll search. Nothing was submitted."), postings: async () => [], supportJudge: yes } as any);
-  ok(!String(other.reply).includes(HOLD_LINE.submit), `a boundary beside another ask keeps its own path: ${other.reply}`);
+  ok(!String(other.reply).includes(HOLD_NOW.submit), `a boundary beside another ask keeps its own path: ${other.reply}`);
 });
 
 // ---------------------------------------------------------------------------------------------------- 2. the skills-fit plain path
@@ -95,7 +123,9 @@ const FIT_MSG = "do my skills fit a business analyst job?";
 Deno.test("r12i-2 a skills-fit question is told from a search ask", () => {
   for (const m of [FIT_MSG, "which of my skills line up with a product analyst role?", "is my experience relevant for UX research?", "how does my background map to data engineering?"])
     ok(skillsFitAsk(m), m);
-  for (const m of ["find business analyst jobs that fit my skills", "any openings near Austin that match my experience?", "got anything for nurses near columbus?", "what skills does a data analyst need?", "which roles should I apply for with my skills?"])
+  for (const m of ["find business analyst jobs that fit my skills", "any openings near Austin that match my experience?", "got anything for nurses near columbus?", "what skills does a data analyst need?", "which roles should I apply for with my skills?",
+    // (review of #884, B1)
+    "which jobs fit my skills?", "Does my experience match roles at Stripe?", "do my skills fit a data role in Denver?", "my experience fits Ramp's analyst role, can you apply?"])
     ok(!skillsFitAsk(m), m);
 });
 
@@ -109,27 +139,47 @@ Deno.test("r12i-2 only an empty search makes a turn of no evidence; a posting fo
   ok(!onlyEmptySearch(new Ledger(NOW).units), "no search at all is not this path");
 });
 
-Deno.test("r12i-2 the plain-path reply: the answer stands, the model's search reports go, code's searched line follows once", () => {
-  const draft = "Your Python and Looker cover the analysis and dashboard work business analysts do. Your 3 years of weekly ops reports match the recurring reporting in the role. I searched and found 12 openings for you.";
-  const out = fitPlainReply(draft, "business analyst", FIT_MSG);
-  ok(out.startsWith("Your Python and Looker cover"), out);
-  ok(out.includes("Your 3 years of weekly ops reports match"), out);
-  ok(!/12 openings/.test(out), `the model's own search report goes: ${out}`);
+Deno.test("r12i-2 what stands is checked against their own words: no employer, posting, place, status, unsaid name, figure or skill", () => {
+  const theirs = SKILLS;
+  for (const s0 of ["Your Python and Looker cover the analysis and dashboard work business analysts do.", "Your 3 years of weekly ops reports match the recurring reporting in the role.",
+    "These roles typically use Python to clean data.", "That's my general read; I haven't looked at a live posting.", "Is that right?"])
+    ok(fitKept(s0, theirs, FIT_MSG), s0);
+  for (const s0 of ["Zorblax Corp has a Data Analyst opening in Denver that fits your Python.", "Your SQL and Tableau certification also match.", "Your Looker certification also matches.",
+    "Zorblax Corp in Denver is hiring a data analyst right now.", "You applied there last week, so you're already in.", "Your 5 years of reporting match.", "Analysts there earn $80k."])
+    ok(!fitKept(s0, theirs, FIT_MSG), s0);
+  ok(caveat("That's my general read; I haven't looked at a live posting.") && !reportsSearch("That's my general read; I haven't looked at a live posting."));
+  for (const s0 of ["The search returned nothing.", "No postings came up for that.", "I found 0 postings for business analyst."]) ok(reportsSearch(s0), s0);
+  // (nothing kept that maps a term they stated: null, the trunk path)
+  eq(fitKeptText("Zorblax Corp has a Data Analyst opening in Denver that fits your Python. Your SQL and Tableau certification also match.", theirs, FIT_MSG), null);
+  const kept = fitKeptText("Your Python and Looker cover the analysis work business analysts do. I searched and found 12 openings for you.", theirs, FIT_MSG)!;
+  ok(kept.startsWith("Your Python and Looker cover") && !/12 openings/.test(kept), kept);
+  const out = fitPlainReply(kept, "business analyst", FIT_MSG);
   ok(/I searched for business analyst roles and found 0 postings\./.test(out) && out.trim().endsWith("found 0 postings."), out);
-  for (const s of ["The search returned nothing.", "No postings came up for that.", "I found 0 postings for business analyst."]) ok(reportsSearch(s), s);
-  for (const s of ["Your Python covers the analysis work.", "These roles typically use SQL to pull data.", "That's my general read, not checked against a live posting."]) ok(!reportsSearch(s), s);
 });
 
-Deno.test("r12i-2 through a turn: a skills-fit question that searched and found nothing keeps its answer; no floor, no search-again line", async () => {
-  const draft = "Your Python and Looker cover the analysis and dashboard work business analysts do [E1]. Your 3 years of weekly ops reports match the recurring reporting in the role [E1]. Want me to look for openings?";
+Deno.test("r12i-2 through a turn: a skills-fit question that searched and found nothing keeps its checked answer; no floor, no search-again line", async () => {
+  const draft = "Your Python and Looker cover the analysis and dashboard work business analysts do [E1]. Your 3 years of weekly ops reports match the recurring reporting in the role [E1]. Your Tableau certification helps too [E1].";
   const r: any = await agentTurn({ message: FIT_MSG, history: [{ role: "user", content: SKILLS }, { role: "assistant", content: "Noted." }], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW,
     model: scripted([{ name: "search_jobs", input: { query: "business analyst" } }], draft), postings: async () => [], supportJudge: no } as any);
   const reply = String(r.reply);
   ok(/Your Python and Looker cover the analysis and dashboard work/.test(reply), `the answer stands: ${reply}`);
   ok(/weekly ops reports match/.test(reply), reply);
+  ok(!/Tableau/.test(reply), `an unstated skill never stands: ${reply}`);
   ok(!/\[E\d+\]/.test(reply), `tags stripped: ${reply}`);
   ok(/I searched for business analyst roles and found 0 postings\./.test(reply), `code says what the search found: ${reply}`);
   ok(!reply.includes(SEARCH_AGAIN), `no next-step line for a question that was not a search: ${reply}`);
+});
+
+Deno.test("r12i-2 review of #884 (B1): an invented posting, an unstated skill and a status claim never stand beside 'found 0 postings'", async () => {
+  const hist = [{ role: "user", content: "I've used Python and Looker for 3 years" }, { role: "assistant", content: "Noted." }];
+  const a: any = await agentTurn({ message: FIT_MSG, history: hist, stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW,
+    model: scripted([{ name: "search_jobs", input: { query: "business analyst" } }], "Zorblax Corp has a Data Analyst opening in Denver that fits your Python [E1]. Your SQL and Tableau certification also match [E1]."),
+    postings: async () => [], supportJudge: no } as any);
+  ok(!/Zorblax|Tableau|SQL/.test(String(a.reply)), `the trunk floor, never the invented claims: ${a.reply}`);
+  const b: any = await agentTurn({ message: "do my skills fit a data role in Denver?", history: hist, stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW,
+    model: scripted([{ name: "search_jobs", input: { query: "data analyst Denver" } }], "Zorblax Corp in Denver is hiring a data analyst right now [E1]. You applied there last week, so you're already in [E1]."),
+    postings: async () => [], supportJudge: no } as any);
+  ok(!/Zorblax|You applied there|already in/.test(String(b.reply)), `never a posting or a status the turn did not read: ${b.reply}`);
 });
 
 Deno.test("r12i-2 the safety stays: a skills-fit turn that found a posting is checked; a search ask that found nothing gets the floor", async () => {
@@ -193,8 +243,15 @@ Deno.test("r12i-4 a kept \"you'd like me to\" question is an offer: the searched
 Deno.test("r12i-5 under the applications hold, a clause saying there is no list (or no posting shown) stays; the status clause goes", () => {
   const own = { tried: true, ok: true, status: "complete", what: [], read: [], found: [], own: true } as any;
   const out = heldReply("There's no list yet: I haven't shown you any postings here, and you have no applications saved. Which role should I look at?", own, true);
-  ok(out.includes("There's no list yet.") && out.includes("I haven't shown you any postings here."), out);
+  ok(out.includes("There's no list yet."), out);
+  ok(!out.includes("I haven't shown you any postings here."), `a claim about this chat code does not check is not kept (review of #884): ${out}`);
   ok(!/you have no applications saved/.test(out), `the status clause is code's: ${out}`);
   eq(noListClause("There's no list yet, and you applied to 3 roles."), "There's no list yet.");
   for (const bad of ["There's no list of applications yet.", "You have no list of applications yet.", "Nothing was submitted, so there's no record."]) eq(noListClause(bad), null, bad);
+});
+
+Deno.test("r12i-3 review of #884: a tracked row is named only when the reply names its employer and its role", () => {
+  const rows = [{ company: "Quarrystone Bank", role: "Junior Data Analyst", stage: "Saved" }];
+  ok(/On your tracker now: Quarrystone Bank, Junior Data Analyst/.test(trackedReceipt("Quarrystone Bank's Senior Engineer role is also open.", rows)), "another role at the same employer is not this row");
+  eq(trackedReceipt("Junior Data Analyst at Quarrystone Bank is saved.", rows), "Junior Data Analyst at Quarrystone Bank is saved.");
 });

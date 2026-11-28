@@ -55,3 +55,16 @@ Deno.test("C3 is judged against Instinct's merged C1 reply; the prompt carries b
   const p = judgePrompt({ prompt: "find me 5", earlier: ["hi"], instinct: ["one"], trainee: { id: "C3", reply: "two", actions: [], trace: { called: ["search_jobs"], artifact: true } } });
   for (const s of ["find me 5", "REFERENCE (Instinct), 3 characters", "CANDIDATE (Trainee), 3 characters", "search_jobs", "File or document came back: yes", "nothing queued", "- hi"]) assert(p.includes(s), s);
 });
+
+Deno.test("a judge-timeout turn is a coverage gap: left out of the headline, shown with the rates that put it back", () => {
+  const rows = [
+    row("C1", 1.0, v({ same_task: true })),
+    row("C9", 0.1, v({ same_task: false }), { gap: "judge_timeout" }),
+    row("C3", null, v({}), { gap: "not_run" }),
+  ];
+  const a = aggregate(rows);
+  assertEquals(a.checks.same_task, { pass: 1, judged: 1, rate: 1 });
+  assertEquals(a.judge_timeout_gaps, ["C9"]);
+  assertEquals(a.checks_including_judge_timeouts.same_task, { pass: 1, judged: 2, rate: 0.5 });
+  assertEquals(worst(rows).length, 0);
+});

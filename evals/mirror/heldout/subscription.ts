@@ -25,13 +25,14 @@ import { runConversations, type TurnRecord } from "./harness.ts";
 import { printSummary, scoreTurn, summarize } from "./score.ts";
 import { completeRecords, estimateWallS, keyGuard, parseJsonl, sample, shard, stats, withBackoff, type BridgeEvent } from "./subscription_lib.ts";
 import { inCi } from "../../subscription/claude_cli.ts";
+import { emptyEvents, judgeTimedOut, tap, tapSummary, type TapEvents } from "../../subscription/bridge_tap.ts";
 import { brainEnvOverrides, enterSubscriptionEnv, SUBSCRIPTION_PLACEHOLDER_KEY, subscriptionFetch } from "../../career/run.ts";
 
 const a = Deno.args, opt = (n: string) => { const i = a.indexOf(n); return i >= 0 ? a[i + 1] : undefined; };
 const RESULTS = new URL("./results/", import.meta.url).pathname;
 const split = opt("--split") ?? "dev", seed = Number(opt("--seed") ?? 7), jobs = Number(opt("--jobs") ?? 3);
 const label = opt("--label") ?? `sub-${split}-${new Date().toISOString().slice(0, 10)}`;
-type Rec = TurnRecord & { cli_errors?: number; rate_limits?: number };
+type Rec = TurnRecord & { cli_errors?: number; rate_limits?: number; bridge?: ReturnType<typeof tapSummary> & TapEvents };
 
 if (inCi()) { console.log("refused: subscription mode never runs in CI (D-089)"); Deno.exit(3); }
 // D-089: the run measures the committed code: nothing in the environment may change the brain, its model, the gateway or a switch.
@@ -59,7 +60,10 @@ if (a.includes("--worker")) {
     if (e.kind === "error" || e.kind === "rate_limit") { convErrors++; if (e.kind === "rate_limit") convRate++; }
     console.log(`[w${w}] bridge ${e.kind} (attempt ${e.attempt}${e.wait_ms ? `, waiting ${Math.round(e.wait_ms / 1000)} s` : ""}): ${e.message.slice(0, 160)}`);
   };
-  const toCli = keyGuard(SUBSCRIPTION_PLACEHOLDER_KEY, withBackoff(cli.cliFetch, { onEvent }));
+  // The tap sits outside the back-off, so a judge call's latency is what the product waited (retries included).
+  const taps = new Map<string, TapEvents>();
+  let current = "";
+  const toCli = keyGuard(SUBSCRIPTION_PLACEHOLDER_KEY, tap(withBackoff(cli.cliFetch, { onEvent }), () => { if (!taps.has(current)) taps.set(current, emptyEvents()); return taps.get(current)!; }));
   // Only the Messages endpoint is answered (by the CLI); any other model-host URL is refused here, never sent.
   const refuse = (async () => { refusedBelow++; return Response.json({ type: "error", error: { type: "not_found_error", message: "subscription mode: only /v1/messages is bridged" } }, { status: 404 }); }) as unknown as typeof fetch;
   globalThis.fetch = subscriptionFetch(toCli, cli.isMessagesUrl, refuse);
@@ -71,13 +75,17 @@ if (a.includes("--worker")) {
   const pending = new Map<string, Rec[]>();
   const ran = await runConversations(mine, {
     mode: "live", budgetUsd: Infinity, liveKey: SUBSCRIPTION_PLACEHOLDER_KEY,
+    onTurnStart: (id) => { current = id; },
     onTurn: (r) => {
-      const xs = [...(pending.get(r.conv) ?? []), { ...r, cli_errors: convErrors, rate_limits: convRate }];
+      const ev = taps.get(r.id) ?? emptyEvents();
+      taps.delete(r.id);
+      const xs = [...(pending.get(r.conv) ?? []), { ...r, cli_errors: convErrors, rate_limits: convRate, bridge: { ...tapSummary(ev), ...ev } }];
       pending.set(r.conv, xs);
       if (xs.length < (want.get(r.conv) ?? 0)) return;
       Deno.writeTextFileSync(shardPath, xs.map((x) => JSON.stringify(x)).join("\n") + "\n", { append: true });
       console.log(`[w${w}] ${r.conv} done: ${xs.length} turns, ${Math.round(xs.reduce((s, x) => s + x.ms, 0) / 1000)} s, cli errors ${convErrors}`);
       pending.delete(r.conv); convErrors = 0; convRate = 0;
+      for (const k of [...taps.keys()]) if (k.startsWith(`${r.conv}.setup`)) taps.delete(k);
       writeStats();
     },
   });
@@ -139,6 +147,11 @@ const s = summarize(`${split} subscription`, ranConvs, scores);
 // clean conversations: none of their model calls met a CLI error (an errored call is a fallback, not the model's answer)
 const clean = scores.filter((_, i) => !records[i].cli_errors);
 const sClean = summarize(`${split} subscription, conversations with no CLI error`, ranConvs, clean);
+// Timeout parity (eval side): a turn whose support-judge call took longer than the product's 8 s race had its claims counted "no"
+// by the clock, not the judge. Such turns are coverage gaps for the text rulings: shown, and scored separately, never hidden.
+const timeoutGaps = records.filter((r) => judgeTimedOut(r.bridge)).map((r) => r.id);
+const sNoTimeout = summarize(`${split} subscription, turns without a judge timeout`, ranConvs, scores.filter((_, i) => !judgeTimedOut(records[i].bridge)));
+const judgeMs = records.flatMap((r) => r.bridge?.judge?.map((c) => c.ms) ?? []);
 const ms = records.map((r) => r.ms), brainMs = records.filter((r) => r.route === "brain").map((r) => r.ms);
 const ranThisCall = todo.filter((c) => records.some((r) => r.conv === c.id));
 const ranTurns = turnsOf(ranThisCall) + setupOf(ranThisCall);
@@ -157,11 +170,15 @@ const summary = {
   bridge_events: { rate_limit: events.filter((e) => e.kind === "rate_limit").length, error: events.filter((e) => e.kind === "error").length, gave_up: events.filter((e) => e.kind === "gave_up").length, retry_ok: events.filter((e) => e.kind === "retry_ok").length, list: events },
   conversations_with_cli_errors: [...new Set(records.filter((r) => r.cli_errors).map((r) => r.conv))],
   outbound: workers.flatMap((w) => w.outbound ?? []), workers: workers.map((w) => ({ worker: w.worker, conversations: w.conversations, wall_s: w.wall_s, cli: w.cli, refused_non_messages: w.refused_non_messages })),
-  summary: s, summary_clean: sClean,
+  judge: { claims: judgeMs.length, timed_out: records.reduce((n, r) => n + (r.bridge?.judge_timed_out ?? 0), 0), claim_ms: stats(judgeMs), timeout_gap_turns: timeoutGaps,
+    web_searches: records.reduce((n, r) => n + (r.bridge?.web_searches ?? 0), 0), web_passages: records.reduce((n, r) => n + (r.bridge?.web_passages ?? 0), 0) },
+  summary: s, summary_clean: sClean, summary_without_judge_timeouts: sNoTimeout,
 };
 await Deno.writeTextFile(`${RESULTS}${label}-summary.json`, JSON.stringify(summary, null, 1) + "\n");
 for (const f of statFiles) await Deno.remove(`${RESULTS}${f}`);
 console.log(printSummary(s));
+if (timeoutGaps.length) console.log(`judge timeouts (coverage gaps, shown separately): ${timeoutGaps.length} turns\n${printSummary(sNoTimeout)}`);
 console.log(`MIRROR-HELDOUT subscription ${split} conversations=${ranConvs.length}/${convs.length} turns=${records.length} wall=${wallS}s (${summary.timing.wall_s_per_turn}s/turn with setup, --jobs ${jobs}) ` +
   `cli_calls=${cliTotals.calls} cli_failed=${cliTotals.failed} rate_limits=${summary.bridge_events.rate_limit} apiKeySource=${summary.api_key_source.join(",")} ` +
+  `judge_claims=${judgeMs.length} judge_timed_out=${summary.judge.timed_out} (gap turns ${timeoutGaps.length}) web_searches=${summary.judge.web_searches} ` +
   `external_requests=${summary.outbound.length}; full held-out estimate ${summary.estimate_full_heldout.wall_h} h -> ${outPath}`);

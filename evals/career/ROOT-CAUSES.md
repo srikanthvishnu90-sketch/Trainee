@@ -1266,3 +1266,10 @@ model now reaches for a lookup or a search where it did not, and the reply guard
     one). Routing "don't submit anything" itself through the host hold (career_host.js BOUNDARY_RE) is still open.
   - Also: a search-report filter no longer drops "I haven't looked at a live posting"; noListClause no longer keeps the unchecked "I
     haven't shown you any postings"; trackedReceipt needs the employer and the role named.
+  - H035 (r12i-rv3-probe-2 at 333eb873e, haiku only): a kept plain question ("What kind of nursing role are you looking for?") beside
+    code's "couldn't verify" fallback kept the fallback and never said what was searched. A plain question beside the fallback now
+    takes the offer shape (fallback out, searched line first); alone it still stands as it is. Line: `agent/floor_reply.ts`
+    searchedFirst.
+  - A hold reply also loses the model's claim that it is holding ("I'm holding everything"): no write on that path held anything.
+  - Mutation check of the review fixes: 19 guards reverted one at a time, each turned at least one test in
+    `tests/architect/s3-r12i-hold-and-floor-20261128.test.ts` red.

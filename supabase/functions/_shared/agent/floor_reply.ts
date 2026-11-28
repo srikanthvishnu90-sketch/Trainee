@@ -231,7 +231,10 @@ function searchedFirst(o: FloorIn, ps: Piece[]): string | null {
   const asks = OFFER_OR_QUESTION.test(keptText);
   // (the shape it is for: what stands is only questions or offers, at least one an offer of what Trainee can do next; a kept statement
   // or a plain question to the person stands as it is)
-  if (!said.length || !said.every((x) => OFFER_OR_QUESTION.test(x)) || !said.some((x) => OFFER.test(x))) return null;
+  // (S3 r12i, dev H035 at 333eb873e: "What kind of nursing role are you looking for?" and then code's "couldn't verify" fallback; a
+  // plain question alone still stands as it is, but beside the fallback it is the same shape: the fallback goes, the searched line leads)
+  const hasFallback = String(o.reply ?? "").includes(FALLBACK_HEAD);
+  if (!said.length || !said.every((x) => OFFER_OR_QUESTION.test(x)) || (!said.some((x) => OFFER.test(x)) && !hasFallback)) return null;
   let text = String(o.reply ?? "");
   let changed = false;
   // (the fallback paragraph, with any units it lists, goes when a kept question or offer stands)

@@ -306,3 +306,11 @@ for (const m of ["don't submit it yet, change the cover letter first", "don't ap
     ok(reply.includes(draft), `their ask is answered: ${reply}`);
   });
 }
+
+Deno.test("r12i-4 a plain question beside code's 'couldn't verify' fallback: the fallback goes and the searched line leads; alone it stands", () => {
+  const o = { dropped: true, codeLines: [] as string[], message: RN_MSG, emptyQuery: "RN Columbus day shift", count: 0, anyFound: false, nextStep: SEARCH_AGAIN };
+  const kept = "Which RN specialty are you after?\n\nI couldn't verify an answer to that from what I read. This chat's tool results do hold:\nThe search (search_jobs) for \"RN Columbus day shift\" returned 0 postings.";
+  const out = floorReply({ ...o, reply: kept })!;
+  ok(out && /^I searched for RN roles near Columbus \(day shift\) and found 0 postings\./.test(out) && !/couldn't verify/.test(out) && out.includes("Which RN specialty are you after?"), out);
+  eq(floorReply({ ...o, reply: "Which RN specialty are you after?" }), null, "a plain question alone stands as it is");
+});

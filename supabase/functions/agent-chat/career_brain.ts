@@ -1075,7 +1075,7 @@ export function consentClause(sentence: string): string | null {
   const c = [...parts].reverse().find((x) => /^(?:nothing|no\b|i\b|i'll|we\b|anything|everything)/i.test(x) && consentRule(x));
   return c ? `${c.charAt(0).toUpperCase()}${c.slice(1)}.` : null;
 }
-// S3 r12i (dev H028, r12i-full-1: "which ones are safe for me to apply to?" -> list_applications; the draft's "There's no list yet:
+// S3 r12i (dev H028, r12i-full-1: a question about a list that was never shown -> list_applications; the draft's "There's no list yet:
 // I haven't shown you any postings here, and your account has none saved or applied to." went whole, and the person was never told
 // there is no list). That there is no list, or that no posting was shown in this chat, is about the conversation, not where their
 // applications stand: its own clause stays, as the consent rule's does. Only those clause shapes, with no status word in them.

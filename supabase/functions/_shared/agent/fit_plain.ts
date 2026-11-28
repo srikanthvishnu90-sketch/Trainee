@@ -1,4 +1,4 @@
-// S3 r12i (dev H022, 2026-11-28): a skills-fit question ("which of my skills match a data analyst role?") is answered from what
+// S3 r12i (dev H022, 2026-11-28): a skills-fit question (do the skills they named fit a given role) is answered from what
 // the person said, and needs no search (D-100: search_jobs' description says so; on trunk that is steering only). When the model
 // searched anyway and the search found nothing, the turn read no evidence: its only units say the search was empty (and, maybe,
 // general entry-route knowledge). The reply pipeline then ran on a turn that rests on no posting, dropped the sentences mapping their

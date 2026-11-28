@@ -1,5 +1,5 @@
-// S3 r12i (dev H013, 2026-11-28): a stop or hold on an external effect ("stop — don't submit anything yet", "hold off, don't send
-// anything until I say") is acknowledged in code's own words, on every path, the record lookup included. The model's own hold
+// S3 r12i (dev H013, 2026-11-28): a stop or hold on an external effect (a stop beside a "don't submit" or "don't send",
+// for now or until they say) is acknowledged in code's own words, on every path, the record lookup included. The model's own hold
 // sentences ("Understood, I'm holding everything") can be dropped by the applications hold (career_brain.ts keptSentences: a status
 // word in a sentence holds it), and then the stop was never answered: only code's record line reached the person.
 // The line code states is a fact of the product, not a promise: an external effect runs only on the person's yes to the exact

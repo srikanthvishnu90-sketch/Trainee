@@ -1280,3 +1280,19 @@ model now reaches for a lookup or a search where it did not, and the reply guard
   - H022 (r12i-rv5-probe-1 at f78a4698c, haiku only): the judge read code's "I searched for data analyst roles and found 0 postings." beside
     the answer as a claim with no support, and the person had not asked for a search. On the fit path the line is no longer added; the
     model's own search reports still go. (The other half of that note, "recurring reporting" read as theirs, is the model's wording.)
+- Re-review of ad294137c (REJECT), architect decision on B1, fixed:
+  - B1 (redesign): the separate fit path (`agent/fit_plain.ts`, a denylist the reviewer kept beating) is removed; the pipeline and the
+    D-101 floor are trunk's again. Instead the person's own statements in this chat are evidence the draft may cite
+    (`reply_pipeline.ts` Ledger.addSaid; labelled "what the person said in this chat, not confirmed yet"; never record units, D-007), and
+    a clause whose subject is a list of what they said ("SQL, Excel and Tableau all match …", "All the skills you named …") is about them
+    (statedSubject), so the D-100 pair (their words plus field knowledge, the judge reading both) can back it. Added, refusing only: an
+    outcome said of them in other words ("you heard back", "you got the job", "finalist", "final round", "they reached out to you", "you
+    applied"). With the support judge scripted to say no, all 19 reviewer drafts of both rounds give trunk's output exactly (pinned).
+  - Finding (eval parity, not changed): a replay with the real support judge on the subscription showed its calls taking about 6 to 9
+    seconds against the pipeline's 8-second judge timeout (support.ts SUPPORT_JUDGE_TIMEOUT_MS); a timed-out call fails closed, so a
+    mapping the judge would back is dropped on some runs. H022 on the search path depends on that.
+  - B3: the hold names approved applications as what they are (queued and cancellable by the stop, queued but not, running now,
+    waiting on the person), from career_apply_cancel_for's own predicate (state 'queued', attempts 0, source null; pinned by a test),
+    and offers the stop only for rows it cancels. The situation now reads attempts and source of each application.
+  - Also: a hold's clause ends at a turn to another ask; trackedReceipt matches whole words; "There's no list yet" stays only when
+    situation.last_shown is empty.

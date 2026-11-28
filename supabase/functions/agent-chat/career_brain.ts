@@ -28,7 +28,6 @@ import { factText, ownerConfirmedFacts } from "../_shared/essay_draft.ts";
 import { recordPrepAsked } from "./career_staged.ts";
 import { emptyNextStep, nextStepLine, watchVerified } from "../_shared/agent/next_step.ts";
 import { floorReply } from "../_shared/agent/floor_reply.ts"; // D-101
-import { fitKeptText, fitPlainReply, onlyEmptySearch, skillsFitAsk } from "../_shared/agent/fit_plain.ts"; // S3 r12i (H022)
 import { holdSaid } from "../_shared/agent/hold_line.ts"; // S3 r12i (H013)
 import { hasProfileOn, routerWatchProbe, watchHostReady } from "./career_staged.ts";
 import { NOT_CONFIRMED } from "../_shared/research_reply.ts";
@@ -244,6 +243,9 @@ export async function agentTurn(o: {
       .concat(["name", "email", "phone", "city"].filter((k) => typeof contact[k] === "string" && contact[k].trim()).map((k) => `contact: ${k} ${contact[k].trim()}`)),
       ["city", "phone", "email"].filter((k) => !(typeof contact[k] === "string" && contact[k].trim())));
     // (this chat's earlier posting lines, from tool results an earlier reply already showed, with their links)
+    // (S3 r12i, architect decision on the review of #884, B1: what the person said in this chat, as their own unconfirmed statements
+    // the draft may cite; reply_pipeline.ts addSaid)
+    ledger.addSaid([...(o.history ?? []).slice(-HISTORY_WINDOW).filter((m: any) => m?.role === "user").map((m: any) => String(m.content ?? "")), String(o.message ?? "")]);
     for (const l of shownPayOf("what is the pay", o.history)) ledger.add("chat", l.text.replace(/^(?:[^.:]*\bdo hold:\s*)+/i, ""), { url: l.url, source: "an earlier reply in this chat" });
     ctx.ledger = ledger;
   }
@@ -314,16 +316,7 @@ export async function agentTurn(o: {
   // The path, by the draft: tagged -> the reply pipeline; untagged -> the support check as before (a stray tag never reaches anyone).
   // Review of #849 (round 2): the pipeline runs only on a turn that rests on evidence a tool read this turn; a plain advice or chat
   // turn keeps the path it had before (tags stripped), as the support check never ran on those.
-  // S3 r12i (dev H022): a skills-fit question whose turn read nothing but an empty search rests on no evidence: it takes the plain
-  // path it would have taken without the search, and code says what the search found (fit_plain.ts; applied with the floor below).
-  // (review of #884, B1: only what code can check against their own words stands, fit_plain.ts fitKept; when nothing kept maps a term
-  // they stated, the turn goes the trunk way, the pipeline and D-101's floor)
-  const fitTheirs = hypo ? "" : [...(o.history ?? []).slice(-HISTORY_WINDOW).filter((m: any) => m?.role === "user").map((m: any) => String(m.content ?? "")), String(o.message ?? "")].join("\n");
-  const fitCandidate = !!ledger && !hypo && !!(ctx.turn as any)?.emptySearch && !(Array.isArray(result.postings) && result.postings.length) && skillsFitAsk(o.message) && onlyEmptySearch(ledger.units) && result.stopped === "final" && !result.show;
-  const fitText0 = fitCandidate && result.reply ? fitKeptText(stripTags(result.reply), fitTheirs, o.message) : null;
-  const emptyFit = !!fitText0;
-  if (emptyFit) result = { ...result, reply: fitText0! };
-  const pipeline = ledger && result.reply && result.stopped === "final" ? (!emptyFit && isTagged(result.reply) && evidenceTurn(ledger) ? "tagged" : "untagged") : null;
+  const pipeline = ledger && result.reply && result.stopped === "final" ? (isTagged(result.reply) && evidenceTurn(ledger) ? "tagged" : "untagged") : null;
   if (pipeline === "untagged" && result.reply) result = { ...result, reply: stripTags(result.reply) };
   if (pipeline === "tagged" && result.show && result.reply) result = { ...result, reply: stripTags(result.reply) };
   if (pipeline === "tagged" && result.reply && !result.show) {
@@ -581,7 +574,7 @@ export async function agentTurn(o: {
     // Live-11 C16: a tracker made this turn, when they did not ask about their status, is said by code: that it was made, its link,
     // and what it holds in one line (the record's count, what was checked); the list itself is the page's.
     const held = result.show ? (looked.tried && statusQuestion(o.message) ? `${result.reply.trimEnd()}\n\n${coverageLine(looked)}` : result.reply)
-      : trackerUrl && !statusQuestion(o.message) && looked.tried ? trackerReply(result.reply, looked, trackerUrl) : applicationsEnforced(result.reply, looked, { message: o.message, codeRan });
+      : trackerUrl && !statusQuestion(o.message) && looked.tried ? trackerReply(result.reply, looked, trackerUrl) : applicationsEnforced(result.reply, looked, { message: o.message, codeRan, listShown: !!(o.known?.situation?.last_shown?.items?.length) });
     // S3 r12i (dev H026): a row track_application wrote this turn is said by code when the hold took the model's receipt of it out
     // (the receipt names their application words: "Tracked: Acme, Analyst, saved. You haven't applied yet." went whole).
     const receipt = held !== result.reply ? trackedReceipt(held, (ctx.turn as any)?.tracked) : held;
@@ -651,11 +644,7 @@ export async function agentTurn(o: {
   // searched, the count, the entry-route unit when the search gave one, and one next step that really routes. Code's own records only;
   // never judged (floor_reply.ts).
   const emptyQ: string | null = (ctx.turn as any)?.emptySearch ?? null;
-  // (S3 r12i, dev H022: on the plain path of a skills-fit question, no floor: the answer stands and code's searched line follows it)
-  // (the check again on what the later passes left; null: the floor, as on trunk)
-  const fitText = emptyFit && emptyQ && withSupport.reply && withSupport.stopped === "final" && !withSupport.show ? fitKeptText(String(withSupport.reply), fitTheirs, o.message) : null;
-  if (fitText && emptyQ) (withSupport as any).reply = withNotRun(fitPlainReply(fitText), nrLines);
-  else if (emptyQ && withSupport.reply && withSupport.stopped === "final" && !withSupport.show) {
+  if (emptyQ && withSupport.reply && withSupport.stopped === "final" && !withSupport.show) {
     const dropped = !!piped && (piped.dropped.length > 0 || piped.fallback) || !!supportTrace?.refused.length;
     const verify = (q: string) => watchVerified(q, { hasProfile: hasProfileOn(o.stores), probe: routerWatchProbe(o.stores as Record<string, unknown>) });
     const routes = ledger?.units.find((u) => u.kind === "suggestion" && !u.uses)?.text ?? null;
@@ -666,7 +655,7 @@ export async function agentTurn(o: {
       anyFound: Array.isArray(withSupport.postings) && withSupport.postings.length > 0, routes, nextStep: emptyNextStep(emptyQ, verify) });
     if (floored) (withSupport as any).reply = withNotRun(floored, nrLines);
   }
-  const nextStep = !fitText && withSupport.reply && withSupport.stopped === "final" && !withSupport.show
+  const nextStep = withSupport.reply && withSupport.stopped === "final" && !withSupport.show
     ? nextStepLine(String(withSupport.reply), (ctx.turn as any)?.emptySearch ?? null, Array.isArray(withSupport.postings) && withSupport.postings.length > 0,
       (q) => watchVerified(q, { hasProfile: hasProfileOn(o.stores), probe: routerWatchProbe(o.stores as Record<string, unknown>) })) : null;
   if (nextStep) (withSupport as any).reply = `${String(withSupport.reply).trimEnd()}\n\n${nextStep}`;
@@ -1095,7 +1084,7 @@ export function noListClause(sentence: string): string | null {
   const keep = parts.filter((x) => NO_LIST.test(x) && !HELD_STATUS.test(x));
   return keep.length ? keep.map((c) => `${c.charAt(0).toUpperCase()}${c.slice(1)}.`).join(" ") : null;
 }
-function keptSentences(reply: string, strict: boolean, own: string): string {
+function keptSentences(reply: string, strict: boolean, own: string, listShown = false): string {
   const stays = (x: string) => { const t = tidy(x).replace(/\*+/g, "").replace(BULLET, "");
     return strict ? soleConsent(t) || !HELD_STATUS.test(t) && !IDIOM.test(t) && !IDIOM_NAMED.test(t) && !OUTCOME.test(t) && !/^\W*(?:yes|yep|yeah|no|nope|nah|not\s+yet)\b/i.test(t) && !YOU_DID.test(t) && (LISTING.test(t) || ACTION.test(t) || ADVICE.test(t) || HELP_Q.test(t)) : !statusLike(t); };
   const out: string[] = [];
@@ -1111,7 +1100,7 @@ function keptSentences(reply: string, strict: boolean, own: string): string {
       const ok: boolean = stays(x) && !(dropped && !soleConsent(tidy(x).replace(/\*+/g, "")) && /^\W*(?:that|this|it|those|these|which|so)\b|\b(?:it|them)\b/i.test(x));
       // (S3 r12c, the probes after b607840de: the rule joined to a status clause, "Nothing was submitted, and nothing will go out
       // without your yes to the card that shows it", went with it; the rule's own clause, the model's words, stays on its own)
-      const rule: string | null = !ok && strict ? consentClause(x) ?? noListClause(x) : null;
+      const rule: string | null = !ok && strict ? consentClause(x) ?? (listShown ? null : noListClause(x)) : null;
       if (ok) kept.push(x); else if (rule) kept.push(rule); else if (/:\s*$/.test(x)) headGone = true;
       dropped = !ok && !rule;
     }
@@ -1135,15 +1124,17 @@ export function trackerReply(reply: string, look: Look, url: string): string {
 export function trackedReceipt(reply: string, tracked: unknown): string {
   const rows = (Array.isArray(tracked) ? tracked : []).filter((x: any) => x && typeof x.company === "string" && x.company.trim());
   // (review of #884: the row is named only when the reply names its employer AND its role, when it has one)
-  const low = String(reply ?? "").toLowerCase();
-  const missing = rows.filter((x: any) => !(low.includes(String(x.company).trim().toLowerCase()) && (!String(x.role ?? "").trim() || low.includes(String(x.role).trim().toLowerCase()))));
+  // (review of ad294137c: whole words only, so "Rampart" never names "Ramp")
+  const named = (w: string) => new RegExp(`(?<![\\p{L}\\p{N}])${w.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(String(reply ?? ""));
+  const missing = rows.filter((x: any) => !(named(String(x.company)) && (!String(x.role ?? "").trim() || named(String(x.role)))));
   if (!missing.length) return reply;
   const lines = missing.map((x: any) => `On your tracker now: ${String(x.company).trim()}${String(x.role ?? "").trim() ? `, ${String(x.role).trim()}` : ""} (stage: ${String(x.stage ?? "").trim() || "Saved"}).`);
   return [String(reply ?? "").trim(), lines.join("\n")].filter(Boolean).join("\n\n");
 }
-export function heldReply(reply: string, look: Look, strict = true): string {
+// (review of ad294137c: "There's no list yet" is kept only when the conversation's last list, situation.last_shown, shows none: listShown)
+export function heldReply(reply: string, look: Look, strict = true, listShown = false): string {
   const own = coverageLine(look);
-  return [own, keptSentences(reply, strict, own)].filter(Boolean).join("\n\n");
+  return [own, keptSentences(reply, strict, own, listShown)].filter(Boolean).join("\n\n");
 }
 // The last word on a turn's reply about applications (agentTurn), round 4. Code's statement is added only when they asked about
 // their own application status, or the reply speaks of it. A lookup ran: the status is code's statement (coverageLine), and no
@@ -1151,15 +1142,15 @@ export function heldReply(reply: string, look: Look, strict = true): string {
 // status-like sentences go and the rest stands. No lookup ran (no tool for it): a status question, or a reply that says "none", is
 // held the same way with the line that the record was not checked; any other reply stands. A lookup that left no record of what
 // it read backs nothing: a denial after it is held.
-export function applicationsEnforced(reply: string, look: Look, o: { message: string; codeRan?: boolean }): string {
+export function applicationsEnforced(reply: string, look: Look, o: { message: string; codeRan?: boolean; listShown?: boolean }): string {
   const asked = statusQuestion(o.message), speaks = statusLike(reply), strict = asked || (look.tried && !o.codeRan);
   // Review of #845: Trainee's own record (list_applications) gets the same claim check as any lookup: when the turn is about their
   // applications, the status is code's statement from its rows, with the line that the email was not checked (code's, always), and
   // no sentence of the model's about status, mail or Gmail stays. A turn that only used the list for something else is untouched.
-  if (look.own) return asked || speaks || saysNoApplications(reply) ? heldReply(reply, look, true) : reply;
-  if (look.status === "none" || look.status === "unknown") return (look.status === "none" && asked) || saysNoApplications(reply) ? heldReply(reply, look, asked || look.status === "unknown") : reply;
+  if (look.own) return asked || speaks || saysNoApplications(reply) ? heldReply(reply, look, true, !!o.listShown) : reply;
+  if (look.status === "none" || look.status === "unknown") return (look.status === "none" && asked) || saysNoApplications(reply) ? heldReply(reply, look, asked || look.status === "unknown", !!o.listShown) : reply;
   if (!asked && !speaks && o.codeRan) return reply;
-  return heldReply(reply, look, strict);
+  return heldReply(reply, look, strict, !!o.listShown);
 }
 // Review of #785 (fail closed): does this reply say the person has no applications, or has not applied (anywhere or somewhere)?
 // Read sentence by sentence. Left out: what Trainee itself did not send ("Nothing was sent or submitted.", "I haven't submitted

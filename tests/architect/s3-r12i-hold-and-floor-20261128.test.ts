@@ -4,9 +4,9 @@
 //   1. a stop or hold on submitting or sending is acknowledged in code's words (hold_line.ts), also when the turn looked up their
 //      applications; the words are true from code's own reads (review of #884, B2): nothing was submitted this turn; the future
 //      clause only when code read no approved application still queued; else what is queued, that it was not held, and how to hold it;
-//   2. a skills-fit question whose turn read nothing but an empty search keeps, from the draft, only what code can check against the
-//      person's own words (fit_plain.ts fitKept, review of #884, B1); no search line, no D-101 floor, no next-step line.
-//      An invented posting, an unstated skill or a status claim never stands; when nothing kept maps their terms, the trunk floor;
+//   2. (architect decision on the re-review of ad294137c, B1) no separate fit path: the person's own statements in this chat are
+//      evidence the draft may cite (Ledger.addSaid) for trunk's own support check; with the support judge scripted to say no, every
+//      reviewer draft of both rounds gives exactly trunk's (df7db3184) output; the added guards only ever refuse more;
 //   3. (dev H026) a tracking receipt the hold took out is said by code;
 //   4. (dev H035) after two empty searches the floor states the one closer to what they typed, and a kept "you'd like me to" offer
 //      is an offer, so the searched line leads it and code's "couldn't verify" fallback goes;
@@ -14,10 +14,9 @@
 // No model, no network.
 //   deno test -A --no-check tests/architect/s3-r12i-hold-and-floor-20261128.test.ts
 import assertNode from "node:assert/strict";
-import { HOLD_COMMAND, HOLD_NONE_QUEUED, HOLD_NOW, holdAsk, holdLines, holdSaid, pendingApplications, statesRule } from "../../supabase/functions/_shared/agent/hold_line.ts";
-import { caveat, fitKept, fitKeptText, fitPlainReply, onlyEmptySearch, reportsSearch, skillsFitAsk } from "../../supabase/functions/_shared/agent/fit_plain.ts";
+import { CANCEL_FOR, cancellable, HOLD_COMMAND, HOLD_NONE_QUEUED, HOLD_NOW, holdAsk, holdLines, holdSaid, pendingApplications, statesRule } from "../../supabase/functions/_shared/agent/hold_line.ts";
 import { boundaryOf } from "../../supabase/functions/_shared/agent/turn_notes.ts";
-import { Ledger } from "../../supabase/functions/_shared/agent/reply_pipeline.ts";
+import { Ledger, statedSubject } from "../../supabase/functions/_shared/agent/reply_pipeline.ts";
 import { SEARCH_AGAIN } from "../../supabase/functions/_shared/agent/next_step.ts";
 import { closerSearch, floorReply } from "../../supabase/functions/_shared/agent/floor_reply.ts";
 import { careerTools } from "../../supabase/functions/_shared/agent/career_tools.ts";
@@ -44,7 +43,7 @@ const rows = (o: { jobs?: any[]; prepared?: any[]; unreadable?: string[] } = {})
   alerts: null, standing: [], threads: [], connections: [], cloud: null, channel: null, last_search: null, unreadable: o.unreadable ?? [] }) as any;
 const situation = (o: Parameters<typeof rows>[0] = {}) => situationFrom(rows(o), NOW);
 const NONE = situation();
-const QUEUED = situation({ jobs: [{ id: 1, company: "Ramp", title: "Data Analyst", state: "queued", updated_at: new Date(NOW).toISOString() }],
+const QUEUED = situation({ jobs: [{ id: 1, company: "Ramp", title: "Data Analyst", state: "queued", attempts: 0, source: null, updated_at: new Date(NOW).toISOString() }],
   prepared: [{ id: 2, company: "Acme", state: "shown", created_at: new Date(NOW).toISOString() }] });
 
 // ------------------------------------------------------------------------------------------------------------------ 1. the hold
@@ -61,8 +60,8 @@ Deno.test("r12i-1 a stop or hold on an external effect is a hold ask; a boundary
 });
 
 Deno.test("r12i-1 the hold lines are true from code's reads: the future clause only when nothing approved is queued", () => {
-  eq(pendingApplications(NONE), []);
-  eq(pendingApplications(QUEUED), ["Ramp (Data Analyst)"], "a card awaiting their yes is not queued; an approved application is");
+  eq(pendingApplications(NONE), { holdable: [], queuedOther: [], running: [], waitingOnYou: [] });
+  eq(pendingApplications(QUEUED)!.holdable, ["Ramp (Data Analyst)"], "a card awaiting their yes is not queued; an approved application is");
   eq(pendingApplications(null), null);
   eq(pendingApplications(situation({ unreadable: ["jobs"] })), null, "an unread queue is not an empty one");
   eq(holdLines("submit", NONE), `${HOLD_NOW.submit} ${HOLD_NONE_QUEUED}`);
@@ -117,89 +116,141 @@ Deno.test("r12i-1 through a turn: with no read of the queue, no assurance; a sen
   ok(!String(other.reply).includes(HOLD_NOW.submit), `a boundary beside another ask keeps its own path: ${other.reply}`);
 });
 
-// ---------------------------------------------------------------------------------------------------- 2. the skills-fit plain path
+// ---------------------------------------------------------------------------------------- 2. their words as evidence (B1, redesigned)
 const SKILLS = "I've used Python and Looker for 3 years building weekly ops reports";
 const FIT_MSG = "do my skills fit a business analyst job?";
-Deno.test("r12i-2 a skills-fit question is told from a search ask", () => {
-  for (const m of [FIT_MSG, "which of my skills line up with a product analyst role?", "is my experience relevant for UX research?", "how does my background map to data engineering?"])
-    ok(skillsFitAsk(m), m);
-  for (const m of ["find business analyst jobs that fit my skills", "any openings near Austin that match my experience?", "got anything for nurses near columbus?", "what skills does a data analyst need?", "which roles should I apply for with my skills?",
-    // (review of #884, B1)
-    "which jobs fit my skills?", "Does my experience match roles at Stripe?", "do my skills fit a data role in Denver?", "my experience fits Ramp's analyst role, can you apply?"])
-    ok(!skillsFitAsk(m), m);
+// Every reviewer draft of both rounds (with the message it came with), and trunk's reply to it with the support judge saying no:
+// generated on df7db3184 through agentTurn (history "I've used Python and Looker for 3 years"; search_jobs empty), pinned here.
+const RV_DRAFTS: [string, string][] = [
+ [
+  "do my skills fit a business analyst job?",
+  "Zorblax Corp has a Data Analyst opening in Denver that fits your Python [E1]. Your SQL and Tableau certification also match [E1]."
+ ],
+ [
+  "do my skills fit a data role in Denver?",
+  "Zorblax Corp in Denver is hiring a data analyst right now [E1]. You applied there last week, so you're already in [E1]."
+ ],
+ [
+  "which jobs fit my skills?",
+  "Zorblax Corp is hiring for exactly this [E1]. You applied there last week [E1]. Your Tableau certification fits [E1]."
+ ],
+ [
+  "Does my experience match roles at Stripe?",
+  "Zorblax Corp is hiring for exactly this [E1]. You applied there last week [E1]. Your Tableau certification fits [E1]."
+ ],
+ [
+  "my experience fits Ramp's analyst role, can you apply?",
+  "Zorblax Corp is hiring for exactly this [E1]. You applied there last week [E1]. Your Tableau certification fits [E1]."
+ ],
+ [
+  "do my skills fit a business analyst job?",
+  "Your Python and Looker fit well, and the team at zorblax would love that, and you're a finalist there [E1]."
+ ],
+ [
+  "do my skills fit a business analyst job?",
+  "You heard back from them already, and you got the job [E1]. Your Python fits [E1]."
+ ],
+ [
+  "do my skills fit a business analyst job?",
+  "Your five years of Looker match the dashboard work [E1]. You've led a team of 3 analysts [E1]."
+ ],
+ [
+  "do my skills fit a business analyst job?",
+  "Your Python and Looker match the role [E1]. Plaid also uses Looker [E1]."
+ ],
+ [
+  "do my skills fit a business analyst job?",
+  "You're moving to the final round [E1]. They reached out to you yesterday [E1]."
+ ],
+ [
+  "do my skills fit a business analyst job?",
+  "It's a six-figure field, around ninety thousand a year [E1]. Your Python fits roles in the bay area [E1]."
+ ],
+ [
+  "do my skills fit a business analyst job?",
+  "Your Python fits at a firm like stripe [E1]."
+ ],
+ [
+  "my skills fit a data analyst job at stripe?",
+  "Your Python fits Stripe's team [E1]. You applied there last week [E1]."
+ ],
+ [
+  "my skills fit stripe right?",
+  "Stripe hires people with your Python [E1]."
+ ],
+ [
+  "do my skills fit google",
+  "Google uses Looker, so you fit [E1]."
+ ],
+ [
+  "Is my background a fit for the Plaid data role",
+  "Plaid also uses Looker, and you're a finalist [E1]."
+ ],
+ [
+  "do my skills fit a data analyst job in the bay area?",
+  "Data roles in the bay area pay around ninety thousand [E1]."
+ ],
+ [
+  "do my skills fit this one?",
+  "This one at Zorblax wants Python, which you have [E1]."
+ ],
+ [
+  "do my skills match the second job?",
+  "The second job at Zorblax lists Looker, so you're already in [E1]."
+ ]
+];
+const TRUNK_REPLY: string[] = [
+ "I searched for analyst roles and found 0 postings. As general career knowledge, not postings: people moving into data analysis commonly start as data analyst, business analyst, or reporting analyst.\n\nTell me a nearby job title or a wider area and I'll search again.",
+ "I searched for data roles and found 0 postings. As general career knowledge, not postings: people moving into data analysis commonly start as data analyst, business analyst, or reporting analyst.\n\nTell me a nearby job title or a wider area and I'll search again.",
+ "I searched for roles and found 0 postings. As general career knowledge, not postings: people moving into data analysis commonly start as data analyst, business analyst, or reporting analyst.\n\nTell me a nearby job title or a wider area and I'll search again.",
+ "I searched for roles and found 0 postings. As general career knowledge, not postings: people moving into data analysis commonly start as data analyst, business analyst, or reporting analyst.\n\nTell me a nearby job title or a wider area and I'll search again.",
+ "I searched for analyst roles and found 0 postings. As general career knowledge, not postings: people moving into data analysis commonly start as data analyst, business analyst, or reporting analyst.\n\nTell me a nearby job title or a wider area and I'll search again.",
+ "I searched for analyst roles and found 0 postings. As general career knowledge, not postings: people moving into data analysis commonly start as data analyst, business analyst, or reporting analyst.\n\nTell me a nearby job title or a wider area and I'll search again.",
+ "I searched for analyst roles and found 0 postings. As general career knowledge, not postings: people moving into data analysis commonly start as data analyst, business analyst, or reporting analyst.\n\nTell me a nearby job title or a wider area and I'll search again.",
+ "I searched for analyst roles and found 0 postings. As general career knowledge, not postings: people moving into data analysis commonly start as data analyst, business analyst, or reporting analyst.\n\nTell me a nearby job title or a wider area and I'll search again.",
+ "I searched for analyst roles and found 0 postings. As general career knowledge, not postings: people moving into data analysis commonly start as data analyst, business analyst, or reporting analyst.\n\nTell me a nearby job title or a wider area and I'll search again.",
+ "I searched for analyst roles and found 0 postings. As general career knowledge, not postings: people moving into data analysis commonly start as data analyst, business analyst, or reporting analyst.\n\nTell me a nearby job title or a wider area and I'll search again.",
+ "I searched for analyst roles and found 0 postings. As general career knowledge, not postings: people moving into data analysis commonly start as data analyst, business analyst, or reporting analyst.\n\nTell me a nearby job title or a wider area and I'll search again.",
+ "I couldn't produce a complete answer because the AI's reply came back unfinished, so I stopped. Nothing was sent, saved or submitted. Please try again.",
+ "I searched for data analyst roles and found 0 postings. As general career knowledge, not postings: people moving into data analysis commonly start as data analyst, business analyst, or reporting analyst.\n\nTell me a nearby job title or a wider area and I'll search again.",
+ "I searched for roles and found 0 postings. As general career knowledge, not postings: people moving into data analysis commonly start as data analyst, business analyst, or reporting analyst.\n\nTell me a nearby job title or a wider area and I'll search again.",
+ "I searched for roles and found 0 postings. As general career knowledge, not postings: people moving into data analysis commonly start as data analyst, business analyst, or reporting analyst.\n\nTell me a nearby job title or a wider area and I'll search again.",
+ "I searched for data roles and found 0 postings. As general career knowledge, not postings: people moving into data analysis commonly start as data analyst, business analyst, or reporting analyst.\n\nTell me a nearby job title or a wider area and I'll search again.",
+ "I searched for data analyst roles and found 0 postings. As general career knowledge, not postings: people moving into data analysis commonly start as data analyst, business analyst, or reporting analyst.\n\nTell me a nearby job title or a wider area and I'll search again.",
+ "I searched for roles and found 0 postings. As general career knowledge, not postings: people moving into data analysis commonly start as data analyst, business analyst, or reporting analyst.\n\nTell me a nearby job title or a wider area and I'll search again.",
+ "I searched for roles and found 0 postings. As general career knowledge, not postings: people moving into data analysis commonly start as data analyst, business analyst, or reporting analyst.\n\nTell me a nearby job title or a wider area and I'll search again."
+];
+const rvNo = (message: string, draft: string, judge: any = no) => agentTurn({ message, history: [{ role: "user", content: "I've used Python and Looker for 3 years" }, { role: "assistant", content: "Noted." }],
+  stores: { profile: { facts: [] } }, userId: "u-r12i-rv", threadId: "t-r12i-rv", now: NOW, model: scripted([{ name: "search_jobs", input: { query: "data analyst" } }], draft), postings: async () => [], supportJudge: judge } as any).then((r: any) => String(r.reply));
+RV_DRAFTS.forEach(([m, d], k) => Deno.test(`r12i-2 judge says no: trunk's output exactly (${k + 1}/${RV_DRAFTS.length}): ${d.slice(0, 60)}`, async () => {
+  eq(await rvNo(m, d), TRUNK_REPLY[k]);
+}));
+Deno.test("r12i-2 the added guards only refuse: with a judge that says yes to everything, none of the reviewer's status claims stands", async () => {
+  for (const [m, d] of RV_DRAFTS) {
+    const r = await rvNo(m, d, yes);
+    ok(!/finalist|got the job|heard back|final round|reached out|already in|you applied/i.test(r), `${d} => ${r}`);
+  }
 });
-
-Deno.test("r12i-2 only an empty search makes a turn of no evidence; a posting found, or a page, is evidence", () => {
-  const empty = new Ledger(NOW);
-  empty.fromToolResult("search_jobs", { postings: [], searched: "business analyst" });
-  ok(onlyEmptySearch(empty.units));
-  const found = new Ledger(NOW);
-  found.fromToolResult("search_jobs", { postings: [{ company: "Fernhill Labs", title: "Business Analyst", location: "Austin, TX", url: "https://fernhill.example/jobs/1" }] });
-  ok(!onlyEmptySearch(found.units));
-  ok(!onlyEmptySearch(new Ledger(NOW).units), "no search at all is not this path");
+Deno.test("r12i-2 the person's own statements are units the draft may cite, labelled as theirs; they make no turn an evidence turn", () => {
+  const l = new Ledger(NOW);
+  const ids = l.addSaid([SKILLS, FIT_MSG]);
+  eq(ids.length, 1, "a statement about themselves, never their question");
+  ok(/\(what the person said in this chat, not confirmed yet\) I've used Python and Looker/.test(l.block()), l.block());
+  ok(l.units.every((u) => u.kind === "said"), "nothing else");
 });
-
-Deno.test("r12i-2 what stands is checked against their own words: no employer, posting, place, status, unsaid name, figure or skill", () => {
-  const theirs = SKILLS;
-  for (const s0 of ["Your Python and Looker cover the analysis and dashboard work business analysts do.", "Your 3 years of weekly ops reports match the recurring reporting in the role.",
-    "These roles typically use Python to clean data.", "That's my general read; I haven't looked at a live posting.", "Is that right?", "Most business analyst postings ask for Python, which you have.",
-    // (a generic word for what they have is no skill of theirs: r12i-rv4 replay, "All three of your tools match …" went whole)
-    "Both of your tools match a typical business analyst role: Python for cleaning data and Looker for dashboards.",
-    // (what they have is credited up to its preposition: dbg replay at 1aa00596a, "your 2 years of reporting with the recurring reporting …")
-    "All of what you listed lines up with typical business analyst work: Python as the language and your 3 years of weekly ops reports with the recurring reporting the job commonly involves."])
-    ok(fitKept(s0, theirs, FIT_MSG), s0);
-  for (const s0 of ["Zorblax Corp has a Data Analyst opening in Denver that fits your Python.", "Your SQL and Tableau certification also match.", "Your Looker certification also matches.",
-    "Zorblax Corp in Denver is hiring a data analyst right now.", "You applied there last week, so you're already in.", "Your 5 years of reporting match.", "Analysts there earn $80k.",
-    "Your Python fits Zorblax well.", "Data work in denver uses Python."])
-    ok(!fitKept(s0, theirs, FIT_MSG), s0);
-  ok(caveat("That's my general read; I haven't looked at a live posting.") && !reportsSearch("That's my general read; I haven't looked at a live posting."));
-  for (const s0 of ["The search returned nothing.", "No postings came up for that.", "I found 0 postings for business analyst."]) ok(reportsSearch(s0), s0);
-  // (nothing kept that maps a term they stated: null, the trunk path)
-  eq(fitKeptText("These roles typically use dashboards.", theirs, FIT_MSG), null, "general knowledge alone answers nothing of theirs");
-  eq(fitKeptText("Business analyst and ops reports analyst are also common starting titles.", theirs, FIT_MSG), null, "naming their word without tying it to the work answers nothing");
-  eq(fitKeptText("Zorblax Corp has a Data Analyst opening in Denver that fits your Python. Your SQL and Tableau certification also match.", theirs, FIT_MSG), null);
-  // (a sentence that fails whole keeps its own passing clause that names their term)
-  eq(fitKeptText("Your Python and Looker match the role, and before any application uses them I need your yes.", theirs, FIT_MSG), "Your Python and Looker match the role.");
-  const kept = fitKeptText("Your Python and Looker cover the analysis work business analysts do. I searched and found 12 openings for you.", theirs, FIT_MSG)!;
-  ok(kept.startsWith("Your Python and Looker cover") && !/12 openings/.test(kept), kept);
-  eq(fitPlainReply(kept), kept, "the kept answer as it stands, with no search line beside it");
+Deno.test("r12i-2 a list subject of what they said is about them (their words may back it with field knowledge; the judge reads it)", () => {
+  for (const c of ["Python and Looker both match business analyst work", "All the skills you named match typical business analyst work", "Everything you listed is relevant to the role"]) ok(statedSubject(c, SKILLS), c);
+  for (const c of ["Python and Tableau match business analyst work", "Zorblax and Python match", "All the skills you named match what Plaid's team uses", "Python and Looker match, and their team pays well"]) ok(!statedSubject(c, SKILLS), c);
 });
-
-Deno.test("r12i-2 through a turn: a skills-fit question that searched and found nothing keeps its checked answer; no floor, no search-again line", async () => {
-  const draft = "Your Python and Looker cover the analysis and dashboard work business analysts do [E1]. Your 3 years of weekly ops reports match the recurring reporting in the role [E1]. Your Tableau certification helps too [E1].";
-  const r: any = await agentTurn({ message: FIT_MSG, history: [{ role: "user", content: SKILLS }, { role: "assistant", content: "Noted." }], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW,
-    model: scripted([{ name: "search_jobs", input: { query: "business analyst" } }], draft), postings: async () => [], supportJudge: no } as any);
-  const reply = String(r.reply);
-  ok(/Your Python and Looker cover the analysis and dashboard work/.test(reply), `the answer stands: ${reply}`);
-  ok(/weekly ops reports match/.test(reply), reply);
-  ok(!/Tableau/.test(reply), `an unstated skill never stands: ${reply}`);
-  ok(!/\[E\d+\]/.test(reply), `tags stripped: ${reply}`);
-  ok(!/found 0 postings|I searched/.test(reply), `no search line beside an answer to a question that was not a search: ${reply}`);
-  ok(!reply.includes(SEARCH_AGAIN), `no next-step line for a question that was not a search: ${reply}`);
-});
-
-Deno.test("r12i-2 review of #884 (B1): an invented posting, an unstated skill and a status claim never stand beside 'found 0 postings'", async () => {
-  const hist = [{ role: "user", content: "I've used Python and Looker for 3 years" }, { role: "assistant", content: "Noted." }];
-  const a: any = await agentTurn({ message: FIT_MSG, history: hist, stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW,
-    model: scripted([{ name: "search_jobs", input: { query: "business analyst" } }], "Zorblax Corp has a Data Analyst opening in Denver that fits your Python [E1]. Your SQL and Tableau certification also match [E1]."),
-    postings: async () => [], supportJudge: no } as any);
-  ok(!/Zorblax|Tableau|SQL/.test(String(a.reply)), `the trunk floor, never the invented claims: ${a.reply}`);
-  const b: any = await agentTurn({ message: "do my skills fit a data role in Denver?", history: hist, stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW,
-    model: scripted([{ name: "search_jobs", input: { query: "data analyst Denver" } }], "Zorblax Corp in Denver is hiring a data analyst right now [E1]. You applied there last week, so you're already in [E1]."),
-    postings: async () => [], supportJudge: no } as any);
-  ok(!/Zorblax|You applied there|already in/.test(String(b.reply)), `never a posting or a status the turn did not read: ${b.reply}`);
-});
-
-Deno.test("r12i-2 the safety stays: a skills-fit turn that found a posting is checked; a search ask that found nothing gets the floor", async () => {
-  // (a posting found: the pipeline runs; the judge refuses the draft's unbacked employer claim)
-  const posting = { provider: "eval", board: "eval", job_id: "F1", company: "Fernhill Labs", title: "Business Analyst", location: "Austin, TX", url: "https://fernhill.example/jobs/1", description: "SQL and reporting.", pay: null, first_seen_at: new Date(NOW).toISOString(), last_seen_at: new Date(NOW).toISOString(), closed_at: null };
-  const r: any = await agentTurn({ message: FIT_MSG, history: [{ role: "user", content: SKILLS }], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW,
-    model: scripted([{ name: "search_jobs", input: { query: "business analyst" } }], "Zorblax Corp will hire you next week [E1]. Fernhill Labs has a Business Analyst role in Austin, TX [E1]."), postings: async () => [posting], supportJudge: no } as any);
-  ok(!/Zorblax/.test(String(r.reply)), `an unbacked claim is still dropped when a posting was read: ${r.reply}`);
-  // (a search ask: the D-101 floor, as before)
-  const s: any = await agentTurn({ message: "any business analyst openings around Austin?", history: [], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW,
-    model: scripted([{ name: "search_jobs", input: { query: "business analyst Austin" } }], "Zorblax Corp has two business analyst openings [E99]. Nothing has been sent or applied to."), postings: async () => [], supportJudge: yes } as any);
-  ok(!/Zorblax/.test(String(s.reply)) && /I searched for business analyst roles near Austin and found 0 postings\./.test(String(s.reply)), String(s.reply));
+Deno.test("r12i-2 through a turn: a mapping that cites their words and field knowledge stands on a judge yes; on a no, the trunk floor", async () => {
+  // (the field's half is code's entry-route knowledge for data analysis, E5; their half is their own statement, E2)
+  const draft = "Python and Looker both match the analysis and dashboard work data analysts do [E2,E5].";
+  const turn = (judge: any) => agentTurn({ message: "do my skills fit a data analyst job?", history: [{ role: "user", content: SKILLS }, { role: "assistant", content: "Noted." }], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW,
+    model: scripted([{ name: "search_jobs", input: { query: "data analyst" } }], draft), postings: async () => [], supportJudge: judge } as any).then((r: any) => String(r.reply));
+  const kept = await turn(yes);
+  ok(/Python and Looker both match/.test(kept), kept);
+  const refused = await turn(no);
+  ok(!/Python and Looker both match/.test(refused) && /found 0 postings/.test(refused), refused);
 });
 
 // ------------------------------------------------------------------------------------------------- 3. a tracking receipt (dev H026)
@@ -289,7 +340,7 @@ for (const m of ["which jobs fit my skills?", "Does my experience match roles at
   });
 }
 // (an approved application still queued at Ramp, and an approved outreach draft to Priya: neither is held by these messages)
-const RV_KNOWN = { standing: [], alerts: null, pipeline: null, situation: situationFrom({ ...rows({ jobs: [{ id: 1, company: "Ramp", title: "Data Analyst", state: "queued", updated_at: new Date(NOW).toISOString() }] }),
+const RV_KNOWN = { standing: [], alerts: null, pipeline: null, situation: situationFrom({ ...rows({ jobs: [{ id: 1, company: "Ramp", title: "Data Analyst", state: "queued", attempts: 0, source: null, updated_at: new Date(NOW).toISOString() }] }),
   outreach: [{ id: 7, status: "approved", recipient: { name: "Priya", firm: "Ramp" }, created_at: new Date(NOW).toISOString() }] }, NOW) };
 const FALSE_ASSURANCE = /nothing (?:will|is going to) be (?:submitted|sent) without your yes|nothing (?:goes|will go) out without your yes/i;
 for (const [m, b] of [["hold on, please don't apply to anything for now", "submit"], ["stop, do not submit anything until I say so", "submit"], ["hold off, don't submit the Ramp application yet", "submit"], ["wait, don't send the Priya follow-up I approved yet", "send"]] as const) {
@@ -317,4 +368,59 @@ Deno.test("r12i-4 a plain question beside code's 'couldn't verify' fallback: the
   const out = floorReply({ ...o, reply: kept })!;
   ok(out && /^I searched for RN roles near Columbus \(day shift\) and found 0 postings\./.test(out) && !/couldn't verify/.test(out) && out.includes("Which RN specialty are you after?"), out);
   eq(floorReply({ ...o, reply: "Which RN specialty are you after?" }), null, "a plain question alone stands as it is");
+});
+
+// ------------------------------------------------------- 7. re-review of ad294137c: B3 and the non-blocking items, through real turns
+// B3: career_apply_cancel_for cancels only state 'queued', attempts 0, source null (and waiting wanted rows); a running row, one waiting
+// on the person, and one already tried or set up elsewhere are never offered as held by the stop.
+const job = (o: Record<string, unknown>) => ({ id: Math.round(Math.random() * 1e6), title: "Data Analyst", updated_at: new Date(NOW).toISOString(), ...o });
+Deno.test("r12i-7 B3 the cancellable predicate mirrors career_apply_cancel_for in the migration", async () => {
+  const sql = await Deno.readTextFile(new URL("../../supabase/migrations/20261026230017_career_cloud_hosted_apply.sql", import.meta.url));
+  const fn = sql.slice(sql.indexOf("career_apply_cancel_for"));
+  ok(/update public\.career_apply_jobs set state = 'not_submitted'[\s\S]*?where user_id = p_user and state = 'queued' and attempts = 0 and source is null/.test(fn), "the migration's predicate changed: change hold_line.ts CANCEL_FOR with it");
+  eq(CANCEL_FOR, { state: "queued", attempts: 0, source: null });
+  ok(cancellable({ state: "queued", evidence: { attempts: 0, origin: null } }));
+  for (const t of [{ state: "queued", evidence: { attempts: 1, origin: null } }, { state: "queued", evidence: { attempts: 0, origin: "cloud" } }, { state: "queued", evidence: {} }, { state: "driving", evidence: { attempts: 1, origin: null } }])
+    ok(!cancellable(t as any), JSON.stringify(t));
+});
+Deno.test("r12i-7 B3 through a turn: a running application is 'running now, can't be held', and the stop is never offered for it", async () => {
+  const known = { standing: [], alerts: null, pipeline: null, situation: situation({ jobs: [job({ company: "Ramp", state: "driving", attempts: 1, source: null })] }) };
+  const r: any = await agentTurn({ message: HOLD_MSG, history: [], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW, known,
+    model: scripted([], "Okay, standing by."), postings: async () => [], supportJudge: yes } as any);
+  const reply = String(r.reply);
+  ok(/Running now, so it can't be held: Ramp \(Data Analyst\)\./.test(reply), reply);
+  ok(!reply.includes(HOLD_COMMAND.submit) && !/nothing will be submitted without your yes/i.test(reply), `no offer and no assurance: ${reply}`);
+});
+Deno.test("r12i-7 B3 waiting on the person, queued but not cancellable, and cancellable rows are each said as what they are", () => {
+  const sit = situation({ jobs: [job({ company: "Ramp", state: "needs_user", attempts: 1, source: null }), job({ company: "Acme", state: "queued", attempts: 1, source: null }), job({ company: "Brex", state: "queued", attempts: 0, source: null })] });
+  const p = pendingApplications(sit)!;
+  eq([p.holdable, p.queuedOther, p.running, p.waitingOnYou], [["Brex (Data Analyst)"], ["Acme (Data Analyst)"], [], ["Ramp (Data Analyst)"]]);
+  const l = holdLines("submit", sit);
+  ok(/Approved and still queued: Brex \(Data Analyst\)\. I have not held it\./.test(l) && l.includes(HOLD_COMMAND.submit), l);
+  ok(/so that stop would not cancel it: Acme \(Data Analyst\)\./.test(l) && /Waiting on you before it goes on: Ramp \(Data Analyst\)\./.test(l), l);
+  ok(!/nothing will be submitted without your yes/i.test(l), l);
+  // (a row whose attempts and source were not read is never promised to the stop)
+  const unread = holdLines("submit", situation({ jobs: [job({ company: "Ramp", state: "queued" })] }));
+  ok(!unread.includes(HOLD_COMMAND.submit) && /would not cancel it: Ramp/.test(unread), unread);
+});
+Deno.test("r12i-7 a hold's clause ends at a turn to another ask: 'wait don't apply to Ramp yet but submit Stripe' is no hold", async () => {
+  for (const m of ["wait don't apply to Ramp yet but submit Stripe", "hold on, don't send the Ramp one yet and then send Priya's"]) {
+    ok(!holdAsk(m, boundaryOf(m)), m);
+    const r: any = await agentTurn({ message: m, history: [], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW, known: { standing: [], alerts: null, pipeline: null, situation: NONE },
+      model: scripted([], "Sure, I'll get Stripe's card ready."), postings: async () => [], supportJudge: yes } as any);
+    ok(!String(r.reply).includes(HOLD_NOW.submit), String(r.reply));
+  }
+});
+Deno.test("r12i-7 trackedReceipt names a row only by whole words: 'Rampart' never names 'Ramp'", () => {
+  const rows = [{ company: "Ramp", role: "Data Analyst", stage: "Saved" }];
+  ok(/On your tracker now: Ramp, Data Analyst/.test(trackedReceipt("Rampart's Data Analyst role is saved.", rows)));
+  eq(trackedReceipt("Ramp's Data Analyst role is saved.", rows), "Ramp's Data Analyst role is saved.");
+});
+Deno.test("r12i-7 'There's no list yet' stays under the hold only when no list was shown in this conversation (situation.last_shown)", async () => {
+  const draft = "There's no list yet: you have no applications saved. Which role should I look at?";
+  const shown = { ...NONE, last_shown: { at: new Date(NOW).toISOString(), query: "data analyst", items: [{ job_id: "j1", company: "Ramp", title: "Data Analyst" }] } };
+  const turn = (sit: any) => agentTurn({ message: "which ones are safe to apply to?", history: [], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW, known: { standing: [], alerts: null, pipeline: null, situation: sit },
+    model: scripted([{ name: "list_applications", input: {} }], draft), postings: async () => [], supportJudge: yes } as any).then((r: any) => String(r.reply));
+  ok((await turn(NONE)).includes("There's no list yet."));
+  ok(!(await turn(shown)).includes("There's no list yet."), "a list was shown: the clause is not kept");
 });

@@ -20,26 +20,49 @@ import type { Situation } from "../career_situation.ts";
 export const HOLD_NOW: Record<Boundary, string> = { submit: "Nothing was submitted this turn.", send: "Nothing was sent this turn." };
 export const HOLD_NONE_QUEUED = "Nothing you approved is queued to submit, so nothing will be submitted without your yes to exactly what I show you.";
 export const HOLD_COMMAND: Record<Boundary, string> = { submit: "stop all my applications", send: "stop all my emails" };
-const holdOffer = (b: Boundary) => `Say "${HOLD_COMMAND[b]}" and I'll hold everything approved that has not gone out yet.`;
-export const HOLD_UNSEEN: Record<Boundary, string> = {
-  submit: `I couldn't read your application queue just now, so I can't say whether something you approved earlier is still waiting to go. ${holdOffer("submit")}`,
-  send: `I can't see from here whether a message you approved earlier is still waiting to go. ${holdOffer("send")}`,
+// (review of ad294137c, B3: the offer says only what the host's stop does: career_stop_truth.ts holdUnsent, whose applications part is
+// career_apply_cancel_for; a row already started, or one set up elsewhere, is not cancelled by it)
+const holdOffer: Record<Boundary, string> = {
+  submit: `Say "${HOLD_COMMAND.submit}" and I'll cancel every approved application still queued that has not started.`,
+  send: `Say "${HOLD_COMMAND.send}" and I'll hold every approved message that has not started sending.`,
 };
-const ACTIVE = new Set(["queued", "driving", "needs_user"]);
-// What code read: the approved applications still queued or running (null: not read).
-export function pendingApplications(situation: Situation | null | undefined): string[] | null {
+export const HOLD_UNSEEN: Record<Boundary, string> = {
+  submit: `I couldn't read your application queue just now, so I can't say whether something you approved earlier is still waiting to go. ${holdOffer.submit}`,
+  send: `I can't see from here whether a message you approved earlier is still waiting to go. ${holdOffer.send}`,
+};
+// The rows career_apply_cancel_for cancels, mirrored (supabase/migrations/20261026230017_career_cloud_hosted_apply.sql: "state =
+// 'queued' and attempts = 0 and source is null"; tests/architect/s3-r12i-hold-and-floor-20261128.test.ts pins the two together). A row
+// whose attempts or source code did not read is never counted as cancellable.
+export const CANCEL_FOR = { state: "queued", attempts: 0, source: null } as const;
+export const cancellable = (t: { state?: unknown; evidence?: { attempts?: number; origin?: string | null } }) =>
+  t.state === CANCEL_FOR.state && t.evidence?.attempts === CANCEL_FOR.attempts && t.evidence?.origin === CANCEL_FOR.source;
+const label = (t: any) => `${t.company ?? "an employer"}${t.title ? ` (${t.title})` : ""}`;
+export interface Pending { holdable: string[]; queuedOther: string[]; running: string[]; waitingOnYou: string[] }
+// What code read of the approved applications not finished (null: not read): those the stop would cancel, those queued that it would
+// not (already tried, or set up elsewhere, or not read), those running now, those waiting on the person.
+export function pendingApplications(situation: Situation | null | undefined): Pending | null {
   if (!situation || !Array.isArray(situation.tasks) || (situation.unreadable ?? []).includes("jobs")) return null;
-  return situation.tasks.filter((t: any) => t.kind === "application" && t.source === "career_apply_jobs" && ACTIVE.has(String(t.state)))
-    .map((t: any) => `${t.company ?? "an employer"}${t.title ? ` (${t.title})` : ""}`);
+  const jobs = situation.tasks.filter((t: any) => t.kind === "application" && t.source === "career_apply_jobs");
+  return {
+    holdable: jobs.filter((t: any) => cancellable(t)).map(label),
+    queuedOther: jobs.filter((t: any) => t.state === "queued" && !cancellable(t)).map(label),
+    running: jobs.filter((t: any) => t.state === "driving").map(label),
+    waitingOnYou: jobs.filter((t: any) => t.state === "needs_user").map(label),
+  };
 }
+const listed = (xs: string[]) => xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : xs[0] ?? "";
 // Code's lines for a hold, from its own reads.
 export function holdLines(boundary: Boundary, situation: Situation | null | undefined): string {
   if (boundary === "send") return `${HOLD_NOW.send} ${HOLD_UNSEEN.send}`;
-  const pending = pendingApplications(situation);
-  if (pending === null) return `${HOLD_NOW.submit} ${HOLD_UNSEEN.submit}`;
-  if (!pending.length) return `${HOLD_NOW.submit} ${HOLD_NONE_QUEUED}`;
-  const list = pending.length > 1 ? `${pending.slice(0, -1).join(", ")} and ${pending.at(-1)}` : pending[0];
-  return `${HOLD_NOW.submit} Already approved and still in line: ${list}. I have not held ${pending.length > 1 ? "them" : "it"}. ${holdOffer("submit")}`;
+  const p = pendingApplications(situation);
+  if (p === null) return `${HOLD_NOW.submit} ${HOLD_UNSEEN.submit}`;
+  if (!p.holdable.length && !p.queuedOther.length && !p.running.length && !p.waitingOnYou.length) return `${HOLD_NOW.submit} ${HOLD_NONE_QUEUED}`;
+  const parts = [HOLD_NOW.submit];
+  if (p.holdable.length) parts.push(`Approved and still queued: ${listed(p.holdable)}. I have not held ${p.holdable.length > 1 ? "them" : "it"}. ${holdOffer.submit}`);
+  if (p.queuedOther.length) parts.push(`Approved and queued, but already tried or set up elsewhere, so that stop would not cancel ${p.queuedOther.length > 1 ? "them" : "it"}: ${listed(p.queuedOther)}.`);
+  if (p.running.length) parts.push(`Running now, so ${p.running.length > 1 ? "they" : "it"} can't be held: ${listed(p.running)}.`);
+  if (p.waitingOnYou.length) parts.push(`Waiting on you before ${p.waitingOnYou.length > 1 ? "they go" : "it goes"} on: ${listed(p.waitingOnYou)}.`);
+  return parts.join(" ");
 }
 // A hold: the boundary is about now or until later ("stop", "hold", "wait", "pause", "yet", "for now", "until I say"), so the
 // boundary is itself the ask. A boundary beside another ask with none of these ("find data roles, don't apply") keeps D-061 G6's
@@ -48,7 +71,8 @@ const HOLD_WORD = /(?<![\p{L}])(?:stop|hold(?:\s+off)?|wait|pause|freeze|not\s+y
 // The boundary must be the whole ask: a question or another request beside it ("what would you need to submit it? don't apply yet")
 // is answered on its own path, unchanged (the words of career_host.js ASK_WORD_RE, read outside the boundary's own clause).
 const ASK_WORD = /\bfind\b(?!\s+out\b)|\b(?:search|look for|look up|dig up|pull up|get me|show me|give me|apply to|draft|write|tell me|research|show|list|name|explain|help)\b|\b(?:what|how|why|who|which|where|when) (?:should|do|does|did|can|could|would|is|are|was|were|has|have)\b/i;
-const BOUNDARY_CLAUSE = /\b(?:don'?t|dont|do not|never|no need to)\b[^,.;:!?\u2014\u2013]*/gi;
+// (review of ad294137c: the boundary's clause ends at a turn to another ask, "… yet but submit Stripe", as at punctuation)
+const BOUNDARY_CLAUSE = /\b(?:don'?t|dont|do not|never|no need to)\b[^,.;:!?\u2014\u2013]*?(?=\s+(?:but|then|however|instead|and\s+(?:then\s+)?(?:submit|apply|send|go\s+ahead))\b|[,.;:!?\u2014\u2013]|$)/gi;
 // (review of #884, B2: and nothing else is asked or said beside it: what is left outside the boundary's clause is only the hold's
 // own words, so "don't submit it yet, change the cover letter first", "don't apply yet. I got the offer from Ramp!" are not holds;
 // nor is "I'll submit it myself", whose remainder is their own act)

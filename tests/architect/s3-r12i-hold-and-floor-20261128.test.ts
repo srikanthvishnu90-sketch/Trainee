@@ -436,3 +436,10 @@ Deno.test("r12i-7 on a hold turn no model sentence about what was or will be sub
     ok(!reply.includes(d.replace(/^\W*(?:okay|sure|no problem|got it|understood|will do),?\s*/i, "")), `the model's effect claim goes: ${reply}`);
   }
 });
+Deno.test("r12i-2 the drafting prompt carries their own statements as citable units, labelled as theirs and unconfirmed", async () => {
+  let system = "";
+  const model = async (p: any) => { if (p.tools?.length && !system) system = String(p.system ?? ""); return { content: [{ type: "text", text: "Noted." }], stop_reason: "end_turn" }; };
+  await agentTurn({ message: FIT_MSG, history: [{ role: "user", content: SKILLS }, { role: "assistant", content: "Noted." }], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW, model, postings: async () => [], supportJudge: no } as any);
+  ok(/\[E\d+\] \(what the person said in this chat, not confirmed yet\) I've used Python and Looker for 3 years building weekly ops reports/.test(system), "their statement is an evidence unit the draft may cite");
+  ok(!/\(the person's confirmed record\) I've used Python/.test(system), "never as their confirmed record (D-007)");
+});

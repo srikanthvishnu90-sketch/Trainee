@@ -523,3 +523,21 @@ Deno.test("r12i-8 'There's no list yet' stays only when the situation was read a
   ok(!(await turn(null)).includes("There's no list yet."), "no situation read: not kept");
   ok((await turn({ standing: [], alerts: null, pipeline: null, situation: NONE })).includes("There's no list yet."));
 });
+
+// ------------------------------------------------- 9. full pass 1 at 4ad435ffb: dev H035 and H034 shapes, with this file's own messages
+Deno.test("r12i-9 a kept search report that quotes the query as written is code's searched line instead (review B1 of 4908e3df7)", async () => {
+  const r: any = await agentTurn({ message: RN_MSG, history: [], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW,
+    model: scripted([{ name: "search_jobs", input: { query: "RN Columbus days" } }], 'The search for "RN Columbus days" returned 0 postings [E2].'), postings: async () => [], supportJudge: yes } as any);
+  const reply = String(r.reply);
+  ok(/^I searched for RN roles near Columbus \(day shift\) and found 0 postings\./.test(reply) && !/"RN Columbus days"/.test(reply), reply);
+  // (a report that does not quote the query stands as it is)
+  eq(floorReply({ reply: "The search for RN roles in Columbus came back empty. Nothing has been sent or applied to.", dropped: false, codeLines: [], message: RN_MSG, emptyQuery: "RN Columbus day shift", count: 0, anyFound: false, nextStep: SEARCH_AGAIN }), null);
+});
+Deno.test("r12i-9 a pointer at a list the turn dropped goes, and code's entry-route line follows what was kept; a shown list keeps it", () => {
+  const ROUTES = "General career knowledge, not postings: people moving into computer and IT work commonly start as IT support or help desk technician, technical or customer support at a software company, data entry or records clerk, or QA tester.";
+  const o = { dropped: true, droppedText: "People moving into computer work commonly start as IT support, help desk technician, or data entry clerk.", codeLines: [] as string[], message: "i bag groceries and want a computer job, look for me", emptyQuery: "help desk", count: 0, anyFound: false, routes: ROUTES, nextStep: SEARCH_AGAIN };
+  const out = floorReply({ ...o, reply: "Computer support work commonly involves troubleshooting and explaining fixes. Which of these roles sounds best to you?" })!;
+  ok(out && !/Which of these roles/.test(out) && /commonly start as IT support or help desk technician/.test(out) && out.startsWith("Computer support work commonly involves"), out);
+  eq(floorReply({ ...o, reply: "Which of these roles sounds best?\n\n1. Help desk technician\n2. Data entry clerk" }), null, "the list is still shown");
+  eq(floorReply({ ...o, reply: "They're hiring mostly through agencies here. Nothing has been sent or applied to." }), null, "a pronoun alone is kept content");
+});

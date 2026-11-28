@@ -1312,3 +1312,7 @@ model now reaches for a lookup or a search where it did not, and the reply guard
   - Wording: a queued row whose attempts or source was not read is said as not read; the future clause needs a complete read of the
     application queue (career_situation.ts marks `partial` when the read hits its 500-row limit); "There's no list yet" stays only when
     the situation was read and showed no list.
+  - Full pass 1 at 4ad435ffb (36/38; H034 and H035 judge splits on kept answers): when what was kept still answers, a model sentence that
+    reports the search with its query quoted is code's searched line instead (the query is never restated as written, review B1 of
+    4908e3df7), and a pointer at a list the turn dropped ("Which of these roles sounds best?") goes, with code's entry-route line after
+    what was kept. A list the reply still shows, and a bare pronoun, are kept. Line: `agent/floor_reply.ts` amendKept.

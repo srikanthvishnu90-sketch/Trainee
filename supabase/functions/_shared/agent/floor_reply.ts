@@ -203,7 +203,11 @@ export function floorReply(o: FloorIn): string | null {
   if (!o.emptyQuery || o.anyFound) return null;
   const codeLines = o.codeLines ?? [];
   const ps = piecesOf(o.reply, codeLines, { droppedText: o.droppedText, ask: `${o.message} ${o.emptyQuery}` });
-  if (ps.some((x) => x.kind === "substance")) return searchedFirst(o, ps);
+  if (ps.some((x) => x.kind === "substance")) {
+    const amended = amendKept(o, ps);
+    if (amended === null) return searchedFirst(o, ps);
+    return searchedFirst({ ...o, reply: amended }, piecesOf(amended, codeLines, { droppedText: o.droppedText, ask: `${o.message} ${o.emptyQuery}` })) ?? amended;
+  }
   if (!o.dropped) return null;
   const placeNamed = !!searchedParams(o.emptyQuery, o.message).place;
   const kept = ps.filter((x) => x.kind === "notSent" || x.kind === "saved" || x.kind === "weak" || x.kind === "notOnFile")
@@ -211,6 +215,33 @@ export function floorReply(o: FloorIn): string | null {
   const floor = [searchedLine(o.emptyQuery, o.count, o.message), routesLine(o.routes)].filter(Boolean).join(" ");
   const code = ps.filter((x) => x.kind === "code").map((x) => x.text).join(" ");
   return [code, kept, floor, o.nextStep].filter((x) => x && x.trim()).join("\n\n");
+}
+// S3 r12i (full pass 1 at 4ad435ffb: dev H034 and H035, judge splits on kept answers). When what was kept still answers:
+//   - a sentence of the model's that reports the search with its query quoted ("The search for "nurse Columbus days" returned 0
+//     postings.") is the query restated as written, which review B1 of 4908e3df7 rules out: code's searched line, under every B1 rule,
+//     takes its place (once; a second such sentence goes);
+//   - a reference back to a list the turn dropped ("Which of these roles sounds best?") goes, and code's routes line, when the search
+//     gave one, follows what was kept (general career knowledge, never a posting).
+// Code's own records only; null when nothing changes.
+// (only a sentence that points at a list as such, "which of these", "these roles", "the … above"; a pronoun alone, "They're hiring
+// through agencies", is kept content and never taken out here)
+const LIST_POINTER = /(?<![\p{L}])which\s+of\s+(?:these|those)(?![\p{L}])|^\W*(?:these|those)\s+(?:roles?|options?|jobs?|ones|titles?|paths?|routes?)(?![\p{L}])|(?<![\p{L}])the\s+(?:[\p{L}-]+\s+){0,3}?above(?![\p{L}])/iu;
+const QUOTED_REPORT = /(?<![\p{L}])search(?:ed|es)?(?![\p{L}])[^.!?]{0,40}["“][^"”]{1,80}["”][^.!?]{0,40}(?<![\p{L}])(?:returned|found|came\s+back|turned\s+up|gave|brought\s+up)(?![\p{L}])/iu;
+function amendKept(o: FloorIn, ps: Piece[]): string | null {
+  let text = String(o.reply ?? ""), changed = false, replaced = false, backed = false;
+  // (a list the reply still shows is what the pointer points at: it stays)
+  const shows = listCount(String(o.reply ?? "")) >= 2 || (String(o.reply ?? "").match(/(?:^|\n)\s*(?:\d{1,2}[.)]|[-•*])\s+\S/g) ?? []).length >= 2;
+  for (const x of ps) {
+    if (x.kind === "substance" && QUOTED_REPORT.test(x.text)) {
+      text = text.replace(x.text, replaced ? "" : searchedLine(o.emptyQuery!, o.count, o.message));
+      replaced = true; changed = true;
+    } else if (x.kind === "back" && !shows && LIST_POINTER.test(x.text)) { text = text.replace(x.text, ""); changed = true; backed = true; }
+  }
+  if (!changed) return null;
+  text = text.split("\n").map((l) => l.replace(/[ \t]{2,}/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  const routes = backed ? routesLine(o.routes) : null;
+  if (routes && !/commonly start as/i.test(text)) text = [text, routes].filter(Boolean).join("\n\n");
+  return text;
 }
 // D-101 amendment (architect, 2026-11-23, S3 r12g, dev H035): on an empty-search turn whose kept text is only questions and offers (an offer
 // question, say) but never says what was searched, code puts (a)+(b), the searched line under every B1 rule, before the kept text;

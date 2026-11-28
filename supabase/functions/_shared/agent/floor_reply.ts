@@ -241,9 +241,7 @@ function amendKept(o: FloorIn, ps: Piece[]): string | null {
   }
   if (!changed) return null;
   text = text.split("\n").map((l) => l.replace(/[ \t]{2,}/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
-  // (also when nothing of the model's is left but questions: the reply then says what was searched and nothing else of use)
-  const left = splitSentences(text).map((x) => x.trim()).filter((x) => /\p{L}/u.test(x) && x !== searchedLine(o.emptyQuery!, o.count, o.message) && !OFFER_OR_QUESTION.test(x) && !NOT_SENT.test(x) && !STEP(x));
-  const routes = backed || (replaced && !left.length) ? routesLine(o.routes) : null;
+  const routes = backed ? routesLine(o.routes) : null;
   if (routes && !/commonly start as/i.test(text)) text = [text, routes].filter(Boolean).join("\n\n");
   return text;
 }

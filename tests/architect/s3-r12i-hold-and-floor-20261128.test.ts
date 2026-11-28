@@ -18,7 +18,7 @@ import { Ledger } from "../../supabase/functions/_shared/agent/reply_pipeline.ts
 import { SEARCH_AGAIN } from "../../supabase/functions/_shared/agent/next_step.ts";
 import { closerSearch, floorReply } from "../../supabase/functions/_shared/agent/floor_reply.ts";
 import { careerTools } from "../../supabase/functions/_shared/agent/career_tools.ts";
-import { agentTurn, OWN_RECORD_NOTE } from "../../supabase/functions/agent-chat/career_brain.ts";
+import { agentTurn, heldReply, noListClause, OWN_RECORD_NOTE } from "../../supabase/functions/agent-chat/career_brain.ts";
 
 const ok = (v: unknown, m?: string) => assertNode.ok(v, m);
 const eq = (a: unknown, b: unknown, m?: string) => assertNode.deepStrictEqual(a, b, m);
@@ -187,4 +187,14 @@ Deno.test("r12i-4 a kept \"you'd like me to\" question is an offer: the searched
     const o2 = floorReply({ reply: q, dropped: true, codeLines: [], message: RN_MSG, emptyQuery: "RN Columbus day shift", count: 0, anyFound: false, nextStep: SEARCH_AGAIN })!;
     ok(o2 && o2.startsWith("I searched for RN roles near Columbus (day shift)"), `${q} => ${o2}`);
   }
+});
+
+// ------------------------------------------------------------------------------------- 5. "no list yet" under the hold (dev H028)
+Deno.test("r12i-5 under the applications hold, a clause saying there is no list (or no posting shown) stays; the status clause goes", () => {
+  const own = { tried: true, ok: true, status: "complete", what: [], read: [], found: [], own: true } as any;
+  const out = heldReply("There's no list yet: I haven't shown you any postings here, and you have no applications saved. Which role should I look at?", own, true);
+  ok(out.includes("There's no list yet.") && out.includes("I haven't shown you any postings here."), out);
+  ok(!/you have no applications saved/.test(out), `the status clause is code's: ${out}`);
+  eq(noListClause("There's no list yet, and you applied to 3 roles."), "There's no list yet.");
+  for (const bad of ["There's no list of applications yet.", "You have no list of applications yet.", "Nothing was submitted, so there's no record."]) eq(noListClause(bad), null, bad);
 });

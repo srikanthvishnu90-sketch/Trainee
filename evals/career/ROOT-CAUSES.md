@@ -1246,3 +1246,7 @@ model now reaches for a lookup or a search where it did not, and the reply guard
   fallback stood and nothing said what was searched. Fix: the empty search kept is the one holding more of what they typed (on a tie the
   first), and "you'd / would you / do you like me to" is an offer. Line: `agent/floor_reply.ts` closerSearch, OFFER.
 - Proof: `tests/architect/s3-r12i-hold-and-floor-20261128.test.ts` (the through-a-turn tests fail on df7db3184).
+- H028 (r12i-full-1 at 735358bf8, haiku only): "which ones are safe for me to apply to?" now brings list_applications, and the strict hold
+  took the draft's "There's no list yet: I haven't shown you any postings here, and …none saved or applied to." whole. Fix: as the consent
+  rule's clause does, a clause saying there is no list, or that no posting was shown in this chat, stays on its own (no status word in
+  it); the status clause goes. Line: `career_brain.ts` noListClause.

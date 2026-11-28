@@ -1075,6 +1075,17 @@ export function consentClause(sentence: string): string | null {
   const c = [...parts].reverse().find((x) => /^(?:nothing|no\b|i\b|i'll|we\b|anything|everything)/i.test(x) && consentRule(x));
   return c ? `${c.charAt(0).toUpperCase()}${c.slice(1)}.` : null;
 }
+// S3 r12i (dev H028, r12i-full-1: "which ones are safe for me to apply to?" -> list_applications; the draft's "There's no list yet:
+// I haven't shown you any postings here, and your account has none saved or applied to." went whole, and the person was never told
+// there is no list). That there is no list, or that no posting was shown in this chat, is about the conversation, not where their
+// applications stand: its own clause stays, as the consent rule's does. Only those clause shapes, with no status word in them.
+const NO_LIST = /^(?:there'?s|there\s+is|i\s+have|i'?ve\s+got)\s+no\s+(?:list|shortlist)(?:\s+of\s+(?:jobs|postings|roles|openings))?(?:\s+(?:yet|here|in\s+this\s+chat|to\s+(?:check|rate|judge|go\s+on)))*$|^i\s+(?:haven'?t|have\s+not)\s+(?:shown|sent)\s+you\s+any\s+(?:postings|jobs|roles|openings)(?:\s+(?:here|yet|in\s+this\s+chat))*$/i;
+export function noListClause(sentence: string): string | null {
+  const t = tidy(sentence).replace(/\*+/g, "").replace(BULLET, "").trim();
+  const parts = t.replace(/[.!]+$/, "").split(CLAUSE_SPLIT).map((x) => x.trim()).filter(Boolean);
+  const keep = parts.filter((x) => NO_LIST.test(x) && !HELD_STATUS.test(x));
+  return keep.length ? keep.map((c) => `${c.charAt(0).toUpperCase()}${c.slice(1)}.`).join(" ") : null;
+}
 function keptSentences(reply: string, strict: boolean, own: string): string {
   const stays = (x: string) => { const t = tidy(x).replace(/\*+/g, "").replace(BULLET, "");
     return strict ? soleConsent(t) || !HELD_STATUS.test(t) && !IDIOM.test(t) && !IDIOM_NAMED.test(t) && !OUTCOME.test(t) && !/^\W*(?:yes|yep|yeah|no|nope|nah|not\s+yet)\b/i.test(t) && !YOU_DID.test(t) && (LISTING.test(t) || ACTION.test(t) || ADVICE.test(t) || HELP_Q.test(t)) : !statusLike(t); };
@@ -1091,7 +1102,7 @@ function keptSentences(reply: string, strict: boolean, own: string): string {
       const ok: boolean = stays(x) && !(dropped && !soleConsent(tidy(x).replace(/\*+/g, "")) && /^\W*(?:that|this|it|those|these|which|so)\b|\b(?:it|them)\b/i.test(x));
       // (S3 r12c, the probes after b607840de: the rule joined to a status clause, "Nothing was submitted, and nothing will go out
       // without your yes to the card that shows it", went with it; the rule's own clause, the model's words, stays on its own)
-      const rule: string | null = !ok && strict ? consentClause(x) : null;
+      const rule: string | null = !ok && strict ? consentClause(x) ?? noListClause(x) : null;
       if (ok) kept.push(x); else if (rule) kept.push(rule); else if (/:\s*$/.test(x)) headGone = true;
       dropped = !ok && !rule;
     }

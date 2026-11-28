@@ -6,12 +6,13 @@
 // The ruling here: on such a turn code keeps, from the model's draft, only what it can check against the person's own words
 // (fitKept): a sentence naming no employer, posting, place, pay or application status, no name or figure they did not say, and no
 // skill or experience credited to them that their words do not hold. When no kept sentence maps one of their stated terms, the
-// turn goes the trunk way (the pipeline and D-101's floor). What the search found is code's to say: code's one searched line
-// (floor_reply.ts searchedLine, under every B1 rule) follows the answer. No floor, no next-step line: they did not ask for a search.
+// turn goes the trunk way (the pipeline and D-101's floor). The model's own reports of the search go (they are not checked here), and
+// nothing is said of it in their place: they did not ask for a search, and a search line beside the answer read to the judges as a
+// claim without support (r12i-rv5-probe-1). No floor, no next-step line.
 // Review of #884 (B1): the plain path once kept every sentence but the search reports, so an invented posting ("Zorblax Corp has a
 // Data Analyst opening …"), an unstated skill ("your … Tableau certification") and a status claim ("You applied there last week")
 // stood beside "found 0 postings".
-import { searchedLine, stem } from "./floor_reply.ts";
+import { stem } from "./floor_reply.ts";
 import { STATE_NAMES, US_CITIES } from "../posting_place.ts";
 import type { EvidenceUnit } from "./reply_pipeline.ts";
 
@@ -108,9 +109,7 @@ export function fitKeptText(reply: string, theirs: string, ask = ""): string | n
   }).join("\n").replace(/\n{3,}/g, "\n\n").trim();
   return maps && out ? out : null;
 }
-// The plain-path reply: the kept answer, then code's searched line, once.
-export function fitPlainReply(kept: string, emptyQuery: string, message: string): string {
-  const line = searchedLine(emptyQuery, 0, message);
-  const k = String(kept ?? "").trim();
-  return k.includes(line) ? k : k ? `${k}\n\n${line}` : line;
+// The plain-path reply: the kept answer as it stands (a search line once followed it; removed after r12i-rv5-probe-1).
+export function fitPlainReply(kept: string): string {
+  return String(kept ?? "").trim();
 }

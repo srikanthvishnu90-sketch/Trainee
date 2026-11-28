@@ -654,7 +654,7 @@ export async function agentTurn(o: {
   // (S3 r12i, dev H022: on the plain path of a skills-fit question, no floor: the answer stands and code's searched line follows it)
   // (the check again on what the later passes left; null: the floor, as on trunk)
   const fitText = emptyFit && emptyQ && withSupport.reply && withSupport.stopped === "final" && !withSupport.show ? fitKeptText(String(withSupport.reply), fitTheirs, o.message) : null;
-  if (fitText && emptyQ) (withSupport as any).reply = withNotRun(fitPlainReply(fitText, emptyQ, o.message), nrLines);
+  if (fitText && emptyQ) (withSupport as any).reply = withNotRun(fitPlainReply(fitText), nrLines);
   else if (emptyQ && withSupport.reply && withSupport.stopped === "final" && !withSupport.show) {
     const dropped = !!piped && (piped.dropped.length > 0 || piped.fallback) || !!supportTrace?.refused.length;
     const verify = (q: string) => watchVerified(q, { hasProfile: hasProfileOn(o.stores), probe: routerWatchProbe(o.stores as Record<string, unknown>) });

@@ -5,7 +5,7 @@
 //      applications; the words are true from code's own reads (review of #884, B2): nothing was submitted this turn; the future
 //      clause only when code read no approved application still queued; else what is queued, that it was not held, and how to hold it;
 //   2. a skills-fit question whose turn read nothing but an empty search keeps, from the draft, only what code can check against the
-//      person's own words (fit_plain.ts fitKept, review of #884, B1); code's searched line follows; no D-101 floor, no next-step line.
+//      person's own words (fit_plain.ts fitKept, review of #884, B1); no search line, no D-101 floor, no next-step line.
 //      An invented posting, an unstated skill or a status claim never stands; when nothing kept maps their terms, the trunk floor;
 //   3. (dev H026) a tracking receipt the hold took out is said by code;
 //   4. (dev H035) after two empty searches the floor states the one closer to what they typed, and a kept "you'd like me to" offer
@@ -162,8 +162,7 @@ Deno.test("r12i-2 what stands is checked against their own words: no employer, p
   eq(fitKeptText("Your Python and Looker match the role, and before any application uses them I need your yes.", theirs, FIT_MSG), "Your Python and Looker match the role.");
   const kept = fitKeptText("Your Python and Looker cover the analysis work business analysts do. I searched and found 12 openings for you.", theirs, FIT_MSG)!;
   ok(kept.startsWith("Your Python and Looker cover") && !/12 openings/.test(kept), kept);
-  const out = fitPlainReply(kept, "business analyst", FIT_MSG);
-  ok(/I searched for business analyst roles and found 0 postings\./.test(out) && out.trim().endsWith("found 0 postings."), out);
+  eq(fitPlainReply(kept), kept, "the kept answer as it stands, with no search line beside it");
 });
 
 Deno.test("r12i-2 through a turn: a skills-fit question that searched and found nothing keeps its checked answer; no floor, no search-again line", async () => {
@@ -175,7 +174,7 @@ Deno.test("r12i-2 through a turn: a skills-fit question that searched and found 
   ok(/weekly ops reports match/.test(reply), reply);
   ok(!/Tableau/.test(reply), `an unstated skill never stands: ${reply}`);
   ok(!/\[E\d+\]/.test(reply), `tags stripped: ${reply}`);
-  ok(/I searched for business analyst roles and found 0 postings\./.test(reply), `code says what the search found: ${reply}`);
+  ok(!/found 0 postings|I searched/.test(reply), `no search line beside an answer to a question that was not a search: ${reply}`);
   ok(!reply.includes(SEARCH_AGAIN), `no next-step line for a question that was not a search: ${reply}`);
 });
 

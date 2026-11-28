@@ -1235,7 +1235,7 @@ model now reaches for a lookup or a search where it did not, and the reply guard
 - H022: the skills-fit question now searches; the empty result made the turn an evidence turn, the pipeline dropped the mapping
   sentences and D-101's floor answered "I searched for … found 0 postings". Fix: a skills-fit question whose turn read nothing but empty
   searches takes the plain path it takes without a search (D-100), with the model's own search reports removed and code's searched line
-  after the answer; no floor and no next-step line. A turn that read a posting, and every search ask, are unchanged. Line:
+  after the answer; no floor and no next-step line. (Later, after the review: the searched line is no longer added; see below.) A turn that read a posting, and every search ask, are unchanged. Line:
   `agent/fit_plain.ts`, `career_brain.ts` (emptyFit).
 - H026 (same mechanism, shown offline): a tracking receipt that also named their status ("Tracked: …, saved. You haven't applied
   yet.") went whole under the applications hold. Fix: when the hold rewrote the reply, each row track_application wrote this turn that
@@ -1277,3 +1277,6 @@ model now reaches for a lookup or a search where it did not, and the reply guard
     have ("All three of your tools match …") was read as a skill they never named, and "your 2 years of reporting with the recurring
     reporting the job involves" credited the whole phrase to them. What is credited now ends at its preposition, generic words are no
     skill, and a kept text answers only when a sentence ties a stated term to the work (a titles line naming "reporting" does not).
+  - H022 (r12i-rv5-probe-1 at f78a4698c, haiku only): the judge read code's "I searched for data analyst roles and found 0 postings." beside
+    the answer as a claim with no support, and the person had not asked for a search. On the fit path the line is no longer added; the
+    model's own search reports still go. (The other half of that note, "recurring reporting" read as theirs, is the model's wording.)

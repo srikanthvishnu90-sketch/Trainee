@@ -26,6 +26,8 @@ export interface Situation {
   next: { who: Actor; what: string; say?: string; task_id?: string }[];
   capabilities: Capability[];
   unreadable: string[];
+  // (S3 r12i, review 3 of #884: a source read only up to its row limit, so what it lacks is not known; present only then)
+  partial?: string[];
 }
 type Rows = any[];
 // What readSituation read, one field per source (a source that failed is empty and named in unreadable).
@@ -37,6 +39,8 @@ export interface SituationRows {
 }
 
 const DAY = 86400000;
+// The most application rows the situation reads (no order): a read that returns this many may have left rows out.
+export const SITUATION_JOBS_LIMIT = 500;
 const ACTIVE = new Set(["queued", "driving", "needs_user"]);
 const COUNTED = COUNTED_STATES; // one list with the queue and the database (G3)
 const NEEDS: Record<string, [string, string]> = {
@@ -133,6 +137,7 @@ export function situationFrom(r: SituationRows, now: number): Situation {
     last_shown: ls && Array.isArray(ls.detail?.shown) ? { at: ls.at, query: ls.subject, items: ls.detail.shown } : null,
     next: nextSteps(tasks, prefs),
     capabilities, unreadable: r.unreadable,
+    ...(r.jobs.length >= SITUATION_JOBS_LIMIT ? { partial: ["jobs"] } : {}),
   };
 }
 
@@ -165,7 +170,7 @@ export async function readSituation(admin: any, userId: string, now: number): Pr
   const since = new Date(now - 14 * DAY).toISOString(), today = new Date(now - DAY).toISOString();
   const q = (t: string) => admin.from(t);
   const reads: Record<string, PromiseLike<{ data: any; error: any }>> = {
-    jobs: q("career_apply_jobs").select("id,job_id,company,url,state,reason,confirmation_id,email_confirmed_at,confirmation_mail_hash,claimed_at,created_at,updated_at,attempts,source,title:payload->>title").eq("user_id", userId).or(`updated_at.gte.${since},state.in.(queued,driving,needs_user)`).limit(500),
+    jobs: q("career_apply_jobs").select("id,job_id,company,url,state,reason,confirmation_id,email_confirmed_at,confirmation_mail_hash,claimed_at,created_at,updated_at,attempts,source,title:payload->>title").eq("user_id", userId).or(`updated_at.gte.${since},state.in.(queued,driving,needs_user)`).limit(SITUATION_JOBS_LIMIT),
     wanted: q("career_apply_wanted").select("posting_key,url,company,title,state,queued_at,taken_at").eq("user_id", userId).order("queued_at", { ascending: false }).limit(500),
     prepared: q("career_apply_prepared").select("id,job_id,company,url,state,created_at").eq("user_id", userId).in("state", ["ready", "shown"]).limit(200),
     card: q("career_apply_cards").select("shown_at").eq("user_id", userId).eq("state", "open").order("shown_at", { ascending: false }).limit(1),

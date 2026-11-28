@@ -22,9 +22,8 @@ export const PIPELINE = { on: true };
 export const isTagged = (t: string) => /\[E\d+(?:\s*,\s*E\d+)*\]/.test(String(t ?? ""));
 // ("suggestion": code's general career knowledge a tool result gave, such as the roles people commonly start in for a field an empty
 // search names (S3 r12, entry_routes.ts); it may hold advice about roles, never a posting, an opening or an employer)
-// ("said": a sentence of the person's own messages in this chat, S3 r12c: verifyTagged reads them so their own words may be said back
-// as theirs; they back no employer or posting claim. S3 r12i: also in the drafting ledger (Ledger.addSaid), labelled as theirs and not
-// confirmed, so the draft can cite them; the record units stay only what they confirmed, D-007)
+// ("said": a sentence of the person's own messages in this chat, S3 r12c. Never in the drafting ledger, which holds only what they
+// confirmed (D-007): verifyTagged reads them so their own words may be said back as theirs; they back no employer or posting claim)
 export type EvidenceKind = "page" | "chat" | "record" | "absent" | "suggestion" | "said";
 // (`empty`: the count line of a search that returned nothing, S3 r12c)
 export interface EvidenceUnit { id: string; kind: EvidenceKind; text: string; host?: string | null; url?: string | null; source?: string; places?: string[]; owner?: string | null; named?: string[]; posting?: boolean; dated?: string[]; empty?: boolean; uses?: boolean }
@@ -136,14 +135,6 @@ export class Ledger {
   // A copy with the person's own messages in this chat added, a statement per unit, after every unit the draft could cite (S3 r12c,
   // dev H022): for the check only; the drafting prompt's block is built from the ledger itself, never from this copy. Only what they
   // said about themselves (ownStatements): never pasted or quoted material, another person's facts, or what they deny.
-  // S3 r12i (architect decision on the review of #884, B1): the person's own statements in this chat are evidence the DRAFT may cite
-  // too, labelled as theirs and not confirmed ("what the person said in this chat, not confirmed yet"), so a sentence mapping what
-  // they said to general role knowledge can carry its tags and be checked like any other; every rule verifyTagged keeps on "said"
-  // units stands (a clause about them only, never an employer subject or frame, figures whole, the judge reads it). They make no turn
-  // an evidence turn (evidenceTurn reads pages and chat units only).
-  addSaid(messages: string[]): string[] {
-    return ownStatements(messages).map((x) => this.add("said", x, { source: "said", owner: null })).filter(Boolean);
-  }
   withSaid(messages: string[]): Ledger {
     const l = new Ledger(this.now);
     l.units = [...this.units];
@@ -384,6 +375,7 @@ const HIRE_DEFINITE = /(?<![\p{L}])hired\s+(?:within|by|in\s+\d|at|on)(?![\p{L}]
 // (review of 51c798945, B1: a modal hire with a time or certainty marker anywhere in the sentence is an outcome claim, "… within a week",
 // "… next month", "… in 2 weeks", "… for sure", "…, guaranteed")
 const HIRE_WHEN = /(?<![\p{L}])(?:within|by|in\s+(?:\d+|a|an|one|two|three|four|five|six|a\s+few|few)\s+(?:days?|weeks?|months?|years?)|(?:next|this)\s+(?:week|month|year|quarter|spring|summer|fall|autumn|winter)|soon|right\s+away|immediately|today|tomorrow|for\s+sure|guaranteed|definitely|certainly|surely|will)(?![\p{L}])/iu;
+// (each alternative is a fixed phrase; whitespace runs are single \s+ between literal words, so no input makes it backtrack)
 const OUTCOME_THEM = /(?<![\p{L}])(?:you(?:['’]ve|\s+have|\s+had)?\s+(?:already\s+|just\s+)?(?:applied|submitted|interviewed)|got\s+(?:the|that|this)\s+(?:job|offer|role|position)|heard\s+back|reached\s+out|finalist|final\s+round|next\s+round|moving\s+(?:on\s+)?to\s+the\s+(?:next|final)|shortlisted|short-listed|selected|in\s+the\s+running|already\s+in|called\s+you|emailed\s+you|contacted\s+you|wrote\s+(?:to\s+)?you|got\s+back\s+to\s+you|offered\s+you|you\s+got\s+in)(?![\p{L}])/iu;
 const hireStatus = (t: string) => HIRE.test(t) && (HIRE_DEFINITE.test(t) || HIRE.test(t.replace(HIRE_MODAL, " ")) || HIRE_WHEN.test(t));
 export function saidSubject(clause: string): boolean {
@@ -394,25 +386,6 @@ export function saidSubject(clause: string): boolean {
   const fragment = !!labelled && !FINITE.test(rest) && /(?<![\p{L}])your(?![\p{L}])/iu.test(rest);
   const embedded = saidEmbedded(head) || saidEmbedded(rest);
   return (SAID_SUBJECT.test(head) || fragment || embedded) && !SAID_THIRD.test(t) && !SAID_TRAINEE.test(t) && !SAID_MONEY.test(t) && !SAID_STATUS.test(t) && !hireStatus(t);
-}
-// S3 r12i (architect decision on the review of #884, B1): a clause whose subject is a list of what the person said they have, each item
-// in their own words ("SQL, Excel and Tableau all match data analyst work"), is about them as "Your SQL, Excel and Tableau match …"
-// is: their words may back their half and every rule on a clause about them applies (the bars of saidSubject, the B3 example rule, the
-// D-100 pair with the judge reading both halves). Only a short list of items each found in their words, before its verb.
-const STATED_VERB = /\s+(?:(?:all|both|each|also|directly|clearly)\s+)*(?:match(?:es)?|fit(?:s)?|line\s+up|lines\s+up|map(?:s)?|cover(?:s)?|align(?:s)?|translate(?:s)?|transfer(?:s)?|carry\s+over|carries\s+over|count(?:s)?|relate(?:s)?|are|is)(?![\p{L}])/iu;
-const STATED_REF = /^(?:(?:all|each|every\s+one|both)\s+(?:of\s+)?(?:the\s+)?(?:(?:two|three|four|five)\s+)?)?(?:(?:skills?|tools?|things?)\s+(?:that\s+)?you(?:['’]ve)?\s+(?:named|listed|told\s+me(?:\s+about)?|mentioned|said|gave)|everything\s+you(?:['’]ve)?\s+(?:named|listed|told\s+me|mentioned|said)|(?:all\s+of\s+)?what\s+you(?:['’]ve)?\s+(?:named|listed|told\s+me|mentioned|said))$/iu;
-export function statedSubject(clause: string, theirs: string): boolean {
-  const t = stripTags(String(clause ?? "")).replace(/\*+/g, "").replace(SAID_LEAD, "").trim();
-  const m = STATED_VERB.exec(t);
-  if (!m || m.index === 0 || !String(theirs ?? "").trim()) return false;
-  const bars = () => !SAID_THIRD.test(t) && !SAID_TRAINEE.test(t) && !SAID_MONEY.test(t) && !SAID_STATUS.test(t) && !hireStatus(t);
-  // (a subject that points back at what they said, "All the skills you named", "Everything you listed", "All of what you told me")
-  if (STATED_REF.test(t.slice(0, m.index).trim())) return bars();
-  const head = t.slice(0, m.index).replace(/^(?:all|both|each)\s+(?:(?:of\s+)?(?:the\s+)?)?(?:(?:two|three|four|five)\s+)?/i, "").trim();
-  const items = head.split(/\s*,\s*(?:and\s+|&\s+)?|\s+(?:and|&)\s+/).map((x) => x.trim()).filter(Boolean);
-  if (!items.length || items.length > 6 || items.some((x) => x.split(/\s+/).length > 4)) return false;
-  const lowerIn = (w: string) => new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(theirs);
-  return items.every(lowerIn) && bars();
 }
 // D-100: a pay, status or outcome claim is never judged as a pair (what they are paid, what was sent, applied for or approved, an
 // interview, an offer or a rejection).
@@ -566,7 +539,6 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
   const notUsesFor = (t: string) => (u: EvidenceUnit) => !(u.uses && aboutThem(t));
   // (review of a339b806a, B3: a field knowledge example or class word credited to them must be in the words of theirs a clause rests on)
   const theirWords = ledger.units.filter((u) => u.kind === "said" || u.kind === "record").map((u) => u.text).join("\n");
-  const subjOK = (t: string) => saidSubject(t) || statedSubject(t, theirWords);
   const usesSaid = (t: string, u: EvidenceUnit) => ledger.units.filter((x) => x.uses).every((x) => !usesTermsUnsaid(t, x.text, u.text).length);
   lines.forEach((l, a) => l.forEach((x, b) => {
     if (/^\s*(?:https?:\/\/\S+\s*)*$/.test(x)) return;
@@ -576,7 +548,7 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
     // rests on no unit and no words of theirs; it is refused in code, tagged or not, before the no-claim rule could let it pass unread)
     if (/\p{L}/u.test(text) && !own.has(text) && aboutThem(text) && hireStatus(text) && !/\?\s*["'”’)]*\s*$/.test(text)) { fail(a, b, text, "it states a hiring outcome for the person, which nothing this turn holds"); return carryPast(text); }
     // (S3 r12i, review of ad294137c: an outcome said of them in other words, "you heard back", "you got the job", "you're a finalist",
-    // "you're moving to the final round", "they reached out to you"; strictly additive: it only refuses)
+    // "you're moving to the final round", "they reached out to you", "you applied"; strictly additive: it only ever refuses a sentence)
     if (/\p{L}/u.test(text) && !own.has(text) && aboutThem(text) && OUTCOME_THEM.test(text) && !/\?\s*["'”’)]*\s*$/.test(text)) { fail(a, b, text, "it states an outcome for the person, which nothing this turn holds"); return carryPast(text); }
     if (!/\p{L}/u.test(text) || own.has(text) || noClaim(text) || personQuestion(text, allowed) || countedQuestion(text)) return carryPast(text);
     if (rec(text) === true) return carryPast(text);
@@ -585,7 +557,7 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
     if (free(text)) {
       const subj = mentioned(text)[0] ?? unknownIn(text) ?? carried;
       const pool0 = forClaim(ids.length ? withSaidUnits(ids.map((id) => ledger.get(id)).filter((u): u is EvidenceUnit => !!u)) : ledger.units, text);
-      const pool = pool0.filter(notUsesFor(text)).filter((u) => u.source !== "an earlier reply in this chat" && !(u.kind === "said" && (subj || saidBarred(text) || !subjOK(text) || !usesSaid(text, u))) && (subj ? mine(u, subj) || (!unknownSubject(subj) && !u.owner && (anyNamed.get(u.id) ?? []).length === 0) : mine(u, null)));
+      const pool = pool0.filter(notUsesFor(text)).filter((u) => u.source !== "an earlier reply in this chat" && !(u.kind === "said" && (subj || saidBarred(text) || !saidSubject(text) || !usesSaid(text, u))) && (subj ? mine(u, subj) || (!unknownSubject(subj) && !u.owner && (anyNamed.get(u.id) ?? []).length === 0) : mine(u, null)));
       if (ids.length) citeAt.set(`${a}:${b}`, ids);
       checks.push({ a, b, clause: text, units: pool, claim: text, subject: subj, advice: true, untagged: !ids.length });
       return carryPast(text, false);
@@ -619,7 +591,7 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
       }
       // (S3 r12f: a person-subject clause, an embedded one included, that credits them with a field knowledge example or class word
       // their own words and record never name is refused in code, whatever unit it cites: "Dashboards, which you know, …")
-      const unsaidCredit = subjOK(c) ? [...new Set(ledger.units.filter((u) => u.uses).flatMap((x) => usesTermsUnsaid(c, x.text, theirWords)))] : [];
+      const unsaidCredit = saidSubject(c) ? [...new Set(ledger.units.filter((u) => u.uses).flatMap((x) => usesTermsUnsaid(c, x.text, theirWords)))] : [];
       if (unsaidCredit.length) return fail(a, b, text, `it credits the person with ${unsaidCredit.map((w) => `"${w}"`).join(", ")}, which their own words and record do not name`);
       const ownSubj = names[0] ?? unknownIn(c) ?? null;
       const subject = ownSubj ?? (owners.length || carried ? carried : null);
@@ -629,7 +601,7 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
       // (round 12: an unknown subject rests only on a unit that names it as its employer; a carried subject never rests on a posting
       // record whose employer code cannot tell, which is some other employer's posting)
       // (S3 r12c: the person's own words back only a clause about them, never one about an employer)
-      const allowedUnits = forClaim(units, c).filter(notUsesFor(c)).filter((u) => !(subject && !ownSubj && !u.owner && u.source === "an earlier reply in this chat") && !(u.kind === "said" && (subject || saidBarred(c) || saidBarred(text) || !subjOK(c) || !usesSaid(c, u))) &&
+      const allowedUnits = forClaim(units, c).filter(notUsesFor(c)).filter((u) => !(subject && !ownSubj && !u.owner && u.source === "an earlier reply in this chat") && !(u.kind === "said" && (subject || saidBarred(c) || saidBarred(text) || !saidSubject(c) || !usesSaid(c, u))) &&
         (unknownSubject(subject) ? namesAsEmployer(u, subject!) :
           mine(u, subject) || (!!subject && !ownSubj && !u.owner && !u.posting && (anyNamed.get(u.id) ?? []).length === 0)));
       if (!allowedUnits.length) return fail(a, b, text, subject ? `no cited unit is about ${subject}` : "it names no employer, and every unit that could hold it is one employer's", subject);
@@ -698,7 +670,7 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
     // it. The judge holds the rest: a yes means each half is stated by its own passage. Never for a clause with an employer subject or
     // frame (c.units holds their unit only then; saidBarred), a posting claim (forClaim), or a pay, status or outcome claim.
     let paired = false, pairAsks: { k: number; claim: string; source: string }[] = [];
-    if (o.judge && !c.subject && subjOK(c.clause) && !saidBarred(c.clause) && !saidBarred(c.claim) && !NOT_PAIR.test(c.clause) && !POSTING_CLAIM.test(c.clause.replace(NO_POSTING, " ")) &&
+    if (o.judge && !c.subject && saidSubject(c.clause) && !saidBarred(c.clause) && !saidBarred(c.claim) && !NOT_PAIR.test(c.clause) && !POSTING_CLAIM.test(c.clause.replace(NO_POSTING, " ")) &&
       !hp.quant.length && !hp.years.length && hp.numbers.length === (c.clause.match(/\d+(?:[.,]\d+)?/g) ?? []).length) {
       const roleHalf = ledger.units.filter((u) => u.kind === "suggestion");
       const own = (u: EvidenceUnit) => wholeNumbersIn(c.clause, u.text) && !missingSpecifics(c.clause, [u], true).some((m) => /\d/.test(m) || !jobTitleWord(m, c.clause)) &&

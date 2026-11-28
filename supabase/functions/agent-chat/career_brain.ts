@@ -107,6 +107,9 @@ export async function agentTurn(o: {
   // WO-100: the situation (every task in flight, the next steps, what Trainee can do), read once per turn by the handler;
   // it is in the block and behind get_situation, list_applications and where_do_i_stand.
   known?: { standing: Standing[]; alerts: { prefs: AlertPrefs; tz: string } | null; pipeline: Pipeline | null; situation?: Situation | null };
+  // S3 r12i (review 3 of #884): the host already holds this message's boundary (career_host.js stopControlOf, applied by the handler
+  // with holdUnsent and said in its own words), so the brain's hold lines must not run beside it.
+  hostHold?: boolean;
   memory?: MemoryStore | null;
   // WO-024: applications and the status events found in the person's mail, for where_do_i_stand.
   mail?: Pick<MailStore, "applications" | "events"> | null;
@@ -243,9 +246,6 @@ export async function agentTurn(o: {
       .concat(["name", "email", "phone", "city"].filter((k) => typeof contact[k] === "string" && contact[k].trim()).map((k) => `contact: ${k} ${contact[k].trim()}`)),
       ["city", "phone", "email"].filter((k) => !(typeof contact[k] === "string" && contact[k].trim())));
     // (this chat's earlier posting lines, from tool results an earlier reply already showed, with their links)
-    // (S3 r12i, architect decision on the review of #884, B1: what the person said in this chat, as their own unconfirmed statements
-    // the draft may cite; reply_pipeline.ts addSaid)
-    ledger.addSaid([...(o.history ?? []).slice(-HISTORY_WINDOW).filter((m: any) => m?.role === "user").map((m: any) => String(m.content ?? "")), String(o.message ?? "")]);
     for (const l of shownPayOf("what is the pay", o.history)) ledger.add("chat", l.text.replace(/^(?:[^.:]*\bdo hold:\s*)+/i, ""), { url: l.url, source: "an earlier reply in this chat" });
     ctx.ledger = ledger;
   }
@@ -574,7 +574,7 @@ export async function agentTurn(o: {
     // Live-11 C16: a tracker made this turn, when they did not ask about their status, is said by code: that it was made, its link,
     // and what it holds in one line (the record's count, what was checked); the list itself is the page's.
     const held = result.show ? (looked.tried && statusQuestion(o.message) ? `${result.reply.trimEnd()}\n\n${coverageLine(looked)}` : result.reply)
-      : trackerUrl && !statusQuestion(o.message) && looked.tried ? trackerReply(result.reply, looked, trackerUrl) : applicationsEnforced(result.reply, looked, { message: o.message, codeRan, listShown: !!(o.known?.situation?.last_shown?.items?.length) });
+      : trackerUrl && !statusQuestion(o.message) && looked.tried ? trackerReply(result.reply, looked, trackerUrl) : applicationsEnforced(result.reply, looked, { message: o.message, codeRan, listShown: !o.known?.situation || !!(o.known.situation.last_shown?.items?.length) });
     // S3 r12i (dev H026): a row track_application wrote this turn is said by code when the hold took the model's receipt of it out
     // (the receipt names their application words: "Tracked: Acme, Analyst, saved. You haven't applied yet." went whole).
     const receipt = held !== result.reply ? trackedReceipt(held, (ctx.turn as any)?.tracked) : held;
@@ -591,7 +591,10 @@ export async function agentTurn(o: {
   }
   // S3 r12i (dev H013): a stop or hold on submitting or sending is acknowledged in code's words, whatever else held the reply (the
   // applications hold drops the model's own hold sentences when they carry a status word): hold_line.ts. A card shown is untouched.
-  if (result.reply && !result.show && result.stopped === "final") {
+  // (review 3 of #884: a hold turn only when no tool wrote anything this turn, of any effect, and the host is not holding it; any
+  // doubt keeps trunk's reply)
+  const wrote = (result.tool_calls ?? []).some((c: any) => c.ok && c.effect && c.effect !== "read");
+  if (result.reply && !result.show && result.stopped === "final" && !wrote && !o.hostHold && !(result.pending_approvals?.length)) {
     const held = holdSaid(result.reply, o.message, boundary, o.known?.situation ?? null, [coverageLine(looked), ...String(result.reply).split("\n").filter((l) => l.startsWith("On your tracker now: ")), ...nrLines]);
     if (held !== result.reply) result = { ...result, reply: held, flags: [...new Set([...(result.flags ?? []), "hold_line"])] };
   }

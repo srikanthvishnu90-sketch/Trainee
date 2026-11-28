@@ -4,9 +4,9 @@
 //   1. a stop or hold on submitting or sending is acknowledged in code's words (hold_line.ts), also when the turn looked up their
 //      applications; the words are true from code's own reads (review of #884, B2): nothing was submitted this turn; the future
 //      clause only when code read no approved application still queued; else what is queued, that it was not held, and how to hold it;
-//   2. (architect decision on the re-review of ad294137c, B1) no separate fit path: the person's own statements in this chat are
-//      evidence the draft may cite (Ledger.addSaid) for trunk's own support check; with the support judge scripted to say no, every
-//      reviewer draft of both rounds gives exactly trunk's (df7db3184) output; the added guards only ever refuse more;
+//   2. (architect decision, review 3) no separate fit path and no change to the support check but one guard that only refuses (an
+//      outcome said of them in other words); with the support judge scripted to say no, every reviewer draft of rounds 1 and 2 gives
+//      exactly trunk's (df7db3184) output; H022 fails as on trunk (it moves to r13);
 //   3. (dev H026) a tracking receipt the hold took out is said by code;
 //   4. (dev H035) after two empty searches the floor states the one closer to what they typed, and a kept "you'd like me to" offer
 //      is an offer, so the searched line leads it and code's "couldn't verify" fallback goes;
@@ -14,9 +14,9 @@
 // No model, no network.
 //   deno test -A --no-check tests/architect/s3-r12i-hold-and-floor-20261128.test.ts
 import assertNode from "node:assert/strict";
-import { CANCEL_FOR, cancellable, HOLD_COMMAND, HOLD_NONE_QUEUED, HOLD_NOW, holdAsk, holdLines, holdSaid, pendingApplications, statesRule } from "../../supabase/functions/_shared/agent/hold_line.ts";
+import { CANCEL_FOR, cancellable, HOLD_COMMAND, HOLD_NONE_QUEUED, HOLD_NOW, HOLD_PARTIAL, holdAsk, holdLines, holdSaid, pendingApplications, statesRule } from "../../supabase/functions/_shared/agent/hold_line.ts";
 import { boundaryOf } from "../../supabase/functions/_shared/agent/turn_notes.ts";
-import { Ledger, statedSubject } from "../../supabase/functions/_shared/agent/reply_pipeline.ts";
+import { Ledger } from "../../supabase/functions/_shared/agent/reply_pipeline.ts";
 import { SEARCH_AGAIN } from "../../supabase/functions/_shared/agent/next_step.ts";
 import { closerSearch, floorReply } from "../../supabase/functions/_shared/agent/floor_reply.ts";
 import { careerTools } from "../../supabase/functions/_shared/agent/career_tools.ts";
@@ -60,7 +60,7 @@ Deno.test("r12i-1 a stop or hold on an external effect is a hold ask; a boundary
 });
 
 Deno.test("r12i-1 the hold lines are true from code's reads: the future clause only when nothing approved is queued", () => {
-  eq(pendingApplications(NONE), { holdable: [], queuedOther: [], running: [], waitingOnYou: [] });
+  eq(pendingApplications(NONE), { holdable: [], queuedOther: [], queuedUnread: [], running: [], waitingOnYou: [], partial: false });
   eq(pendingApplications(QUEUED)!.holdable, ["Ramp (Data Analyst)"], "a card awaiting their yes is not queued; an approved application is");
   eq(pendingApplications(null), null);
   eq(pendingApplications(situation({ unreadable: ["jobs"] })), null, "an unread queue is not an empty one");
@@ -77,10 +77,11 @@ Deno.test("r12i-1 the hold lines are true from code's reads: the future clause o
 Deno.test("r12i-1 code's hold lines lead the reply once; the model's assurances and bare 'nothing was submitted' go", () => {
   const b = boundaryOf(HOLD_MSG)!;
   eq(b, "submit");
-  const out = holdSaid("Nothing was submitted. Nothing goes out without your yes to the card that shows it. Tell me the role you want and I'll shortlist first.", HOLD_MSG, b, QUEUED);
+  const out = holdSaid("Nothing was submitted. Nothing goes out without your yes to the card that shows it. Tell me the role you want and I'll shortlist first. Want me to look at Stripe instead?", HOLD_MSG, b, QUEUED);
   ok(out.startsWith(holdLines("submit", QUEUED)), out);
   ok(!/without your yes to the card/.test(out), `the model's assurance goes while Ramp is queued: ${out}`);
-  ok(out.includes("Tell me the role you want and I'll shortlist first."), out);
+  // (review 3: a keep-list; of the model's only a leading acknowledgement and its questions stay)
+  ok(!out.includes("Tell me the role you want") && out.includes("Want me to look at Stripe instead?"), out);
   eq(holdSaid(out, HOLD_MSG, b, QUEUED), out, "never twice");
   ok(statesRule("Got it, I won't submit anything until you approve it.") && !statesRule("Nothing was submitted without your yes."));
   const plain = "Here are three roles.";
@@ -232,28 +233,6 @@ Deno.test("r12i-2 the added guards only refuse: with a judge that says yes to ev
     ok(!/finalist|got the job|heard back|final round|reached out|already in|you applied/i.test(r), `${d} => ${r}`);
   }
 });
-Deno.test("r12i-2 the person's own statements are units the draft may cite, labelled as theirs; they make no turn an evidence turn", () => {
-  const l = new Ledger(NOW);
-  const ids = l.addSaid([SKILLS, FIT_MSG]);
-  eq(ids.length, 1, "a statement about themselves, never their question");
-  ok(/\(what the person said in this chat, not confirmed yet\) I've used Python and Looker/.test(l.block()), l.block());
-  ok(l.units.every((u) => u.kind === "said"), "nothing else");
-});
-Deno.test("r12i-2 a list subject of what they said is about them (their words may back it with field knowledge; the judge reads it)", () => {
-  for (const c of ["Python and Looker both match business analyst work", "All the skills you named match typical business analyst work", "Everything you listed is relevant to the role"]) ok(statedSubject(c, SKILLS), c);
-  for (const c of ["Python and Tableau match business analyst work", "Zorblax and Python match", "All the skills you named match what Plaid's team uses", "Python and Looker match, and their team pays well"]) ok(!statedSubject(c, SKILLS), c);
-});
-Deno.test("r12i-2 through a turn: a mapping that cites their words and field knowledge stands on a judge yes; on a no, the trunk floor", async () => {
-  // (the field's half is code's entry-route knowledge for data analysis, E5; their half is their own statement, E2)
-  const draft = "Python and Looker both match the analysis and dashboard work data analysts do [E2,E5].";
-  const turn = (judge: any) => agentTurn({ message: "do my skills fit a data analyst job?", history: [{ role: "user", content: SKILLS }, { role: "assistant", content: "Noted." }], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW,
-    model: scripted([{ name: "search_jobs", input: { query: "data analyst" } }], draft), postings: async () => [], supportJudge: judge } as any).then((r: any) => String(r.reply));
-  const kept = await turn(yes);
-  ok(/Python and Looker both match/.test(kept), kept);
-  const refused = await turn(no);
-  ok(!/Python and Looker both match/.test(refused) && /found 0 postings/.test(refused), refused);
-});
-
 // ------------------------------------------------------------------------------------------------- 3. a tracking receipt (dev H026)
 // The same hold, on a turn that tracked a posting and read Trainee's record: the model's receipt named their status ("You haven't applied yet"), the hold
 // took the whole reply, and the person never heard that the row was written. Code states the row it wrote.
@@ -402,7 +381,7 @@ Deno.test("r12i-7 B3 waiting on the person, queued but not cancellable, and canc
   ok(!/nothing will be submitted without your yes/i.test(l), l);
   // (a row whose attempts and source were not read is never promised to the stop)
   const unread = holdLines("submit", situation({ jobs: [job({ company: "Ramp", state: "queued" })] }));
-  ok(!unread.includes(HOLD_COMMAND.submit) && /would not cancel it: Ramp/.test(unread), unread);
+  ok(!unread.includes(HOLD_COMMAND.submit) && /I did not read whether that stop would cancel it: Ramp/.test(unread) && !/already tried/.test(unread), unread);
 });
 Deno.test("r12i-7 a hold's clause ends at a turn to another ask: 'wait don't apply to Ramp yet but submit Stripe' is no hold", async () => {
   for (const m of ["wait don't apply to Ramp yet but submit Stripe", "hold on, don't send the Ramp one yet and then send Priya's"]) {
@@ -436,10 +415,111 @@ Deno.test("r12i-7 on a hold turn no model sentence about what was or will be sub
     ok(!reply.includes(d.replace(/^\W*(?:okay|sure|no problem|got it|understood|will do),?\s*/i, "")), `the model's effect claim goes: ${reply}`);
   }
 });
-Deno.test("r12i-2 the drafting prompt carries their own statements as citable units, labelled as theirs and unconfirmed", async () => {
-  let system = "";
-  const model = async (p: any) => { if (p.tools?.length && !system) system = String(p.system ?? ""); return { content: [{ type: "text", text: "Noted." }], stop_reason: "end_turn" }; };
-  await agentTurn({ message: FIT_MSG, history: [{ role: "user", content: SKILLS }, { role: "assistant", content: "Noted." }], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW, model, postings: async () => [], supportJudge: no } as any);
-  ok(/\[E\d+\] \(what the person said in this chat, not confirmed yet\) I've used Python and Looker for 3 years building weekly ops reports/.test(system), "their statement is an evidence unit the draft may cite");
-  ok(!/\(the person's confirmed record\) I've used Python/.test(system), "never as their confirmed record (D-007)");
+
+// ------------------------------------------------------------------- 8. review 3 of #884: a keep-list on hold turns; conservative holds
+// Every model sentence that is not a question goes on a hold turn, however it is worded; only a leading acknowledgement and questions
+// stay. Generated over acknowledgements x review 3's wordings (and more) x an optional question.
+const R3_CLAIMS = ["Ramp stays where it is, I won't touch anything.", "Nothing leaves here without your OK.", "I'll wait for your go.", "I'll sit on it.",
+  "The brakes are on.", "Nothing more goes through without you.", "I've got everything locked down.", "Ramp is on hold.", "I've held the Priya email.",
+  "Nothing will go out.", "Your Acme application won't move.", "Everything is parked.", "I paused the batch for you.", "It's all frozen until you say so.",
+  "Consider it done.", "You're all set, nothing is pending.", "Your queue is clear.", "We're good to go whenever you are."];
+const R3_ACKS = ["Sure.", "Okay!", "Noted.", "Got it,", "Understood,", "No problem,", ""];
+const R3_Q = ["", " Want me to look at Stripe instead?"];
+Deno.test("r12i-8 keep-list (generative): on a hold turn no non-question model sentence stands, whatever its wording", async () => {
+  const known = { standing: [], alerts: null, pipeline: null, situation: situation({ jobs: [job({ company: "Ramp", state: "queued", attempts: 0, source: null })] }) };
+  let n = 0;
+  for (const claim of R3_CLAIMS) for (const ack of R3_ACKS) for (const q of R3_Q) {
+    const draft = `${ack} ${claim}${q}`.trim();
+    const r: any = await agentTurn({ message: "hold on, please don't apply to anything for now", history: [], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW, known,
+      model: scripted([], draft), postings: async () => [], supportJudge: no } as any);
+    const reply = String(r.reply);
+    ok(reply.startsWith(HOLD_NOW.submit), reply);
+    const body = claim.replace(/[.!]$/, "");
+    ok(!reply.includes(body), `the model's "${claim}" must not stand: ${reply}`);
+    if (q) ok(reply.includes(q.trim()), `a question stays: ${reply}`);
+    const tail = reply.slice(holdLines("submit", known.situation).length).replace(q.trim(), "").trim();
+    ok(/^(?:(?:Sure|Okay|Noted|Got it|Understood|No problem)\.)?$/.test(tail), `only an acknowledgement is left of the model: ${JSON.stringify(tail)}`);
+    n++;
+  }
+  ok(n === R3_CLAIMS.length * R3_ACKS.length * R3_Q.length);
+});
+// Unpunctuated run-ons are not holds, and a turn whose tool wrote a row is not one: trunk's reply (pinned from df7db3184).
+const R3_TRUNK_CASES: [string, { name: string; input: Record<string, unknown> }[], string][] = [
+ [
+  "wait don't apply to Ramp I already applied there myself",
+  [],
+  "Okay. I'll note that Ramp was your own application."
+ ],
+ [
+  "don't apply yet update my resume with SQL",
+  [],
+  "Sure, I'll add SQL to your resume next."
+ ],
+ [
+  "don't apply yet I got the offer from Ramp",
+  [],
+  "Congratulations on the Ramp offer!"
+ ],
+ [
+  "don't submit Ramp yet go ahead with Stripe",
+  [],
+  "Got it, I'll get the Stripe card ready."
+ ],
+ [
+  "stop don't apply until you fix the typo in my name",
+  [],
+  "Understood, I'll fix the typo first."
+ ],
+ [
+  "hold on, don't apply to anything for now",
+  [
+   {
+    "name": "track_application",
+    "input": {
+     "company": "Quarrystone Bank",
+     "role": "Junior Data Analyst",
+     "stage": "Saved"
+    }
+   }
+  ],
+  "Tracked: Quarrystone Bank, Junior Data Analyst, saved."
+ ]
+];
+const R3_TRUNK: string[] = [
+ "Okay. I'll note that Ramp was your own application.",
+ "Sure, I'll add SQL to your resume next.",
+ "Congratulations on the Ramp offer!",
+ "Got it, I'll get the Stripe card ready.",
+ "Understood, I'll fix the typo first.",
+ "Tracked: Quarrystone Bank, Junior Data Analyst, saved."
+];
+R3_TRUNK_CASES.forEach(([m, calls, d], k) => Deno.test(`r12i-8 not a hold turn, trunk's reply exactly: ${m}`, async () => {
+  const r: any = await agentTurn({ message: m, history: [], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW, known: { standing: [], alerts: null, pipeline: null, situation: NONE },
+    model: scripted(calls, d), postings: async () => [], supportJudge: no } as any);
+  eq(String(r.reply), R3_TRUNK[k]);
+}));
+Deno.test("r12i-8 a pure hold is only boundary clauses and hold words; run-ons and riders are not", () => {
+  for (const m of ["hold on, please don't apply to anything for now", "stop, do not submit anything until I say so", "wait — don't send anything yet", "pause, never apply without asking me",
+    "hold off, don't submit the Ramp application yet", "wait, don't send the Priya follow-up I approved yet"]) ok(holdAsk(m, boundaryOf(m)), m);
+  for (const [m] of R3_TRUNK_CASES.slice(0, 5)) ok(!holdAsk(m, boundaryOf(m)), m);
+});
+Deno.test("r12i-8 the host already holding the message: the brain's hold lines never run beside it", async () => {
+  const r: any = await agentTurn({ message: HOLD_MSG, hostHold: true, history: [], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW, known: { standing: [], alerts: null, pipeline: null, situation: NONE },
+    model: scripted([], "Okay, I'll wait."), postings: async () => [], supportJudge: no } as any);
+  ok(!String(r.reply).includes(HOLD_NOW.submit), String(r.reply));
+});
+Deno.test("r12i-8 wording truth: a read cut at its row limit gives no assurance; a row whose attempts or source was not read is said so", () => {
+  const many = situation({ jobs: Array.from({ length: 500 }, (_, k) => job({ id: k, company: `Co${k}`, state: "confirmed", attempts: 1, source: null })) });
+  eq(many.partial, ["jobs"]);
+  const l = holdLines("submit", many);
+  ok(!l.includes(HOLD_NONE_QUEUED) && l.includes(HOLD_PARTIAL) && l.includes(HOLD_COMMAND.submit), l);
+  const unread = holdLines("submit", situation({ jobs: [job({ company: "Ramp", state: "queued" })] }));
+  ok(/I did not read whether that stop would cancel it: Ramp/.test(unread) && !/already tried/.test(unread), unread);
+});
+Deno.test("r12i-8 'There's no list yet' stays only when the situation was read and showed no list", async () => {
+  const draft = "There's no list yet: you have no applications saved. Which role should I look at?";
+  const turn = (known: any) => agentTurn({ message: "which ones are safe to apply to?", history: [], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW, ...(known ? { known } : {}),
+    model: scripted([{ name: "list_applications", input: {} }], draft), postings: async () => [], supportJudge: yes } as any).then((r: any) => String(r.reply));
+  ok(!(await turn(null)).includes("There's no list yet."), "no situation read: not kept");
+  ok((await turn({ standing: [], alerts: null, pipeline: null, situation: NONE })).includes("There's no list yet."));
 });

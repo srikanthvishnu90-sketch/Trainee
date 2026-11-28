@@ -1300,3 +1300,15 @@ model now reaches for a lookup or a search where it did not, and the reply guard
     "Okay, nothing will go out." stood after the hold lines). On a hold turn every model statement about what was or will be
     submitted, sent, held, paused, cancelled, queued or contacted now goes, however it is worded (a question and a leading
     acknowledgement stay; code's own lines are protected). Line: `agent/hold_line.ts` EFFECT_SAID.
+- Review 3 of f402fe2db (REJECT); architect decision: shrink #884 to a minimal, provably safe scope.
+  - Reverted: the person's words as drafting evidence (Ledger.addSaid) and statedSubject. The reply pipeline is trunk's but one guard that
+    only refuses (an outcome said of them in other words, `reply_pipeline.ts` OUTCOME_THEM; fixed phrases, no nested repetition). H022
+    fails as on trunk; it moves to r13 with a first-person check (review 3's inputs: "Sam knows Tableau and I know SQL", "Sam on my team
+    knows Tableau, I know SQL", "I hate Tableau", "I'm wondering whether to learn Tableau", "if I learned Python I could switch fields").
+  - Hold turns are a keep-list: code's lines, then of the model only a leading acknowledgement and its questions (`agent/hold_line.ts`
+    holdSaid). A hold turn needs a pure hold (boundary clauses that say only what not to do and for how long, and hold words around them;
+    run-ons without punctuation are not holds), no tool that wrote anything this turn, and no host hold of the same message
+    (handler-career.ts passes hostHold when stopControlOf read the message).
+  - Wording: a queued row whose attempts or source was not read is said as not read; the future clause needs a complete read of the
+    application queue (career_situation.ts marks `partial` when the read hits its 500-row limit); "There's no list yet" stays only when
+    the situation was read and showed no list.

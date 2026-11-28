@@ -1296,3 +1296,7 @@ model now reaches for a lookup or a search where it did not, and the reply guard
     and offers the stop only for rows it cancels. The situation now reads attempts and source of each application.
   - Also: a hold's clause ends at a turn to another ask; trackedReceipt matches whole words; "There's no list yet" stays only when
     situation.last_shown is empty.
+  - Coordinator's adversarial harness (16 cases, judge no): trunk 4 leaks, ad294137c 11, 40e5119e7 1 (b3-needs-user: the model's
+    "Okay, nothing will go out." stood after the hold lines). On a hold turn every model statement about what was or will be
+    submitted, sent, held, paused, cancelled, queued or contacted now goes, however it is worded (a question and a leading
+    acknowledgement stay; code's own lines are protected). Line: `agent/hold_line.ts` EFFECT_SAID.

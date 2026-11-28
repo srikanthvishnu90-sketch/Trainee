@@ -592,7 +592,7 @@ export async function agentTurn(o: {
   // S3 r12i (dev H013): a stop or hold on submitting or sending is acknowledged in code's words, whatever else held the reply (the
   // applications hold drops the model's own hold sentences when they carry a status word): hold_line.ts. A card shown is untouched.
   if (result.reply && !result.show && result.stopped === "final") {
-    const held = holdSaid(result.reply, o.message, boundary, o.known?.situation ?? null);
+    const held = holdSaid(result.reply, o.message, boundary, o.known?.situation ?? null, [coverageLine(looked), ...String(result.reply).split("\n").filter((l) => l.startsWith("On your tracker now: ")), ...nrLines]);
     if (held !== result.reply) result = { ...result, reply: held, flags: [...new Set([...(result.flags ?? []), "hold_line"])] };
   }
   result = { ...result, reply: nonEmptyReply(result, trace.m), shorten, ...(research ? { research } : {}) } as typeof result;

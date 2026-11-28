@@ -94,17 +94,22 @@ export const statesRule = (reply: string) => sentences(reply).some((s) => RULE.t
 // A bare "nothing was submitted / sent" sentence of the model's, which code's line says again.
 const BARE_NOT_DONE = /^\W*(?:nothing\s+(?:was|has\s+been|got)\s+(?:sent|submitted|applied(?:\s+(?:to|for))?)(?:\s+(?:or|and)\s+(?:sent|submitted|applied(?:\s+(?:to|for))?))?|i\s+(?:submitted|sent)\s+nothing|i\s+(?:haven'?t|have\s+not|didn'?t|did\s+not)\s+(?:sent|submitted|send|submit)\s+anything)(?:\s+(?:yet|anywhere|for\s+you|this\s+turn))?\W*$/i;
 const HOLD_CLAIM = /\b(?:i'?m|i am|i'?ve|i have|i'?ll|i will|we'?re|we are)\s+(?:now\s+|already\s+)?(?:holding|held|hold|pausing|paused|pause|stopping|stopped|stop|cancell?ing|cancell?ed|cancel|freezing|frozen|freeze|putting\s+\w+\s+on\s+hold|put\s+\w+\s+on\s+hold)\b|\b(?:is|are|has\s+been|have\s+been|was|were)\s+(?:now\s+)?(?:on\s+hold|held|paused|stopped|cancell?ed|frozen)\b|\b(?:everything|all\s+of\s+it|it\s+all)\s+(?:is|stays)\s+(?:on\s+hold|paused|held)\b/i;
+const EFFECT_SAID = /(?<![\p{L}])(?:submit\w*|send\w*|sent|go(?:es|ing)?\s+out|went\s+out|gone\s+out|apply|applies|applied|applying|application\w*|hold\w*|held|paus\w*|stop(?:s|ped|ping)?|cancel\w*|queue\w*|on\s+hold|in\s+line|waiting|approv\w*|go\s+ahead|goes\s+ahead|nothing\s+will\s+(?:happen|move|go)|park\w*|mov(?:e|es|ed|ing)|email\w*|messag\w*|contact\w*|reach\w*\s+out|on\s+ice|freez\w*|frozen|until\s+you\s+(?:say|tell|give|confirm)|until\s+i\s+hear|won['’]?t\s+(?:go|happen|move)|will\s+wait|stays?\s+put|sit\s+tight|standing\s+by|stand\s+by)(?![\p{L}])/iu;
 // The reply with code's lines leading it, once; the model's own assurances and bare "nothing was submitted" go. Unchanged when it is
 // not a hold.
-export function holdSaid(reply: string, message: string, boundary: Boundary | null, situation?: Situation | null): string {
+// `protect`: code's own lines already in the reply (the record's coverage line, a tracker receipt): never the model's, never removed.
+export function holdSaid(reply: string, message: string, boundary: Boundary | null, situation?: Situation | null, protect: readonly string[] = []): string {
   const r = String(reply ?? "");
   if (!boundary || !holdAsk(message, boundary) || !r.trim()) return r;
   const lines = holdLines(boundary, situation);
   if (r.includes(lines)) return r;
   // (a claim that a hold was applied, "I'm holding everything", is untrue here: no write held anything; its leading "Understood" stays)
+  // (coordinator's harness, b3-needs-user: "Okay, nothing will go out." stood. On a hold turn every statement of the model's about what
+  // was or will be submitted, sent, held, paused, cancelled or queued goes, however it is worded: those are code's lines alone. Its
+  // leading acknowledgement stays; a question stays.)
   const one = (x: string) => {
-    if (BARE_NOT_DONE.test(x) || statesRule(x)) return "";
-    if (!HOLD_CLAIM.test(x)) return x;
+    if (/\?\s*["'”’)]*\s*$/.test(x) || protect.some((p) => p && p.includes(x.trim()))) return x;
+    if (!BARE_NOT_DONE.test(x) && !statesRule(x) && !HOLD_CLAIM.test(x) && !EFFECT_SAID.test(x)) return x;
     const ack = /^\W*(understood|got it|okay|ok|sure|noted|of course|will do|alright|all right)\b/i.exec(x);
     return ack ? `${ack[1].charAt(0).toUpperCase()}${ack[1].slice(1)}.` : "";
   };

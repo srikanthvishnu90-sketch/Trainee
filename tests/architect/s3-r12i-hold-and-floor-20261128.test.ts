@@ -106,7 +106,8 @@ Deno.test("r12i-1 through a turn: a hold that looked up the record keeps code's 
 Deno.test("r12i-1 through a turn: with no read of the queue, no assurance; a send hold never has one; a boundary beside an ask keeps its path", async () => {
   const r: any = await agentTurn({ message: "stop, do not submit anything until I say so", history: [], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW,
     model: scripted([], "Okay, standing by."), postings: async () => [], supportJudge: yes } as any);
-  ok(String(r.reply).startsWith(HOLD_NOW.submit) && /couldn't read your application queue/.test(String(r.reply)) && String(r.reply).includes("standing by"), String(r.reply));
+  // ("standing by" says the model is holding: an effect claim, so only its "Okay" stays; re-review of ad294137c)
+  ok(String(r.reply).startsWith(HOLD_NOW.submit) && /couldn't read your application queue/.test(String(r.reply)) && !String(r.reply).includes("standing by"), String(r.reply));
   const s: any = await agentTurn({ message: "wait, don't send the Priya follow-up I approved yet", history: [], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW,
     known: { standing: [], alerts: null, pipeline: null, situation: NONE },
     model: scripted([], "Got it, nothing will be sent without your yes."), postings: async () => [], supportJudge: yes } as any);
@@ -423,4 +424,15 @@ Deno.test("r12i-7 'There's no list yet' stays under the hold only when no list w
     model: scripted([{ name: "list_applications", input: {} }], draft), postings: async () => [], supportJudge: yes } as any).then((r: any) => String(r.reply));
   ok((await turn(NONE)).includes("There's no list yet."));
   ok(!(await turn(shown)).includes("There's no list yet."), "a list was shown: the clause is not kept");
+});
+
+Deno.test("r12i-7 on a hold turn no model sentence about what was or will be submitted, sent or held stands, however it is worded", async () => {
+  const known = { standing: [], alerts: null, pipeline: null, situation: situation({ jobs: [job({ company: "Ramp", state: "needs_user", attempts: 1, source: null })] }) };
+  for (const d of ["Okay, nothing will go out.", "Sure, Ramp stays parked until you say so.", "No problem, your Acme application won't move.", "Got it, nobody gets emailed.", "Understood, everything is on ice.", "Will do, I'll sit tight until I hear from you."]) {
+    const r: any = await agentTurn({ message: "stop, do not submit anything until I say so", history: [], stores: { profile: { facts: [] } }, userId: "u-r12i", threadId: "t-r12i", now: NOW, known,
+      model: scripted([], d), postings: async () => [], supportJudge: yes } as any);
+    const reply = String(r.reply);
+    ok(reply.startsWith(HOLD_NOW.submit) && /Waiting on you before it goes on: Ramp/.test(reply), reply);
+    ok(!reply.includes(d.replace(/^\W*(?:okay|sure|no problem|got it|understood|will do),?\s*/i, "")), `the model's effect claim goes: ${reply}`);
+  }
 });

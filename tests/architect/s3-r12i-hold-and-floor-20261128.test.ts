@@ -142,7 +142,11 @@ Deno.test("r12i-2 only an empty search makes a turn of no evidence; a posting fo
 Deno.test("r12i-2 what stands is checked against their own words: no employer, posting, place, status, unsaid name, figure or skill", () => {
   const theirs = SKILLS;
   for (const s0 of ["Your Python and Looker cover the analysis and dashboard work business analysts do.", "Your 3 years of weekly ops reports match the recurring reporting in the role.",
-    "These roles typically use Python to clean data.", "That's my general read; I haven't looked at a live posting.", "Is that right?", "Most business analyst postings ask for Python, which you have."])
+    "These roles typically use Python to clean data.", "That's my general read; I haven't looked at a live posting.", "Is that right?", "Most business analyst postings ask for Python, which you have.",
+    // (a generic word for what they have is no skill of theirs: r12i-rv4 replay, "All three of your tools match …" went whole)
+    "Both of your tools match a typical business analyst role: Python for cleaning data and Looker for dashboards.",
+    // (what they have is credited up to its preposition: dbg replay at 1aa00596a, "your 2 years of reporting with the recurring reporting …")
+    "All of what you listed lines up with typical business analyst work: Python as the language and your 3 years of weekly ops reports with the recurring reporting the job commonly involves."])
     ok(fitKept(s0, theirs, FIT_MSG), s0);
   for (const s0 of ["Zorblax Corp has a Data Analyst opening in Denver that fits your Python.", "Your SQL and Tableau certification also match.", "Your Looker certification also matches.",
     "Zorblax Corp in Denver is hiring a data analyst right now.", "You applied there last week, so you're already in.", "Your 5 years of reporting match.", "Analysts there earn $80k.",
@@ -152,6 +156,7 @@ Deno.test("r12i-2 what stands is checked against their own words: no employer, p
   for (const s0 of ["The search returned nothing.", "No postings came up for that.", "I found 0 postings for business analyst."]) ok(reportsSearch(s0), s0);
   // (nothing kept that maps a term they stated: null, the trunk path)
   eq(fitKeptText("These roles typically use dashboards.", theirs, FIT_MSG), null, "general knowledge alone answers nothing of theirs");
+  eq(fitKeptText("Business analyst and ops reports analyst are also common starting titles.", theirs, FIT_MSG), null, "naming their word without tying it to the work answers nothing");
   eq(fitKeptText("Zorblax Corp has a Data Analyst opening in Denver that fits your Python. Your SQL and Tableau certification also match.", theirs, FIT_MSG), null);
   // (a sentence that fails whole keeps its own passing clause that names their term)
   eq(fitKeptText("Your Python and Looker match the role, and before any application uses them I need your yes.", theirs, FIT_MSG), "Your Python and Looker match the role.");

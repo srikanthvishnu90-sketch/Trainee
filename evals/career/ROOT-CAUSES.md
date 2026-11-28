@@ -1273,3 +1273,7 @@ model now reaches for a lookup or a search where it did not, and the reply guard
   - A hold reply also loses the model's claim that it is holding ("I'm holding everything"): no write on that path held anything.
   - Mutation check of the review fixes: 19 guards reverted one at a time, each turned at least one test in
     `tests/architect/s3-r12i-hold-and-floor-20261128.test.ts` red.
+  - H022 (r12i-rv4-probe-1 at 1aa00596a; a traced replay): the mapping went with two too-strict reads: a generic word for what they
+    have ("All three of your tools match …") was read as a skill they never named, and "your 2 years of reporting with the recurring
+    reporting the job involves" credited the whole phrase to them. What is credited now ends at its preposition, generic words are no
+    skill, and a kept text answers only when a sentence ties a stated term to the work (a titles line naming "reporting" does not).

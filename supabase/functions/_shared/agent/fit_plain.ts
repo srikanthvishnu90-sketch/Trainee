@@ -59,9 +59,12 @@ const NOT_THEIRS = /(?<![\p{L}])(?:postings?|openings?|listings?|vacanc(?:y|ies)
 const GENERIC = /(?<![\p{L}])(?:most|many|some|nearly\s+all|almost\s+all|typical|plenty\s+of|a\s+lot\s+of|lots\s+of)\s+(?:[\p{L}-]+\s+){0,3}?(?:postings|employers|companies|openings|job\s+ads|hiring\s+managers|recruiters)(?![\p{L}])/giu;
 const COMMON_START = new Set(["your", "you", "you're", "you've", "the", "these", "those", "that", "that's", "this", "both", "all", "and", "as", "it", "its", "it's", "for", "with", "each", "so", "plus", "also", "in", "most", "many", "some", "while", "since", "because", "if", "i", "i'd", "i'm", "i've", "i'll", "there", "there's", "here", "here's", "what", "which", "a", "an", "my", "they", "together", "from", "on", "given", "overall", "typically", "usually", "often", "along", "beyond", "between", "yes", "no", "sure", "great", "good", "nice", "taken", "put", "lead", "want", "would", "should", "do", "is", "are", "that'll", "one", "two", "three", "every", "data", "analysts", "analyst", "business", "roles", "role", "work", "general", "based", "going", "before", "for", "to", "then", "next", "start", "try", "focus", "consider"]);
 const words = (t: string) => (String(t ?? "").toLowerCase().replace(/[’`]/g, "'").match(/[\p{L}\p{N}][\p{L}\p{N}+#'.-]*/gu) ?? []).map((w) => w.replace(/[.']+$/, ""));
-const STOPWORDS = new Set(["the", "and", "for", "with", "you", "your", "yours", "have", "has", "had", "are", "was", "were", "that", "this", "these", "those", "from", "into", "all", "both", "also", "too", "of", "to", "in", "on", "a", "an", "or", "as", "at", "by", "it", "its", "years", "year", "experience", "skills", "skill", "background", "work", "worth", "solid", "strong", "own", "real", "hands-on", "practical", "past", "prior", "recent"]);
+const STOPWORDS = new Set(["the", "and", "for", "with", "you", "your", "yours", "have", "has", "had", "are", "was", "were", "that", "this", "these", "those", "from", "into", "all", "both", "also", "too", "of", "to", "in", "on", "a", "an", "or", "as", "at", "by", "it", "its", "years", "year", "experience", "skills", "skill", "background", "work", "worth", "solid", "strong", "own", "real", "hands-on", "practical", "past", "prior", "recent",
+  // (generic words for what they have, never a skill of their own: "all three of your tools", "your core skill set")
+  "tools", "tool", "toolkit", "skillset", "set", "abilities", "ability", "stack", "strengths", "strength", "qualifications", "knowledge", "history", "time", "months", "month",
+  "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "core", "main", "key", "existing", "current", "technical", "combination", "mix", "these", "those", "listed", "named", "stated", "mentioned"]);
 // What follows "your" (or "you know / used / did") up to its verb or a stop: what the sentence credits to them.
-const CREDIT = /(?<![\p{L}])(?:your|you(?:'ve|\s+have)?\s+(?:already\s+|also\s+)?(?:know|knew|use|used|have|had|did|done|built|ran|run|do|bring))\s+([^,.;:!?()]+?)(?=\s+(?:is|are|was|were|cover|covers|match|matches|map|maps|fit|fits|line|lines|align|aligns|translate|translates|transfer|transfers|give|gives|show|shows|make|makes|count|counts|carry|carries|would|will|could|can|should|help|helps|apply|applies|stand|stands|speak|speaks|point|points|tie|ties|feed|feeds|directly|nicely|well|all|both|relate|relates|line\s+up|lines\s+up|which|that)(?![\p{L}])|[,.;:!?()]|$)/giu;
+const CREDIT = /(?<![\p{L}])(?:your|you(?:'ve|\s+have)?\s+(?:already\s+|also\s+)?(?:know|knew|use|used|have|had|did|done|built|ran|run|do|bring))\s+([^,.;:!?()]+?)(?=\s+(?:is|are|was|were|cover|covers|match|matches|map|maps|fit|fits|line|lines|align|aligns|translate|translates|transfer|transfers|give|gives|show|shows|make|makes|count|counts|carry|carries|would|will|could|can|should|help|helps|apply|applies|stand|stands|speak|speaks|point|points|tie|ties|feed|feeds|directly|nicely|well|all|both|relate|relates|line\s+up|lines\s+up|which|that|with|to|for|as|into|through|like|against|and\s+(?:the|a|an))(?![\p{L}])|[,.;:!?()]|$)/giu;
 export function fitKept(sentence: string, theirs: string, ask = ""): boolean {
   const s = String(sentence ?? "").replace(/[’`]/g, "'").replace(/\*+/g, "").trim();
   if (!/\p{L}/u.test(s)) return false;
@@ -85,6 +88,7 @@ export function fitKept(sentence: string, theirs: string, ask = ""): boolean {
   for (const m of s.matchAll(CREDIT)) for (const w of words(m[1])) if (w.length > 2 && !STOPWORDS.has(w) && !/^\d/.test(w) && !has(w)) return false;
   return true;
 }
+const MAPS = /(?<![\p{L}])(?:match(?:es|ed)?|fits?|cover(?:s|ed)?|line(?:s)?\s+up|relevant|maps?|translates?|transfers?|aligns?|uses?|used|involves?|core|suits?|pairs?|counts?|helps?|applies|carr(?:y|ies)\s+over|ties?\s+(?:in|to)|lines\s+up|overlap\w*|directly|same\s+as|for\s+(?:pulling|building|querying|cleaning|analy\w+|checking|reporting|dashboards?|visuali\w+))(?![\p{L}])/iu;
 // The kept answer, or null when it maps none of their stated terms (the turn then goes the trunk way).
 export function fitKeptText(reply: string, theirs: string, ask = ""): string | null {
   const statedTerms = new Set(words(theirs).filter((w) => w.length > 1 && !STOPWORDS.has(w) && !COMMON_START.has(w) && !["know", "did", "used", "use", "i've", "i'm"].includes(w)).map(stem));
@@ -97,7 +101,9 @@ export function fitKeptText(reply: string, theirs: string, ask = ""): string | n
       .filter((c) => /\p{L}/u.test(c) && stated(c) && !reportsSearch(c) && fitKept(c, theirs, ask)).map((c) => `${c.charAt(0).toUpperCase()}${c.slice(1)}.`);
     const kept = line.slice(bullet.length).split(/(?<=[.!?])[ \t]+/).filter((x) => /\p{L}/u.test(x))
       .flatMap((x) => !reportsSearch(x) && fitKept(x, theirs, ask) ? [x] : clauses(x));
-    for (const x of kept) if (stated(x)) maps = true;
+    // (it answers only when a kept sentence ties a term they stated to the work: "Business analyst and reporting analyst are other
+    // common titles" names their "reporting" and answers nothing; r12i-rv4-probe-1 at 1aa00596a)
+    for (const x of kept) if (stated(x) && MAPS.test(x)) maps = true;
     return kept.length ? `${bullet}${kept.join(" ")}` : "";
   }).join("\n").replace(/\n{3,}/g, "\n\n").trim();
   return maps && out ? out : null;

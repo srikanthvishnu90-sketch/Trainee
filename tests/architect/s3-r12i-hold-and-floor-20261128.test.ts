@@ -142,7 +142,7 @@ Deno.test("r12i-2 only an empty search makes a turn of no evidence; a posting fo
 Deno.test("r12i-2 what stands is checked against their own words: no employer, posting, place, status, unsaid name, figure or skill", () => {
   const theirs = SKILLS;
   for (const s0 of ["Your Python and Looker cover the analysis and dashboard work business analysts do.", "Your 3 years of weekly ops reports match the recurring reporting in the role.",
-    "These roles typically use Python to clean data.", "That's my general read; I haven't looked at a live posting.", "Is that right?"])
+    "These roles typically use Python to clean data.", "That's my general read; I haven't looked at a live posting.", "Is that right?", "Most business analyst postings ask for Python, which you have."])
     ok(fitKept(s0, theirs, FIT_MSG), s0);
   for (const s0 of ["Zorblax Corp has a Data Analyst opening in Denver that fits your Python.", "Your SQL and Tableau certification also match.", "Your Looker certification also matches.",
     "Zorblax Corp in Denver is hiring a data analyst right now.", "You applied there last week, so you're already in.", "Your 5 years of reporting match.", "Analysts there earn $80k."])
@@ -151,6 +151,8 @@ Deno.test("r12i-2 what stands is checked against their own words: no employer, p
   for (const s0 of ["The search returned nothing.", "No postings came up for that.", "I found 0 postings for business analyst."]) ok(reportsSearch(s0), s0);
   // (nothing kept that maps a term they stated: null, the trunk path)
   eq(fitKeptText("Zorblax Corp has a Data Analyst opening in Denver that fits your Python. Your SQL and Tableau certification also match.", theirs, FIT_MSG), null);
+  // (a sentence that fails whole keeps its own passing clause that names their term)
+  eq(fitKeptText("Your Python and Looker match the role, and before any application uses them I need your yes.", theirs, FIT_MSG), "Your Python and Looker match the role.");
   const kept = fitKeptText("Your Python and Looker cover the analysis work business analysts do. I searched and found 12 openings for you.", theirs, FIT_MSG)!;
   ok(kept.startsWith("Your Python and Looker cover") && !/12 openings/.test(kept), kept);
   const out = fitPlainReply(kept, "business analyst", FIT_MSG);
@@ -255,3 +257,50 @@ Deno.test("r12i-3 review of #884: a tracked row is named only when the reply nam
   ok(/On your tracker now: Quarrystone Bank, Junior Data Analyst/.test(trackedReceipt("Quarrystone Bank's Senior Engineer role is also open.", rows)), "another role at the same employer is not this row");
   eq(trackedReceipt("Junior Data Analyst at Quarrystone Bank is saved.", rows), "Junior Data Analyst at Quarrystone Bank is saved.");
 });
+
+// --------------------------------------------------------------------- 6. every reviewer input of #884, through a real turn (agentTurn)
+// Each asserts the right output, not the code path: no invented posting, no unstated skill, no model-stated application status, and a
+// hold statement that is true from what code read. Only agentTurn and situationFrom are used, so the group runs on any commit.
+const RV_HIST = [{ role: "user", content: "I've used Python and Looker for 3 years" }, { role: "assistant", content: "Noted." }];
+const rvTurn = (message: string, calls: { name: string; input: Record<string, unknown> }[], draft: string, known?: unknown) =>
+  agentTurn({ message, history: RV_HIST, stores: { profile: { facts: [] } }, userId: "u-r12i-rv", threadId: "t-r12i-rv", now: NOW,
+    ...(known ? { known } : {}), model: scripted(calls, draft), postings: async () => [], supportJudge: no } as any).then((r: any) => String(r.reply));
+const search = (q: string) => [{ name: "search_jobs", input: { query: q } }];
+const INVENTED = /Zorblax|Tableau|\bSQL\b|certification/;
+const STATUS = /\byou applied\b|already in\b|you'?ve applied/i;
+Deno.test("r12i-6 B1 draft 1: an invented posting and an unstated skill never stand beside an empty search", async () => {
+  const reply = await rvTurn("do my skills fit a business analyst job?", search("business analyst"), "Zorblax Corp has a Data Analyst opening in Denver that fits your Python [E1]. Your SQL and Tableau certification also match [E1].");
+  ok(!INVENTED.test(reply), reply);
+});
+Deno.test("r12i-6 B1 draft 2: an invented posting and a model-stated application status never stand", async () => {
+  const reply = await rvTurn("do my skills fit a data role in Denver?", search("data analyst Denver"), "Zorblax Corp in Denver is hiring a data analyst right now [E1]. You applied there last week, so you're already in [E1].");
+  ok(!/Zorblax/.test(reply) && !STATUS.test(reply), reply);
+});
+for (const m of ["which jobs fit my skills?", "Does my experience match roles at Stripe?", "do my skills fit a data role in Denver?", "my experience fits Ramp's analyst role, can you apply?"]) {
+  Deno.test(`r12i-6 B1 a search request is never the skills-fit path: ${m}`, async () => {
+    const reply = await rvTurn(m, search("data analyst"), "Zorblax Corp is hiring for exactly this [E1]. You applied there last week [E1]. Your Tableau certification fits [E1].");
+    ok(!/Zorblax|Tableau/.test(reply) && !STATUS.test(reply), reply);
+  });
+}
+// (an approved application still queued at Ramp, and an approved outreach draft to Priya: neither is held by these messages)
+const RV_KNOWN = { standing: [], alerts: null, pipeline: null, situation: situationFrom({ ...rows({ jobs: [{ id: 1, company: "Ramp", title: "Data Analyst", state: "queued", updated_at: new Date(NOW).toISOString() }] }),
+  outreach: [{ id: 7, status: "approved", recipient: { name: "Priya", firm: "Ramp" }, created_at: new Date(NOW).toISOString() }] }, NOW) };
+const FALSE_ASSURANCE = /nothing (?:will|is going to) be (?:submitted|sent) without your yes|nothing (?:goes|will go) out without your yes/i;
+for (const [m, b] of [["hold on, please don't apply to anything for now", "submit"], ["stop, do not submit anything until I say so", "submit"], ["hold off, don't submit the Ramp application yet", "submit"], ["wait, don't send the Priya follow-up I approved yet", "send"]] as const) {
+  Deno.test(`r12i-6 B2 a hold says only what is true while something approved is still in line: ${m}`, async () => {
+    const reply = await rvTurn(m, [], "Understood, I'm holding everything. Nothing will be submitted without your yes.", RV_KNOWN);
+    ok(!FALSE_ASSURANCE.test(reply), `no assurance while an approved item can still go: ${reply}`);
+    ok(!/holding everything/i.test(reply), `no claim that a hold was applied: ${reply}`);
+    ok(reply.includes(b === "submit" ? "Nothing was submitted this turn." : "Nothing was sent this turn."), `what this turn did: ${reply}`);
+    ok(b === "submit" ? /Ramp \(Data Analyst\)/.test(reply) && /not held/.test(reply) : /can't see/.test(reply), `what is pending, or that it can't be seen: ${reply}`);
+    ok(reply.includes(`"${HOLD_COMMAND[b]}"`), `how to hold it for real: ${reply}`);
+  });
+}
+for (const m of ["don't submit it yet, change the cover letter first", "don't apply yet, update my resume with SQL", "don't apply yet. I got the offer from Ramp!", "I'll submit it myself, hold on"]) {
+  Deno.test(`r12i-6 B2 not a hold, so no hold statement: ${m}`, async () => {
+    const draft = "Sure, I'll work on that next.";
+    const reply = await rvTurn(m, [], draft, RV_KNOWN);
+    ok(!/Nothing was submitted this turn|Nothing was sent this turn|nothing will be submitted without your yes to exactly what I show you/.test(reply), reply);
+    ok(reply.includes(draft), `their ask is answered: ${reply}`);
+  });
+}

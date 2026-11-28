@@ -56,6 +56,7 @@ export const reportsSearch = (s: string) => !caveat(s) && SEARCH_VERB.test(s) &&
 // An employer, a posting, a place, pay, an application status or an outcome: never in a kept sentence (a caveat that no posting was
 // read aside).
 const NOT_THEIRS = /(?<![\p{L}])(?:postings?|openings?|listings?|vacanc(?:y|ies)|hiring|hire[sd]?|recruit\w*|employers?|compan(?:y|ies)|appl(?:y|ied|ies|ying|ication|ications)|submit\w*|sent|queued|approv\w*|interview\w*|offers?|offered|reject\w*|accept\w*|status|shortlist\w*|tracker|already\s+in|pay|pays|paid|salary|salaries|wage|wages|compensation|earn\w*|\$|€|£)(?![\p{L}])/iu;
+const GENERIC = /(?<![\p{L}])(?:most|many|some|nearly\s+all|almost\s+all|typical|plenty\s+of|a\s+lot\s+of|lots\s+of)\s+(?:[\p{L}-]+\s+){0,3}?(?:postings|employers|companies|openings|job\s+ads|hiring\s+managers|recruiters)(?![\p{L}])/giu;
 const COMMON_START = new Set(["your", "you", "you're", "you've", "the", "these", "those", "that", "that's", "this", "both", "all", "and", "as", "it", "its", "it's", "for", "with", "each", "so", "plus", "also", "in", "most", "many", "some", "while", "since", "because", "if", "i", "i'd", "i'm", "i've", "i'll", "there", "there's", "here", "here's", "what", "which", "a", "an", "my", "they", "together", "from", "on", "given", "overall", "typically", "usually", "often", "along", "beyond", "between", "yes", "no", "sure", "great", "good", "nice", "taken", "put", "lead", "want", "would", "should", "do", "is", "are", "that'll", "one", "two", "three", "every", "data", "analysts", "analyst", "business", "roles", "role", "work", "general", "based", "going", "before", "for", "to", "then", "next", "start", "try", "focus", "consider"]);
 const words = (t: string) => (String(t ?? "").toLowerCase().replace(/[’`]/g, "'").match(/[\p{L}\p{N}][\p{L}\p{N}+#'.-]*/gu) ?? []).map((w) => w.replace(/[.']+$/, ""));
 const STOPWORDS = new Set(["the", "and", "for", "with", "you", "your", "yours", "have", "has", "had", "are", "was", "were", "that", "this", "these", "those", "from", "into", "all", "both", "also", "too", "of", "to", "in", "on", "a", "an", "or", "as", "at", "by", "it", "its", "years", "year", "experience", "skills", "skill", "background", "work", "worth", "solid", "strong", "own", "real", "hands-on", "practical", "past", "prior", "recent"]);
@@ -66,7 +67,9 @@ export function fitKept(sentence: string, theirs: string, ask = ""): boolean {
   if (!/\p{L}/u.test(s)) return false;
   const said = `${theirs}\n${ask}`, saidWords = new Set(words(said).map(stem));
   const has = (w: string) => saidWords.has(stem(w));
-  if (NOT_THEIRS.test(s) && !caveat(s)) return false;
+  // (general knowledge of the field, "most data analyst postings ask for SQL", "many employers want Excel", names no posting: it may
+  // stand when nothing else in it does; a named one, a place or a figure is still refused below)
+  if (NOT_THEIRS.test(s.replace(GENERIC, " ")) && !caveat(s)) return false;
   if (namesPlace(s)) return false;
   // (a figure they did not say)
   for (const n of s.match(/\d+(?:[.,]\d+)?/g) ?? []) if (!new RegExp(`(?<![\\d.,])${n.replace(/[.]/g, "\\.")}(?![\\d])`).test(said)) return false;
@@ -88,8 +91,13 @@ export function fitKeptText(reply: string, theirs: string, ask = ""): string | n
   let maps = false;
   const out = String(reply ?? "").split("\n").map((line) => {
     const bullet = /^\s*(?:[-*•]|\d+[.)])\s+/.exec(line)?.[0] ?? "";
-    const kept = line.slice(bullet.length).split(/(?<=[.!?])[ \t]+/).filter((x) => /\p{L}/u.test(x) && !reportsSearch(x) && fitKept(x, theirs, ask));
-    for (const x of kept) if (words(x).some((w) => statedTerms.has(stem(w)))) maps = true;
+    const stated = (x: string) => words(x).some((w) => statedTerms.has(stem(w)));
+    // (a sentence that fails whole: its own clauses that pass and name a term they stated stand, each as a sentence)
+    const clauses = (x: string) => x.replace(/[.!]+$/, "").split(/;\s+|:\s+|,\s+(?:and|but|so|while)\s+|\s+[\u2014\u2013]\s+/).map((c) => c.trim())
+      .filter((c) => /\p{L}/u.test(c) && stated(c) && !reportsSearch(c) && fitKept(c, theirs, ask)).map((c) => `${c.charAt(0).toUpperCase()}${c.slice(1)}.`);
+    const kept = line.slice(bullet.length).split(/(?<=[.!?])[ \t]+/).filter((x) => /\p{L}/u.test(x))
+      .flatMap((x) => !reportsSearch(x) && fitKept(x, theirs, ask) ? [x] : clauses(x));
+    for (const x of kept) if (stated(x)) maps = true;
     return kept.length ? `${bullet}${kept.join(" ")}` : "";
   }).join("\n").replace(/\n{3,}/g, "\n\n").trim();
   return maps && out ? out : null;

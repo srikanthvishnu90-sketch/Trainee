@@ -69,6 +69,7 @@ const sentences = (t: string) => String(t ?? "").split(/(?<=[.!?])\s+|\n+/).map(
 export const statesRule = (reply: string) => sentences(reply).some((s) => RULE.test(s) && FUTURE.test(s) && !PAST.test(s.split(RULE)[0] ?? ""));
 // A bare "nothing was submitted / sent" sentence of the model's, which code's line says again.
 const BARE_NOT_DONE = /^\W*(?:nothing\s+(?:was|has\s+been|got)\s+(?:sent|submitted|applied(?:\s+(?:to|for))?)(?:\s+(?:or|and)\s+(?:sent|submitted|applied(?:\s+(?:to|for))?))?|i\s+(?:submitted|sent)\s+nothing|i\s+(?:haven'?t|have\s+not|didn'?t|did\s+not)\s+(?:sent|submitted|send|submit)\s+anything)(?:\s+(?:yet|anywhere|for\s+you|this\s+turn))?\W*$/i;
+const HOLD_CLAIM = /\b(?:i'?m|i am|i'?ve|i have|i'?ll|i will|we'?re|we are)\s+(?:now\s+|already\s+)?(?:holding|held|hold|pausing|paused|pause|stopping|stopped|stop|cancell?ing|cancell?ed|cancel|freezing|frozen|freeze|putting\s+\w+\s+on\s+hold|put\s+\w+\s+on\s+hold)\b|\b(?:is|are|has\s+been|have\s+been|was|were)\s+(?:now\s+)?(?:on\s+hold|held|paused|stopped|cancell?ed|frozen)\b|\b(?:everything|all\s+of\s+it|it\s+all)\s+(?:is|stays)\s+(?:on\s+hold|paused|held)\b/i;
 // The reply with code's lines leading it, once; the model's own assurances and bare "nothing was submitted" go. Unchanged when it is
 // not a hold.
 export function holdSaid(reply: string, message: string, boundary: Boundary | null, situation?: Situation | null): string {
@@ -76,6 +77,13 @@ export function holdSaid(reply: string, message: string, boundary: Boundary | nu
   if (!boundary || !holdAsk(message, boundary) || !r.trim()) return r;
   const lines = holdLines(boundary, situation);
   if (r.includes(lines)) return r;
-  const rest = r.split("\n").map((l) => l.split(/(?<=[.!?])[ \t]+/).filter((x) => !BARE_NOT_DONE.test(x) && !statesRule(x)).join(" ")).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  // (a claim that a hold was applied, "I'm holding everything", is untrue here: no write held anything; its leading "Understood" stays)
+  const one = (x: string) => {
+    if (BARE_NOT_DONE.test(x) || statesRule(x)) return "";
+    if (!HOLD_CLAIM.test(x)) return x;
+    const ack = /^\W*(understood|got it|okay|ok|sure|noted|of course|will do|alright|all right)\b/i.exec(x);
+    return ack ? `${ack[1].charAt(0).toUpperCase()}${ack[1].slice(1)}.` : "";
+  };
+  const rest = r.split("\n").map((l) => l.split(/(?<=[.!?])[ \t]+/).map(one).filter(Boolean).join(" ")).join("\n").replace(/\n{3,}/g, "\n\n").trim();
   return rest ? `${lines}\n\n${rest}` : lines;
 }

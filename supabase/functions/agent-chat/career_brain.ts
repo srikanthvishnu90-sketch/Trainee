@@ -28,6 +28,8 @@ import { factText, ownerConfirmedFacts } from "../_shared/essay_draft.ts";
 import { recordPrepAsked } from "./career_staged.ts";
 import { emptyNextStep, nextStepLine, watchVerified } from "../_shared/agent/next_step.ts";
 import { floorReply } from "../_shared/agent/floor_reply.ts"; // D-101
+import { fitPlainReply, onlyEmptySearch, skillsFitAsk } from "../_shared/agent/fit_plain.ts"; // S3 r12i (H022)
+import { holdSaid } from "../_shared/agent/hold_line.ts"; // S3 r12i (H013)
 import { hasProfileOn, routerWatchProbe, watchHostReady } from "./career_staged.ts";
 import { NOT_CONFIRMED } from "../_shared/research_reply.ts";
 import { type CompanyResult, enforceCompanyReply, enforceCompanyReplySupported } from "../_shared/agent/research/company.ts";
@@ -312,7 +314,10 @@ export async function agentTurn(o: {
   // The path, by the draft: tagged -> the reply pipeline; untagged -> the support check as before (a stray tag never reaches anyone).
   // Review of #849 (round 2): the pipeline runs only on a turn that rests on evidence a tool read this turn; a plain advice or chat
   // turn keeps the path it had before (tags stripped), as the support check never ran on those.
-  const pipeline = ledger && result.reply && result.stopped === "final" ? (isTagged(result.reply) && evidenceTurn(ledger) ? "tagged" : "untagged") : null;
+  // S3 r12i (dev H022): a skills-fit question whose turn read nothing but an empty search rests on no evidence: it takes the plain
+  // path it would have taken without the search, and code says what the search found (fit_plain.ts; applied with the floor below).
+  const emptyFit = !!ledger && !hypo && !!(ctx.turn as any)?.emptySearch && !(Array.isArray(result.postings) && result.postings.length) && skillsFitAsk(o.message) && onlyEmptySearch(ledger.units);
+  const pipeline = ledger && result.reply && result.stopped === "final" ? (!emptyFit && isTagged(result.reply) && evidenceTurn(ledger) ? "tagged" : "untagged") : null;
   if (pipeline === "untagged" && result.reply) result = { ...result, reply: stripTags(result.reply) };
   if (pipeline === "tagged" && result.show && result.reply) result = { ...result, reply: stripTags(result.reply) };
   if (pipeline === "tagged" && result.reply && !result.show) {
@@ -582,6 +587,12 @@ export async function agentTurn(o: {
     const plain = confirmClaimsDropped(result.reply);
     if (plain !== result.reply) result = { ...result, reply: plain, flags: [...new Set([...(result.flags ?? []), "confirm_claim_dropped"])] };
   }
+  // S3 r12i (dev H013): a stop or hold on submitting or sending is acknowledged in code's words, whatever else held the reply (the
+  // applications hold drops the model's own hold sentences when they carry a status word): hold_line.ts. A card shown is untouched.
+  if (result.reply && !result.show && result.stopped === "final") {
+    const held = holdSaid(result.reply, o.message, boundary);
+    if (held !== result.reply) result = { ...result, reply: held, flags: [...new Set([...(result.flags ?? []), "hold_line"])] };
+  }
   result = { ...result, reply: nonEmptyReply(result, trace.m), shorten, ...(research ? { research } : {}) } as typeof result;
   // Review rv4 (A1): whatever rewrote the reply or the shown text above, code's not-run lines lead it, once each.
   if (nrLines.length) {
@@ -631,7 +642,9 @@ export async function agentTurn(o: {
   // searched, the count, the entry-route unit when the search gave one, and one next step that really routes. Code's own records only;
   // never judged (floor_reply.ts).
   const emptyQ: string | null = (ctx.turn as any)?.emptySearch ?? null;
-  if (emptyQ && withSupport.reply && withSupport.stopped === "final" && !withSupport.show) {
+  // (S3 r12i, dev H022: on the plain path of a skills-fit question, no floor: the answer stands and code's searched line follows it)
+  if (emptyFit && emptyQ && withSupport.reply && withSupport.stopped === "final" && !withSupport.show) (withSupport as any).reply = withNotRun(fitPlainReply(String(withSupport.reply), emptyQ, o.message), nrLines);
+  else if (emptyQ && withSupport.reply && withSupport.stopped === "final" && !withSupport.show) {
     const dropped = !!piped && (piped.dropped.length > 0 || piped.fallback) || !!supportTrace?.refused.length;
     const verify = (q: string) => watchVerified(q, { hasProfile: hasProfileOn(o.stores), probe: routerWatchProbe(o.stores as Record<string, unknown>) });
     const routes = ledger?.units.find((u) => u.kind === "suggestion" && !u.uses)?.text ?? null;
@@ -642,7 +655,7 @@ export async function agentTurn(o: {
       anyFound: Array.isArray(withSupport.postings) && withSupport.postings.length > 0, routes, nextStep: emptyNextStep(emptyQ, verify) });
     if (floored) (withSupport as any).reply = withNotRun(floored, nrLines);
   }
-  const nextStep = withSupport.reply && withSupport.stopped === "final" && !withSupport.show
+  const nextStep = !emptyFit && withSupport.reply && withSupport.stopped === "final" && !withSupport.show
     ? nextStepLine(String(withSupport.reply), (ctx.turn as any)?.emptySearch ?? null, Array.isArray(withSupport.postings) && withSupport.postings.length > 0,
       (q) => watchVerified(q, { hasProfile: hasProfileOn(o.stores), probe: routerWatchProbe(o.stores as Record<string, unknown>) })) : null;
   if (nextStep) (withSupport as any).reply = `${String(withSupport.reply).trimEnd()}\n\n${nextStep}`;

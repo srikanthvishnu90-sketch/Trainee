@@ -168,3 +168,21 @@ Deno.test("a count of the thread's list with an exclusion leaves the exclusion o
   const r = await w.turn("apply to the top 3 of them that pay well");
   eq(await w.queued(), [], r?.reply);
 });
+
+Deno.test("named roles typed messy: read in the plain shape, said back, the same batch", async () => {
+  const lumen = posting("Data Analyst", "Chicago, IL", "Lumen"), kite = posting("Data Science Intern", "Remote", "Kite"), orbit = posting("Data Analyst Intern", "Austin, TX", "Orbit");
+  for (const m of ["ok aply to the da rols at lumen the data science intern rols at kite and the da intern roles at orbit thx",
+    "ok then aply to the data analyst rols at lumen, the data science intern roles at kite n the data anaylst intern role at orbit"]) {
+    const w = await world([lumen, kite, orbit, posting("Marketing Coordinator", "Chicago, IL", "Lumen")]);
+    const r = await w.turn(m);
+    eq(await w.queued(), keys([lumen, kite, orbit]), `${m}: ${r?.reply}`);
+    assert(/^I read that as: the Data Analyst role at Lumen, the Data Science Intern role at Kite and the Data Analyst Intern role at Orbit\./.test(r!.reply), r!.reply);
+  }
+  // The plain ask is untouched; a "don't" is never read as one.
+  const w = await world([lumen]);
+  const r = await w.turn("apply to the Data Analyst role at Lumen");
+  assert(!/I read that as/.test(r!.reply), r!.reply);
+  const v = await world([lumen]);
+  await v.turn("dont aply to the da role at lumen");
+  eq(await v.queued(), []);
+});

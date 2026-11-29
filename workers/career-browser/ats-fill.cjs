@@ -21,7 +21,12 @@ const norm = (s) => String(s == null ? "" : s).toLowerCase().replace(/[*✱]/g, 
 // ---- page side: read every question, tag its controls with data-upmore-q / data-upmore-o --------------------------------
 function EXTRACT() {
   const squash = (s) => String(s || "").replace(/\s+/g, " ").trim();
-  const clean = (s) => squash(s).replace(/\(required\)/i, "").replace(/\s*[*✱]+\s*$/, "").replace(/\s*[*✱]+\s*$/, "").trim();
+  // A form's own word for "required" after the label, usually beside its asterisk ("E-Mail* (erforderlich)": Personio's labels as
+  // of 2026-11-16, the word in a span for screen readers): not part of the question's name, and a mark that it is required.
+  const REQ_WORD = "required|erforderlich|pflichtfeld|obligatoire|requis|obligatorio|requerido|obrigat[oó]rio|obbligatorio|verplicht|vereist|obligatorisk|p[aå]kr[aæ]vet|kr[äa]vs|pakollinen|wymagane|povinn[éeý]|privalomas|oblig[aā]ts";
+  // Teamtailor writes it without brackets after its asterisk ("...legislation?*Required", "...?*Obligatoriskt").
+  const REQ_TAIL = new RegExp(`\\s*(?:[*✱]*\\s*\\((?:${REQ_WORD})\\)|[*✱]\\s*(?:${REQ_WORD}))\\s*$`, "i");
+  const clean = (s) => squash(s).replace(/\(required\)/i, "").replace(REQ_TAIL, "").replace(/\s*[*✱]+\s*$/, "").replace(/\s*[*✱]+\s*$/, "").trim();
   // An employee sign-in form (MARK_SIGNIN: Teamtailor's "Already working at X?") is never the application's scope or questions.
   // Review of #797: the form the runner marked as the application (parallel-apply MARK), so the form filled is the one whose Submit is pressed.
   const scope = document.querySelector("form[data-upmore-app]") || document.querySelector("form:not([data-upmore-signin])") || document.body;
@@ -98,7 +103,7 @@ function EXTRACT() {
     // Workable's dropdown: the visible combobox carries no flag; the hidden input that holds its value in the same widget is required.
     if (els.some((e) => e.getAttribute("role") === "combobox" && e.closest("[data-ui]") && e.closest("[data-ui]").querySelector("input[required][aria-hidden='true']"))) return true;
     if (!node) return false;
-    if (/[*✱]\s*$/.test(squash(node.textContent))) return true;
+    if (/[*✱]\s*$/.test(squash(node.textContent)) || REQ_TAIL.test(squash(node.textContent))) return true;
     return /required/i.test(node.className || "") || !!node.querySelector(".required, [class*='required' i]");
   };
   const eeoOf = (el, label) =>
@@ -255,13 +260,20 @@ function STATE(qs) {
       // AngularJS (Breezy) shows an unset model as its own "? undefined:undefined ?" option: nothing is chosen.
       // Round 2: an option in a placeholder's words ("Please select", "Choose one", "--"), or a disabled one, is no answer whatever its value.
       case "select": { const o = el.options[el.selectedIndex]; const ph = !el.value || /^\? .* \?$/.test(el.value) || !o || o.disabled || /^[\s\-–—.…]*(?:(?:please\s+)?(?:select|choose|pick)(?:\s+(?:one|an?\s+(?:option|answer|value)))?)?[\s\-–—.…]*$/i.test(squash(o.textContent)); return { q: d.q, filled: !ph, text: ph ? "" : squash(o && o.textContent) }; }
-      case "radio": case "checkgroup": { const on = els.filter((e) => e.checked || (!("checked" in e) && e.getAttribute("aria-checked") === "true")); const picked = [...new Set(on.map((e) => e.getAttribute("data-upmore-o") ?? e.getAttribute("data-upmore-io")))]; return { q: d.q, filled: picked.length > 0, picked }; }
+      // A drawn option (Workable: the shown words in a role=radio wrapper around a hidden input) is chosen as the page shows it: its
+      // wrapper's aria-checked (answered run of 2026-11-16: the wrapper said chosen while the re-mounted hidden input's property did not).
+      case "radio": case "checkgroup": { const shownOn = (e) => { const w = e.closest("[role=radio], [role=checkbox]"); return !!w && w.getAttribute("aria-checked") === "true"; };
+        const on = els.filter((e) => e.checked || (!("checked" in e) && (e.getAttribute("aria-checked") === "true" || (d.drawn && shownOn(e))))); const picked = [...new Set(on.map((e) => e.getAttribute("data-upmore-o") ?? e.getAttribute("data-upmore-io")))]; return { q: d.q, filled: picked.length > 0, picked }; }
       case "buttons": { const on = els.filter((e) => e.getAttribute("aria-pressed") === "true"); return { q: d.q, filled: on.length > 0, picked: on.map((e) => e.getAttribute("data-upmore-o")) }; }
       case "checkbox": return { q: d.q, filled: !!el.checked, text: el.checked ? "checked" : "" };
       case "file": return { q: d.q, filled: !!(el.files && el.files.length), text: el.files && el.files[0] ? el.files[0].name : "" };
       case "combobox": {
         const w = el.closest(".select-shell, .select__container, .field-wrapper, [class*='combobox' i]") || el.parentElement;
         const v = w && w.querySelector(".select__single-value, [class*='single-value' i], [class*='singleValue' i], [data-combobox-value]");
+        // A multi-select (Greenhouse's react-select for "mark all that apply" and many custom lists; CI 44021741347: 10 Greenhouse rows
+        // "picked: ... | shows: ''") shows each choice as its own chip: what it holds is those chips' words, in order.
+        const chips = !v && w ? [...w.querySelectorAll(".select__multi-value__label, [class*='multi-value__label' i], [class*='multiValue' i] > [class*='label' i]")].map((c) => squash(c.textContent)).filter(Boolean) : [];
+        if (chips.length) return { q: d.q, filled: true, text: chips.join(", ") };
         // Ashby's location autocomplete has no value chip: the place picked from its list is written into the box itself
         // (strict benchmark run 42719264485). Read from the box only there, and only once its list is closed.
         const ash = !v && el.classList.contains("ashby-application-form-input-autocomplete") && el.getAttribute("aria-expanded") !== "true";
@@ -304,6 +316,8 @@ const FACT_RULES = [
   [/linkedin/, "linkedin_url"], [/github/, "github_url"],
   [/^(portfolio|website|personal (site|website)|your website)\b/, "website_url"],
   [/^(current |your )?(location|city)( of residence)?$|^where are you (currently )?(located|based)$/, "location"],
+  // The same question in German (Personio: "Ort", "Wohnort").
+  [/^(wohnort|ort|stadt|aktueller wohnort)$/, "location"],
   // Greenhouse job-boards' own place lookup ("Location (City)"): the confirmed place, picked from its list (matchPlace).
   [/^location city$/, "location"],
   // One "Address" box (Breezy asks it on many forms) takes the person's confirmed full address; a street line takes the street.
@@ -422,11 +436,24 @@ async function stateOf(page, d) { return (await page.evaluate(STATE, [d]))[0]; }
 
 async function fillText(page, d, value) {
   // A number box takes a number: an answer that is not one is handed back, not typed as something else.
-  if (d.inputType === "number" && !Number.isFinite(Number(String(value).trim()))) return { ok: false, reason: "answer_not_a_number" };
+  if ((d.inputType === "number" || d.inputType === "range") && !Number.isFinite(Number(String(value).trim()))) return { ok: false, reason: "answer_not_a_number" };
+  // A slider (Teamtailor's 1 to 10 scale questions; answered run of 2026-11-16) cannot be typed into: the approved number is set as
+  // its value with the page's own input and change events, only when it is within the slider's own min, max and step.
+  if (d.inputType === "range") {
+    const r = await page.locator(sel(d.q)).first().evaluate((e, v) => {
+      const n = Number(v), min = e.min === "" ? 0 : Number(e.min), max = e.max === "" ? 100 : Number(e.max), step = e.step === "" || e.step === "any" ? 1 : Number(e.step);
+      if (n < min || n > max || Math.abs((n - min) / step - Math.round((n - min) / step)) > 1e-9) return "out_of_range";
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(e, String(n));
+      e.dispatchEvent(new Event("input", { bubbles: true })); e.dispatchEvent(new Event("change", { bubbles: true }));
+      return Number(e.value) === n ? "ok" : "not_held";
+    }, String(value).trim()).catch(() => "fill_error");
+    return r === "ok" ? { ok: true } : { ok: false, reason: r === "out_of_range" ? "no_matching_option" : "readback_mismatch" };
+  }
   await page.locator(sel(d.q)).first().fill(String(value));
   const s = await stateOf(page, d);
   if (String(s.text).trim() === String(value).trim()) return { ok: true };
   if (isPhone(d, value) && await phoneSame(page, d, value, s.text)) return { ok: true };
+  if (isPhone(d, value) && nationalOnly(value, s.text) && (await noCountryNotion(page, d)) && (await onlyRunnerFields(page, d, null)) && !(await postsOtherCountry(page, d, /^\s*\+(\d{1,3})/.exec(String(value))[1]))) return { ok: true };
   return { ok: false, reason: "readback_mismatch" };
 }
 // A phone box that reformats what is typed (Workable, intl-tel-input: "+1 312 555 0100" reads back as "(312) 555-0100" beside a
@@ -434,8 +461,132 @@ async function fillText(page, d, value) {
 // approved digits, or the approved digits less a dial code that the field's own country picker shows. Any other digit is a
 // mismatch: nothing but the approved number is ever accepted.
 const digitsOf = (v) => String(v || "").replace(/\D/g, "");
+// The approved number's national digits alone: its own "+NN" country code taken off, nothing else changed.
+const nationalOnly = (value, text) => { const cc = /^\s*\+(\d{1,3})[\s\-.(]/.exec(String(value)), got = digitsOf(text); return !!cc && !!got && digitsOf(value) === cc[1] + got; };
 const isPhone = (d, value) => (d.inputType === "tel" || /^(phone|mobile|telephone|cell|telefon|telefoon|handy|mobil)/.test(norm(d.label).replace(ASKED_AS, "")))
   && /^\+?[\d\s().\-\/]{6,}$/.test(String(value).trim());
+// Delta review of rs-00 (probe p00-phone-country-variants, 2026-11-17) and its second delta review (2026-11-17: hidden phone_iso / cc /
+// phone[region] beside a plain box, a "+1" example in the help text beside an NL country field): reading which country a form names
+// can always miss one. Architect ruling, default-deny: a phone box holding only the approved number's national digits (its own
+// country code gone) holds that number only when
+//  (a) the phone widget's own selected dial-code display shows the approved code (phoneSame): intl-tel-input's selected dial code,
+//      or its selected-country button's title or aria-label, read ONLY from the box's own intl-tel-input shell (the .iti that wraps
+//      the box and no other box or question; anything else, a parent holding another phone widget included, is no evidence and the
+//      run hands off); never help or hint text, a flag, a placeholder, a select's words or any other words beside the box; or
+//  (b) the form posts no field the runner did not fill itself (onlyRunnerFields): every other named, enabled control that would be
+//      sent is one this run filled, or sends nothing (empty, or an unticked box). Any page-set value (a hidden country, a token, a
+//      preset select) refuses; and the form shows no country notion at all either (noCountryNotion: no element, attribute, text or
+//      option mentioning a country, a dial code, a prefix, a flag or a "+NN" code), so a widget that shows +31 or a Dutch flag
+//      beside the box still refuses.
+// And in EVERY case (round 3 of the review, 2026-11-17) the national digits refuse when any value the form would post names a
+// country or dial code other than the approved one (postsOtherCountry, from the form's own FormData, form-associated elements
+// included): a field named for an iso / cc / region / country / dial / prefix whose value is not the approved code (or a country
+// that dials it), or a select or form-associated element whose value is a country code or a "+NN" code other than those.
+// Otherwise the run hands off. While the form is still being filled (fillText) every question the runner tagged counts as its own;
+// the final read (driftedFills) holds the run to the questions it actually filled.
+async function noCountryNotion(page, d) {
+  return page.evaluate(([q]) => {
+    const el = document.querySelector(`[data-upmore-q="${q}"]`);
+    if (!el) return false;
+    const form = el.closest("form") || document.body;
+    const WORD = /countr|dial|calling.?code|prefix|flag|\biti\b|iti__|\bfi-[a-z]{2}\b|phoneinputcountry|\+\s?\d{1,4}\b/i;
+    for (const n of form.querySelectorAll("*")) {
+      if (n === el) continue;
+      const attrs = [...n.attributes].filter((a) => a.name !== "data-upmore-q" && a.name !== "data-upmore-o" && a.name !== "style").map((a) => `${a.name}=${a.value}`).join(" ");
+      if (WORD.test(attrs)) return false;
+      if (!n.children.length && WORD.test(n.textContent || "")) return false;
+    }
+    return true;
+  }, [d.q]).catch(() => false);
+}
+// Round 4 of the rs-00 review (2026-11-17), architect ruling: the country check is structural, not a list of field names. Every
+// row the submit would send (the form's FormData, form-associated elements included, plus the pressed submitter; parallel-apply
+// checks its own sentRows the same way) is read. A row names a country when a token of its NAME (split on non-alphanumerics,
+// camelCase and digits) is one of COUNTRY_TOKENS, or its VALUE is a dial code ("+NN", "00NN", or bare NN-NNN in a row so named),
+// a number starting with one, an ISO 3166 alpha-2 / alpha-3 code or a country's name (countries.json, every assigned country), or
+// JSON with such a key. National-only digits refuse when any row names a country or code other than the approved one: the approved
+// dial code, or the person's own confirmed country; with no such fact, the countries of DIAL_ISO that dial the approved code.
+const COUNTRIES = require("./countries.json").countries;
+const COUNTRY_TOKENS = new Set(["cc", "iso", "iso2", "iso3", "country", "countrycode", "nation", "nationality", "region", "dial", "dialcode", "code", "prefix", "locale", "calling"]);
+const DIAL_ISO = { 1: ["US", "CA"], 44: ["GB"], 31: ["NL"], 49: ["DE"], 33: ["FR"], 46: ["SE"], 47: ["NO"], 45: ["DK"], 34: ["ES"], 39: ["IT"], 61: ["AU"], 91: ["IN"], 353: ["IE"] };
+const cnorm = (x) => String(x || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
+const BY_CODE = new Map(), BY_NAME = new Map();
+for (const c of COUNTRIES) { BY_CODE.set(c.a2.toLowerCase(), c); BY_CODE.set(c.a3.toLowerCase(), c); for (const n of c.names) BY_NAME.set(n, c); }
+BY_CODE.set("uk", BY_CODE.get("gb"));
+const nameTokens = (n) => String(n || "").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Za-z])(\d)/g, "$1 $2").replace(/(\d)([A-Za-z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+// The countries the approved number may name: the person's confirmed country (when it dials the approved code), else the table.
+function allowedCountries(dial, country) {
+  const c = country && (BY_NAME.get(cnorm(country)) || BY_CODE.get(cnorm(country)));
+  if (c) return c.dial === String(dial) ? [c] : [];
+  return (DIAL_ISO[dial] || []).map((a2) => BY_CODE.get(a2.toLowerCase())).filter(Boolean);
+}
+// What one value names: { dials: [...], countries: [...] } (countries as entries of countries.json).
+function valueNames(v, tokenRow) {
+  const out = { dials: [], countries: [] }, t = String(v ?? "").trim();
+  if (!t) return out;
+  let m;
+  if ((m = /^(?:\+|00)\s*(\d{1,3})(?:\b|$)/.exec(t))) out.dials.push(m[1]);
+  else if (tokenRow && (m = /^(\d{1,3})(?:-\d{1,4})?$/.exec(t))) out.dials.push(m[1]);
+  const low = cnorm(t);
+  if (/^[A-Za-z]{2,3}$/.test(t) && (tokenRow || t === t.toUpperCase()) && BY_CODE.has(t.toLowerCase())) out.countries.push(BY_CODE.get(t.toLowerCase()));
+  else if (BY_NAME.has(low)) out.countries.push(BY_NAME.get(low));
+  if (/^[[{]/.test(t)) { try { const walk = (o) => { if (!o || typeof o !== "object") return; for (const [k, x] of Object.entries(o)) { const tok = nameTokens(k).some((y) => COUNTRY_TOKENS.has(y)); if (typeof x === "object") walk(x); else { const n = valueNames(x, tok); out.dials.push(...n.dials); out.countries.push(...n.countries); if (tok && String(x).trim() && !n.dials.length && !n.countries.length) out.countries.push(null); } } }; walk(JSON.parse(t)); } catch { /* not JSON */ } }
+  return out;
+}
+// Does any row name a country or dial code other than the approved one? A token-named row with a value that names nothing known
+// (a country spelled some other way) also refuses: it says a country, and not provably the approved one.
+function rowsOtherCountry(rows, dial, country) {
+  const ok = allowedCountries(String(dial), country);
+  for (const [n, v] of rows || []) {
+    if (typeof v !== "string") continue;
+    const tok = nameTokens(n).some((x) => COUNTRY_TOKENS.has(x));
+    const named = valueNames(v, tok);
+    if (named.dials.some((x) => x !== String(dial))) return true;
+    if (named.countries.some((c) => !c || !ok.includes(c))) return true;
+    if (tok && v.trim() && !named.dials.length && !named.countries.length) return true;
+  }
+  return false;
+}
+// The rows this form would send, read from the page: its FormData (form-associated elements included) and every named submit
+// control of it (whichever is pressed is sent; parallel-apply checks the one pressed with its own sentRows).
+async function formRows(page, d) {
+  return page.evaluate(([q]) => {
+    const el = document.querySelector(`[data-upmore-q="${q}"]`);
+    const form = el && (el.form || el.closest("form"));
+    if (!form) return null;
+    let rows; try { rows = [...new FormData(form).entries()].map(([n, v]) => [n, typeof v === "string" ? v : ""]); } catch { return null; }
+    for (const b of form.elements) if (b.name && /^(submit|image)$/i.test(b.type || "") || (b.tagName === "BUTTON" && b.name && (!b.type || b.type === "submit"))) rows.push([b.name, String(b.value || "")]);
+    return rows;
+  }, [d.q]).catch(() => null);
+}
+const PAGE_FACTS = new WeakMap();
+async function postsOtherCountry(page, d, dial) {
+  const rows = await formRows(page, d);
+  if (!rows) return true;
+  return rowsOtherCountry(rows, dial, (PAGE_FACTS.get(page) || {}).country);
+}
+async function onlyRunnerFields(page, d, filledQs) {
+  return page.evaluate(([q, mine]) => {
+    const el = document.querySelector(`[data-upmore-q="${q}"]`);
+    if (!el) return false;
+    const form = el.form || el.closest("form");
+    const controls = form ? [...form.elements] : [...document.querySelectorAll("input, select, textarea")];
+    for (const c of controls) {
+      const cname = c.name || (c.getAttribute && c.getAttribute("name"));
+      if (c === el || !cname || c.disabled || (c.matches && c.matches(":disabled"))) continue;
+      const t = String(c.type || "").toLowerCase();
+      // A form-associated element of the page's own (its value cannot be read): never the runner's, refused.
+      if (!/^(INPUT|SELECT|TEXTAREA|BUTTON|FIELDSET|OUTPUT|OBJECT)$/.test(c.tagName) && c.getAttribute("data-upmore-q") === null) return false;
+      if (["submit", "button", "reset", "image"].includes(t) || c.tagName === "BUTTON" || c.tagName === "FIELDSET" || c.tagName === "OUTPUT" || c.tagName === "OBJECT") continue;
+      if ((t === "checkbox" || t === "radio") && !c.checked) continue;
+      const own = c.getAttribute("data-upmore-q");
+      if (own !== null && (mine === null || mine.includes(own))) continue;
+      const sent = c.tagName === "SELECT" ? [...c.selectedOptions].map((o) => o.value).join("") : t === "file" ? (c.files && c.files.length ? "file" : "") : String(c.value || "");
+      if (sent !== "") return false;
+    }
+    return true;
+  }, [d.q, filledQs === null ? null : (filledQs || []).map(String)]).catch(() => false);
+}
 async function phoneSame(page, d, value, text) {
   const want = digitsOf(value), got = digitsOf(text);
   if (!got) return false;
@@ -443,22 +594,47 @@ async function phoneSame(page, d, value, text) {
   if (!String(value).trim().startsWith("+") || got.length >= want.length || !want.endsWith(got)) return false;
   const dial = want.slice(0, want.length - got.length);
   if (dial.length > 3) return false;
-  const shown = await page.evaluate(([q]) => {
+  // Every piece of the box's own intl-tel-input display (selected dial code, selected-country title and aria-label, the selected
+  // flag's iti__xx class, the shell's data-country / data-dial-code): each one that names a country or code must name the approved
+  // one, and the dial code must be shown (round 4: "+31" shown under a "+1" title, or data-country="nl", refuses).
+  const pieces = await page.evaluate(([q]) => {
     const el = document.querySelector(`[data-upmore-q="${q}"]`);
-    if (!el) return "";
-    // The phone field's own shell: never one that holds another question (its country picker is not one of ours).
-    let box = el.closest(".iti, [class*='phone' i]");
-    if (!box || box.querySelectorAll("[data-upmore-q]").length > 1) box = el.parentElement;
-    const bits = [];
-    for (const n of (box ? [box, ...box.querySelectorAll("*")] : [])) {
-      if (n === el || n.tagName === "OPTION") continue;
-      if (n.matches && n.matches("ul, [role=listbox], .iti__country-list, .iti__dropdown-content")) continue;
-      if (n.closest && n.closest("ul, [role=listbox], .iti__country-list, .iti__dropdown-content")) continue;
-      bits.push(n.getAttribute("aria-label") || "", n.getAttribute("title") || "", n.children.length ? "" : n.textContent || "", n.tagName === "SELECT" ? (n.options[n.selectedIndex] || {}).textContent || "" : "");
+    if (!el) return null;
+    // Only the box's own intl-tel-input shell: the .iti that wraps it and no other box or question.
+    const box = el.parentElement && el.parentElement.closest(".iti");
+    if (!box) return null;
+    const others = [...box.querySelectorAll("input, select, textarea")].filter((x) => x !== el && x.type !== "hidden" && !x.closest(".iti__dropdown-content, .iti__country-list, [role=listbox]") && x.type !== "search");
+    if (others.length || box.querySelectorAll("[data-upmore-q]").length > 1 || box.querySelectorAll(".iti").length) return null;
+    const LIST = "ul, [role=listbox], .iti__country-list, .iti__dropdown-content";
+    const out = [];
+    for (const n of box.querySelectorAll(".iti__selected-dial-code")) if (!n.closest(LIST)) out.push(["dial", n.textContent || ""]);
+    for (const n of [box, ...box.querySelectorAll(".iti__selected-flag, .iti__selected-country, .iti__flag")]) {
+      if (n !== box && n.closest(LIST)) continue;
+      if (n !== box) { out.push(["text", n.getAttribute("title") || ""], ["text", n.getAttribute("aria-label") || ""]); }
+      for (const c of n.classList) { const m = /^iti__([a-z]{2})$/.exec(c); if (m && !/^(?:flag|arrow|hide)$/.test(m[1])) out.push(["iso", m[1]]); }
+      for (const a of ["data-country", "data-country-code", "data-dial-code", "data-iso", "data-iso2"]) if (n.hasAttribute(a)) out.push([a === "data-dial-code" ? "dial" : "iso", n.getAttribute(a) || ""]);
     }
-    return bits.join(" | ");
-  }, [d.q]).catch(() => "");
-  return new RegExp(`\\+\\s?${dial}(?!\\d)`).test(shown);
+    return out;
+  }, [d.q]).catch(() => null);
+  if (!pieces) return false;
+  const ok = allowedCountries(dial, (PAGE_FACTS.get(page) || {}).country);
+  let shown = false;
+  for (const [kind, raw] of pieces) {
+    const t = String(raw || "").trim();
+    if (!t) continue;
+    const dials = [...t.matchAll(/\+\s?(\d{1,4})(?!\d)/g)].map((m) => m[1]).concat(kind === "dial" && /^\d{1,3}$/.test(t) ? [t] : []);
+    if (dials.some((x) => x !== dial)) return false;
+    if (dials.length) shown = true;
+    const iso = kind === "iso" ? BY_CODE.get(t.toLowerCase()) : null;
+    if (kind === "iso" && (!iso || !ok.includes(iso))) return false;
+    if (kind === "text") {
+      // A title such as "Netherlands (Nederland): +31" or "United States": every country name in it must be an approved one.
+      const words = cnorm(t.replace(/\+\s?\d+/g, " "));
+      for (const c of COUNTRIES) for (const nm of c.names) if (nm.length > 3 && (` ${words} `).includes(` ${nm} `) && !ok.includes(c)) return false;
+    }
+  }
+  if (!shown) return false;
+  return !(await postsOtherCountry(page, d, dial));
 }
 async function fillSelect(page, d, value) {
   const m = matchOption(d.options.map((o) => o.label), value);
@@ -483,7 +659,7 @@ async function fillChoice(page, d, value, multi) {
     const loc = page.locator(sel(d.q, i)).first();
     // A drawn choice's tagged option (its shown words, see EXTRACT) is clicked as a person clicks it; check() would retarget
     // the click onto the hidden input, which such a board ignores. An option already chosen is not clicked again.
-    if (d.kind !== "buttons" && !d.drawn) await loc.check({ force: true });
+    if (d.kind !== "buttons" && !d.drawn) await checkOption(page, loc);
     else if (d.kind === "buttons" || !(await page.evaluate(STATE, [d]).then((x) => (x[0].picked || []).includes(String(i))).catch(() => false))) {
       if (d.drawn) {
         // The board may draw its own layer over the option's words (strict run 42780366348: a 20 s actionability wait). The
@@ -504,10 +680,21 @@ async function fillChoice(page, d, value, multi) {
   const want = idx.map(String).sort().join(","), got = (s.picked || []).slice().sort().join(",");
   return got === want ? { ok: true } : { ok: false, reason: "readback_mismatch" };
 }
+// A radio or tick box is checked as before; when the page swallows that click on its input ("Clicking the checkbox did not change
+// its state": a styled option whose input sits under the board's own decoration, answered run of 2026-11-16, 8 postings on
+// Teamtailor, Ashby, Lever and Recruitee) that same tagged input is clicked in the page (its own click and change events). Never any
+// other element; what it holds is read back by the caller as always.
+async function checkOption(page, loc) {
+  try { await loc.check({ force: true, timeout: 3000 }); return; } catch (e) { if (!/did not change its state/.test(String(e && e.message))) throw e; }
+  await loc.evaluate((e) => { if ((e.type === "radio" || e.type === "checkbox") && !e.checked) e.click(); }).catch(() => {});
+}
 async function fillCheckbox(page, d) {
-  await page.locator(sel(d.q)).first().check({ force: true });
+  await checkOption(page, page.locator(sel(d.q)).first());
   return (await stateOf(page, d)).filled ? { ok: true } : { ok: false, reason: "readback_mismatch" };
 }
+// Every time this run set the resume file on a page: when (runner clock) and what the resume-named boxes held just before.
+const RESUME_SETS = new WeakMap();
+const resumeSetsOf = (page) => (RESUME_SETS.get(page) || []).slice();
 async function fillFile(page, d, path) {
   // The upload's own block (the input's nearest ancestor that holds no other question), marked before the file is set: a board
   // that swaps the input for a chip naming the file once it has it (Greenhouse's "Attach": the input is replaced, strict
@@ -524,6 +711,16 @@ async function fillFile(page, d, path) {
       box = up;
     }
   }, [d.q]).catch(() => {});
+  // Delta review of rs-05 (probe p05-resume-url-variants, 2026-11-17): what each box named for the resume holds immediately before
+  // this run sets the resume file, kept in the runner (never in the page). Only a box empty here can later carry the stored resume's
+  // address (handoff.cjs carriesResume; the upload itself is seen by parallel-apply).
+  if (d.role === "resume") {
+    // One entry per element, never keyed by name (second delta review of rs-05: two boxes of one name, one pre-filled, read as one).
+    const before = await page.evaluate(() => [...document.querySelectorAll("input:not([type=file]):not([type=checkbox]):not([type=radio]), textarea")]
+      .filter((e) => e.name && /resume|\bcv\b|curriculum|lebenslauf/i.test(e.name)).map((e) => [e.name, String(e.value || "")])).catch(() => null);
+    if (!RESUME_SETS.has(page)) RESUME_SETS.set(page, []);
+    RESUME_SETS.get(page).push({ at: Date.now(), before });
+  }
   await page.locator(sel(d.q)).first().setInputFiles(path);
   const name = require("node:path").basename(path);
   for (let i = 0; i < 20; i++) {
@@ -648,10 +845,41 @@ async function menuSelected(page, d, ctl0) {
   await input.press("ArrowDown").catch(() => {});
   await page.waitForTimeout(120);
   const ctl = (await input.getAttribute("aria-controls").catch(() => null)) || ctl0;
-  const loc = ctl ? page.locator(`[id="${ctl.replace(/"/g, "")}"] [role="option"][aria-selected="true"]`) : shell.locator('[role="option"][aria-selected="true"]');
+  // react-select marks the chosen option by its class (select__option--is-selected) and, in its newer builds, not by aria-selected
+  // (job-boards.greenhouse.io, 2026-11-16: "picked: United States +1 | shows: +1 | menu selected: ''").
+  const SELECTED = '[role="option"][aria-selected="true"], [role="option"].select__option--is-selected';
+  const loc = ctl ? page.locator(`[id="${ctl.replace(/"/g, "")}"]`).locator(SELECTED) : shell.locator(SELECTED);
   const held = (await loc.allInnerTexts().catch(() => [])).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
   await input.press("Escape").catch(() => {});
   return held;
+}
+// The listboxes shown before a box is opened are marked; after, the one new listbox (exactly one) is marked as this box's list.
+function LB_BEFORE() { for (const e of document.querySelectorAll("[data-upmore-lb-before], [data-upmore-lb-new]")) { e.removeAttribute("data-upmore-lb-before"); e.removeAttribute("data-upmore-lb-new"); }
+  for (const e of document.querySelectorAll('[role="listbox"]')) if (e.offsetWidth || e.offsetHeight) e.setAttribute("data-upmore-lb-before", "1"); }
+// Opens a dropdown: the listboxes already shown are marked first (floatingList), then the question's own tagged box is clicked.
+async function openCombo(page, input) {
+  await page.evaluate(LB_BEFORE).catch(() => {});
+  await input.click();
+}
+async function floatingList(page) {
+  return page.evaluate(() => { const fresh = [...document.querySelectorAll('[role="listbox"]:not([data-upmore-lb-before])')].filter((e) => (e.offsetWidth || e.offsetHeight) && e.querySelector('[role="option"]'));
+    if (fresh.length !== 1) return false; fresh[0].setAttribute("data-upmore-lb-new", "1"); return true; }).catch(() => false);
+}
+// A dropdown's own options, read by opening it and closing it again with nothing chosen: what a question handed back to the person
+// offers, in the page's words (a box whose options only show once opened). Read only; [] when none can be read.
+async function comboOptions(page, d) {
+  const input = page.locator(sel(d.q)).first();
+  const ctl = (await input.getAttribute("aria-controls").catch(() => null)) || (await input.getAttribute("aria-owns").catch(() => null));
+  const shell = input.locator('xpath=ancestor::*[contains(@class,"select-shell") or contains(@class,"select__container") or @data-combobox or contains(@class,"ashby-application-form-field-entry")][1]');
+  if (await input.evaluate((e) => e.classList.contains("ashby-application-form-input-autocomplete")).catch(() => true)) return [];
+  const read = async (loc) => (await loc.allInnerTexts().catch(() => [])).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+  try {
+    await openCombo(page, input);
+    await page.waitForTimeout(200);
+    let list = ctl ? await read(page.locator(`[id="${ctl.replace(/"/g, "")}"] [role="option"]:visible`)) : await read(shell.locator('[role="option"]:visible'));
+    if (!list.length && !ctl && (await floatingList(page))) list = await read(page.locator('[role="listbox"][data-upmore-lb-new] [role="option"]:visible'));
+    return list.slice(0, 60);
+  } catch { return []; } finally { await input.press("Escape").catch(() => {}); }
 }
 async function fillCombo(page, d, value, pick, phone, country) {
   const input = page.locator(sel(d.q)).first();
@@ -662,17 +890,24 @@ async function fillCombo(page, d, value, pick, phone, country) {
   // Ashby's place box draws its list in a floating layer outside the field (strict benchmark run 42739040932): only that
   // box's own result rows (Ashby's autocomplete class, under a listbox) are read, never any other list on the page.
   const ashPlaces = !ctl && (await input.evaluate((e) => e.classList.contains("ashby-application-form-input-autocomplete")).catch(() => false));
+  // A list the board draws in a floating layer outside the field once this box is opened (Ashby's own dropdowns; strict answered
+  // run of 2026-11-16: "How did you hear about iwoca": options_not_readable): only a listbox that was not shown before the click and
+  // is the only such one, never any other list on the page (floatingList).
+  let float = false;
   const opts = () => (ctl ? page.locator(`[id="${ctl.replace(/"/g, "")}"] [role="option"]:visible`)
     : ashPlaces ? page.locator('[role="listbox"] [role="option"][class*="ashby-application-form-input-autocomplete-"]:visible')
+    : float ? page.locator('[role="listbox"][data-upmore-lb-new] [role="option"]:visible')
     : shell.locator('[role="option"]:visible'));
-  const optionsNow = async () => (await opts().allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
-  await input.click();
+  const optionsNow = async () => { let l = (await opts().allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean); if (!l.length && !ctl && !ashPlaces && !float && (float = await floatingList(page))) l = (await opts().allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean); return l; };
+  await openCombo(page, input);
   let list = await optionsNow();
   if (!list.length) { await page.waitForTimeout(120); list = await optionsNow(); }
   // A country picker lists every country: the confirmed name is typed so the site's own filter narrows it before matching.
   // Ashby's place box fills its list from a lookup as you type: it gets up to 3 seconds to show. Any other box, 150 ms.
   const lookup = ashPlaces || pick === "place" || (await input.evaluate((e) => e.classList.contains("ashby-application-form-input-autocomplete")).catch(() => false));
-  if ((!list.length || d.phoneCountry) && pick !== "decline") { await input.fill(String(value).slice(0, 40)); list = []; for (let i = 0; i < (lookup ? 20 : 1) && !list.length; i++) { await page.waitForTimeout(150); list = await optionsNow(); } }
+  // The phone's country picker filters its long list after typing; it gets the same 3 seconds (the list came back empty at 150 ms on a
+  // busy machine: "Country: options_not_readable", job-boards.greenhouse.io/anc, 2026-11-16).
+  if ((!list.length || d.phoneCountry) && pick !== "decline") { await input.fill(String(value).slice(0, 40)); list = []; for (let i = 0; i < (lookup || d.phoneCountry ? 20 : 1) && !list.length; i++) { await page.waitForTimeout(150); list = await optionsNow(); } }
   if (!list.length) {
     // What the page drew as a list after typing, for the record (tags and classes only, cut short): never an answer.
     const seen = await page.evaluate(() => [...document.querySelectorAll("[role=listbox], [role=option], [class*='option' i], [class*='suggest' i], [class*='result' i], [class*='menu' i]")]
@@ -749,6 +984,28 @@ function decide(d, ctx) {
   const sameLabel = ctx.labelNames && ctx.labelNames.get(labelKey(d));
   const standard = (sameLabel || []).filter((n) => BOARD_STANDARD.test(n));
   const boardOwn = standard.length === 1 && BOARD_STANDARD.test(String(d.name || ""));
+  // A box and a choice under one label (Ashby's "Phone" over the number box and a texting-consent Yes/No; strict answered run of
+  // 2026-11-16: 2 of 20 Ashby postings stopped label_on_form_twice once the consent was answered): an approved answer that is exactly
+  // one of the choice's own options is that choice's answer, and the box takes its confirmed fact as when nothing was answered. Any
+  // other pairing (two boxes, two choices, an answer that is no option of the choice) stays as below.
+  const twins = ctx.labelQs && ctx.labelQs.get(labelKey(d));
+  if (twins && twins.length === 2 && !boardOwn) {
+    const ans = answerFor(d.label, answers);
+    const choice = twins.filter((x) => ["radio", "buttons", "select"].includes(x.kind) && Array.isArray(x.options)), box = twins.filter((x) => ["text", "textarea"].includes(x.kind));
+    // The other way round (the apply VM carries contact facts as approved answers under their labels): an approved "Phone" that is
+    // a phone number and no option of the choice is the box's; the choice has no approved answer (asked when required, else blank).
+    const fitsBox = (v) => { const k = factKey(d.label); return k === "phone" ? String(v).replace(/\D/g, "").length >= 7 && !/[a-z]{3}/i.test(String(v)) : k === "email" ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v).trim()) : false; };
+    if (!blank(ans) && choice.length === 1 && box.length === 1 && matchOption(choice[0].options.map((o) => o.label), ans).error && fitsBox(ans)) {
+      if (d.q === box[0].q) return { status: "fill", value: String(ans), source: "answer" };
+      if (d.q === choice[0].q) return d.required ? { status: "ask", reason: "no_confirmed_answer" } : { status: "skip", reason: "optional_left_blank" };
+    }
+    if (!blank(ans) && choice.length === 1 && box.length === 1 && !matchOption(choice[0].options.map((o) => o.label), ans).error) {
+      if (d.q === choice[0].q) return { status: "fill", value: String(ans), source: "answer" };
+      // The choice's answer is never the box's fact (factsFrom would read an approved "Phone" answer as the phone).
+      const f0 = factValue(d.label, facts || {}), f = !blank(f0) && String(f0).trim() !== String(ans).trim() ? f0 : undefined;
+      if (d.q === box[0].q) return !blank(f) ? { status: "fill", value: String(f), source: "fact" } : d.required ? { status: "ask", reason: "no_confirmed_answer" } : { status: "skip", reason: "optional_left_blank" };
+    }
+  }
   if (ctx.labelCount && (ctx.labelCount.get(labelKey(d)) || 0) > 1 && !boardOwn && standard.length === 1 && blank(answerFor(d.label, answers))) return { status: "ask", reason: "no_confirmed_answer" };
   if (ctx.labelCount && (ctx.labelCount.get(labelKey(d)) || 0) > 1 && !boardOwn) {
     if (!blank(answerFor(d.label, answers))) return { status: "ask", reason: "label_on_form_twice" };
@@ -836,6 +1093,7 @@ async function doFill(page, d, dec, ctx) {
 async function fillForm(page, ctx0) {
   const ctx = { facts: {}, answers: {}, ...ctx0 };
   ctx.facts = factsFrom(ctx.facts, ctx.answers);
+  PAGE_FACTS.set(page, ctx.facts);
   const map = [], filled = [], needsUser = [], failed = [];
   const handled = new Set();
   for (let pass = 0; pass < 3; pass++) {
@@ -843,6 +1101,7 @@ async function fillForm(page, ctx0) {
     ctx.labelCount = labelCounts(qs);
     ctx.labelKinds = labelKinds(qs);
     ctx.labelNames = labelNames(qs);
+    ctx.labelQs = new Map(); for (const x of qs) if (x.kind !== "file") { const k = labelKey(x); if (!ctx.labelQs.has(k)) ctx.labelQs.set(k, []); ctx.labelQs.get(k).push(x); }
     ctx.siblings = qs.map((x) => x.label);
     const fresh = qs.filter((d) => !handled.has(`${d.label}|${d.kind}|${d.name}`));
     if (!fresh.length) break;
@@ -856,7 +1115,11 @@ async function fillForm(page, ctx0) {
       entry.source = dec.source;
       if (before.filled && d.kind !== "file" && dec.status !== "fill") { entry.status = "prefilled"; continue; }
       if (dec.status === "skip") { entry.status = "skipped"; entry.reason = dec.reason; continue; }
-      if (dec.status === "ask") { entry.status = "needs_user"; entry.reason = dec.reason; needsUser.push({ label: d.label, reason: dec.reason, kind: d.kind, ...(d.options ? { options: d.options.map((o) => o.label).slice(0, 40) } : {}) }); continue; }
+      // A dropdown whose options only show once opened is read for them (comboOptions), so the question goes back with what it offers.
+      if (dec.status === "ask" && d.kind === "combobox" && !d.options && !d.phoneCountry && !d.place) { const o = await comboOptions(page, d); if (o.length) d.options = o.map((label, i) => ({ i, label })); }
+      // A number box or a slider goes back with its own bounds (what the person may answer), read from the page.
+      const bounds = dec.status === "ask" && (d.inputType === "range" || d.inputType === "number") ? await page.locator(sel(d.q)).first().evaluate((e) => ({ input: e.type, ...(e.min !== "" ? { min: e.min } : {}), ...(e.max !== "" ? { max: e.max } : {}) })).catch(() => null) : null;
+      if (dec.status === "ask") { entry.status = "needs_user"; entry.reason = dec.reason; needsUser.push({ label: d.label, reason: dec.reason, kind: d.kind, ...(bounds || {}), ...(d.options ? { options: d.options.map((o) => o.label).slice(0, 40) } : {}) }); continue; }
       let r;
       // Once the board has re-rendered (below), a question read before it is looked up again first, not waited on.
       if (ctx.retagged && !(await page.$(sel(d.q)).catch(() => null))) {
@@ -959,20 +1222,38 @@ async function recheckFilled(page, filled, ctx0, { settleMs = 300 } = {}) {
   ctx.facts = factsFrom(ctx.facts, ctx.answers);
   const settle = async () => { await page.waitForLoadState("networkidle", { timeout: 3000 }).catch(() => {}); await page.waitForTimeout(settleMs); };
   const empty = (h) => h.gone || h.held === null || h.held === undefined || (Array.isArray(h.held) ? h.held.length === 0 : String(h.held).trim() === "");
-  const dropped = async () => { const held = await heldNow(page, filled, { menus: false }); return filled.filter((f, i) => empty(held[i] || { gone: true })); };
+  // A phone box whose widget reset itself to a bare dial code ("+31": Recruitee's phone widget falls back to its own country after the
+  // page re-renders, CI 44021741347: 13 held-out postings value_changed_by_page) holds no number at all: the approved phone was
+  // dropped, and is set once more and read back by its digits, as any dropped value.
+  const bareDial = (f, h) => isPhone(f.d, f.value) && !Array.isArray(h.held) && /^\s*\+?\s*\d{1,4}\s*$/.test(String(h.held ?? "")) && digitsOf(h.held).length < 5 && digitsOf(f.value).length >= 7;
+  const dropped = async () => { const held = await heldNow(page, filled, { menus: false }); return filled.filter((f, i) => empty(held[i] || { gone: true }) || bareDial(f, held[i] || {})); };
   await settle();
   let lost = await dropped();
   if (!lost.length) return [];
+  // Review of the rs-11 split (probe p11-phone-reset-country, 2026-11-17): a phone box its widget reset to a bare dial code is set
+  // again only to be read back as exactly the approved number: its digits with their own country code, or its national digits beside
+  // the approved dial code that the widget itself shows (fillText's own readback). A re-set that reads back as anything else (the
+  // widget kept its own country and stripped the approved code) is not the approved phone: it stays lost and the run stops, named.
+  const heldBefore = await heldNow(page, lost, { menus: false }).catch(() => []);
+  const reset = new Set(lost.filter((f, i) => bareDial(f, heldBefore[i] || {})));
+  const unsure = [];
   const qs = await page.evaluate(EXTRACT).catch(() => []);
   for (const f of lost) {
     if (!["text", "textarea", "select"].includes(f.kind)) continue;
     const now = qs.find((x) => x.label === f.d.label && x.kind === f.d.kind && x.name === f.d.name);
     if (!now) continue;
     let r; try { r = await doFill(page, now, { status: "fill", value: f.value, source: f.source }, ctx); } catch { r = { ok: false }; }
-    if (r.ok) { f.d = now; f.refilled = true; }
+    if (r.ok) { f.d = now; f.refilled = true; } else if (reset.has(f)) unsure.push(f);
   }
   await settle();
   lost = await dropped();
+  // Read again once the page settled (a widget that strips the code does it a moment after the input): exact digits, or the shown code.
+  const reHeld = reset.size ? await heldNow(page, [...reset], { menus: false }).catch(() => []) : [];
+  for (const [i, f] of [...reset].entries()) {
+    const h = reHeld[i] || {}, now = Array.isArray(h.held) ? h.held.join(" ") : String(h.held ?? "");
+    if (!(digitsOf(now) && digitsOf(now) === digitsOf(f.value)) && !(await phoneSame(page, f.d, f.value, now))) unsure.push(f);
+  }
+  for (const f of unsure) if (!lost.includes(f)) lost.push(f);
   return lost.map((f) => f.label);
 }
 // Round 2 (review of #818), item 10: an option in a placeholder's words, or a disabled one, is no answer, whatever its value
@@ -986,6 +1267,7 @@ const isPlaceholderOption = (text, disabled) => !!disabled || PLACEHOLDER_OPTION
 // A box the board re-rendered (its tag gone) is found again as recheckFilled finds it; a place the fill chose from the board's own
 // list is the same place by the fill's own rule (holdsApproved, with the confirmed facts).
 async function driftedFills(page, filled, facts = {}) {
+  if (facts && facts.country && !PAGE_FACTS.has(page)) PAGE_FACTS.set(page, facts);
   const typed = filled.filter((f) => ["text", "textarea"].includes(f.kind) && f.source !== "resume");
   if (!typed.length) return [];
   const held = await heldNow(page, typed, { menus: false });
@@ -999,7 +1281,11 @@ async function driftedFills(page, filled, facts = {}) {
     if (isPhone(f.d, f.value) && await phoneSame(page, f.d, f.value, now)) continue;
     // Round 3: a phone box that reformats on blur ("+1 415 555 0100" shown as "(415) 555-0100") holds the same number when its
     // digits are the approved ones, less only the approved number's own country code. Any other digit refuses.
-    if (isPhone(f.d, f.value)) { const cc = /^\s*\+(\d{1,3})[\s\-.(]/.exec(String(f.value)), want = digitsOf(f.value), got = digitsOf(now); if (got && (got === want || (cc && want === cc[1] + got))) continue; }
+    // Review of the rs-11 split (probes p11, p11b) and its delta review (p00-phone-country-variants, 2026-11-17): the national digits
+    // alone are the approved number only with positive evidence of the approved code (phoneSame, onlyRunnerFields); otherwise the
+    // employer may join another country with them (+31 312 555 0100), a number the person never approved.
+    if (isPhone(f.d, f.value)) { const cc = /^\s*\+(\d{1,3})[\s\-.(]/.exec(String(f.value)), want = digitsOf(f.value), got = digitsOf(now);
+      if (got && (got === want || (cc && want === cc[1] + got && ((await phoneSame(page, f.d, f.value, now)) || ((await noCountryNotion(page, f.d)) && (await onlyRunnerFields(page, f.d, filled.map((x) => x.d && x.d.q))) && !(await postsOtherCountry(page, f.d, cc[1]))))))) continue; }
     out.push(f.label);
   }
   return out;
@@ -1020,4 +1306,4 @@ function holdsApproved(f, want, facts = {}) {
   if (key === "state") return !matchState([held], want).error;
   return false;
 }
-module.exports = { PLACEHOLDER_OPTION, isPlaceholderOption, driftedFills, isHoneypot, MARK_SIGNIN, heldNow, recheckFilled, holdsApproved, factsFrom, fillForm, matchOption, matchPlace, matchState, countryNames, phoneCountryMatch, factKey, factValue, answerFor, decide, labelCounts, labelKinds, norm, EXTRACT, STATE, DECLINE };
+module.exports = { rowsOtherCountry, nationalOnly, digitsOf, resumeSetsOf, PLACEHOLDER_OPTION, isPlaceholderOption, driftedFills, isHoneypot, MARK_SIGNIN, heldNow, recheckFilled, holdsApproved, factsFrom, fillForm, matchOption, matchPlace, matchState, countryNames, phoneCountryMatch, factKey, factValue, answerFor, decide, labelCounts, labelKinds, norm, EXTRACT, STATE, DECLINE };

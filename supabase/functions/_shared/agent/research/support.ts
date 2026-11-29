@@ -254,8 +254,13 @@ const one = (w: string) => w.toLowerCase().replace(/(?<=[a-z]{3})(?:es|s)$/, (m,
 // A count stays a count: "only one in Chicago", "one posting", "one of them", "one employer's".
 const PRONOUN_ONE_BEFORE = /(?<![\p{L}])(?:only|just|exactly|about|around|roughly|over|under|nearly|almost|least|most|than|of|and|or|to|by|no|any|every|each)\s*$/iu;
 const PRONOUN_ONE_AFTER = /^(?:\s*(?:[,.;:!?)]|$)|\s+(?:in|at|from|for|with|that|which|you|i|is|was|isn't|wasn't|has|looks|sounds|seems)(?![\p{L}]))/iu;
-const pronounOneAt = (all: string, off: number, w: string) => w.toLowerCase() === "one" && /\p{L}[\p{L}'’-]*\s+$/u.test(all.slice(0, off)) &&
-  !PRONOUN_ONE_BEFORE.test(all.slice(0, off)) && PRONOUN_ONE_AFTER.test(all.slice(off + w.length));
+// (review of #891: read in a bounded window either side, so the scan stays linear in the text's length)
+const ONE_WINDOW = 48;
+const pronounOneAt = (all: string, off: number, w: string) => {
+  if (w.toLowerCase() !== "one") return false;
+  const before = all.slice(Math.max(0, off - ONE_WINDOW), off), after = all.slice(off + w.length, off + w.length + ONE_WINDOW);
+  return /\p{L}[\p{L}'’-]*\s+$/u.test(before) && !PRONOUN_ONE_BEFORE.test(before) && PRONOUN_ONE_AFTER.test(after);
+};
 const numerals = (t: string) => t.replace(NUMWORD, (w, off: number, all: string) => { if (pronounOneAt(all, off, w)) return w; const p = w.toLowerCase().split(/[- ]/); return String(p.reduce((n, x) => n + (TENS[x] ?? UNITS[x] ?? 0), 0)); });
 // owners: for each number, the name written nearest before it in the same text (a run of capitalised words that is not the
 // text's own first word), or null: "Jane Street interns $6,000" makes $6,000 Jane Street's. years: the years used as years.

@@ -671,10 +671,21 @@ async function fillChoice(page, d, value, multi) {
         // else (a banner, a dialog, another control) is reported, never clicked.
         // Centred in the window, so a bar fixed to the page's top or bottom (a cookie notice) is not over it.
         await loc.evaluate((e) => e.scrollIntoView({ block: "center", inline: "nearest" })).catch(() => {});
-        const hit = await loc.evaluate((e) => { const r = e.getBoundingClientRect(), w = e.closest("[role=radio], [role=checkbox]"), h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        const hitTest = () => loc.evaluate((e) => { const r = e.getBoundingClientRect(), w = e.closest("[role=radio], [role=checkbox]"), h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
           // What is on top is this option's own (inside it, or the option's own box that holds no other option).
           const own = w && h && (w.contains(h) || (h.contains(w) && h.querySelectorAll("[role=radio], [role=checkbox]").length === 1 && !h.querySelector("button, a[href], select, textarea, input:not([type=radio]):not([type=checkbox])")));
           return !h ? "nothing" : own ? "own" : `${h.tagName.toLowerCase()}.${String(h.className || "").slice(0, 40)} ${h.contains(w) ? "around" : w && w.parentElement && w.parentElement.contains(h) ? "beside" : "elsewhere"} "${String(h.innerText || "").replace(/\s+/g, " ").trim().slice(0, 40)}"`; }).catch(() => "unreadable");
+        let hit = await hitTest();
+        // r13 strict run (Workable, 3 forms): what lay over the option was an earlier question's own list left open ("Business
+        // level", a language-level dropdown) while its box kept the focus. The focus is taken off that box (a list closes when its
+        // box loses focus; nothing is chosen, pressed or sent, and no key is pressed), then the point is read once more; anything
+        // still over the option is reported, never clicked.
+        if (/ elsewhere /.test(hit)) {
+          await page.evaluate(() => { const a = document.activeElement; if (a && a !== document.body && typeof a.blur === "function") a.blur(); }).catch(() => {});
+          await page.waitForTimeout(150);
+          await loc.evaluate((e) => e.scrollIntoView({ block: "center", inline: "nearest" })).catch(() => {});
+          hit = await hitTest();
+        }
         if (hit !== "own") return { ok: false, reason: "option_covered", detail: `drawn there: ${hit}` };
       }
       await loc.click(d.drawn ? { force: true, timeout: 5000 } : {});

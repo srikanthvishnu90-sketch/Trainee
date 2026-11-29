@@ -130,7 +130,12 @@ export const CARD_ANSWER_INTENT = "career_apply_card_answer";
 // database's push takes at most 8 until builder A's D-MS-2 migration. It is a size for one text, never a limit on what
 // one yes approves: "show my applications" shows the whole batch (batchFor) and one yes approves all of it.
 export const MAX_PER_CARD = 8;
-export const YES_WINDOW_MS = 10 * 60_000; // D-031: a text yes counts only this long after the card was shown
+// D-109 (owner, 2026-11-29, "Yes, up to 24 hours if unchanged"; amends D-031's 10 minutes): a text yes counts up to 24 hours after
+// the card was shown, and after the first 10 minutes only while nothing on it changed and no posting on it closed (the database's
+// career_apply_card_answer_for, 20261129140000, decides; a changed card refuses the yes as card_stale and a fresh card is shown).
+export const CARD_YES_WINDOW_MS = 24 * 3600_000;
+// D-031's 10 minutes, still the window of every other texted yes that reads it (the apply-all offer, a contact card, the rules).
+export const YES_WINDOW_MS = 10 * 60_000;
 export const CARD_CHAR_BUDGET = 1600; // one pushed card with two or more applications stays under this
 export const CARD_HARD_LIMIT = 4000; // one application alone may go up to the outbox's limit, never cut
 // D-MS-2: the batch shown on "show my applications" is paged into messages of at most PAGE_CHARS for reading (one text
@@ -544,7 +549,7 @@ const HOW = (count: number) =>
     : `Reply "yes" to send all ${count} exactly as shown, "yes except 3" or "only 1, 2" to send some, or "no" to send none.`;
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 export const HOLD_TEXT = (count: number) =>
-  `Okay, holding: nothing was approved and nothing was sent. When you're ready, ${lowerFirst(HOW(count))} A text yes counts within 10 minutes of the card; after that, say "show my applications" for a fresh one.`;
+  `Okay, holding: nothing was approved and nothing was sent. When you're ready, ${lowerFirst(HOW(count))} A text yes counts for up to a day after the card, as long as nothing on it changed; after that, say "show my applications" for a fresh one.`;
 // R10 fix 12: a wording approval keeps the answers as shown and approves nothing else; an open required question stays open.
 export const WORDING_TEXT = (count: number, open: { label: string; company: string | null }[], unread = false) =>
   `I'll keep the wording exactly as shown. That is not a yes to send, and it answers none of the form's questions: nothing was submitted.` +
@@ -767,14 +772,14 @@ export async function cardTurn(
     return waiting(`That leaves nothing on this card to approve, so nothing was approved. Say "no" to decline all ${total}, or ${lowerFirst(HOW(total))}`, "nothing_left");
   }
   // D-031 (the owner, 2026-10-22 5:09 PM: one yes handles a batch of submissions) and D-MS-1 (2026-10-27): a yes to this
-  // card, within 10 minutes of its showing, approves exactly the applications it names in one call, each by the payload
+  // card, within 10 minutes of its showing (D-109: up to 24 hours while nothing on it changed), approves exactly the applications it names in one call, each by the payload
   // hash the card carries (career_apply_card_answer_as: an item that changed since is refused by name and the rest go
   // on; the card is single-use). The yes approves and never sends: the person's own worker claims and finishes. A "no"
   // declines at any time: declining sends nothing.
-  if (approve.length && Date.parse(card.shown_at) < o.now - YES_WINDOW_MS) {
+  if (approve.length && Date.parse(card.shown_at) < o.now - CARD_YES_WINDOW_MS) {
     return {
       reply:
-        `That card was shown more than 10 minutes ago, so a text yes can't approve it; nothing was sent. Say "show my applications" for a fresh card, or tap Approve in the app.`,
+        `That card was shown more than a day ago, so a text yes can't approve it; nothing was sent. Say "show my applications" for a fresh card, or tap Approve in the app.`,
       status: "stale_card",
     };
   }
@@ -808,9 +813,10 @@ export async function cardTurn(
       };
     }
     if (/card_stale/.test(msg)) {
+      // D-109: a late yes to a card where something changed (an application's answers, or a posting closed) approves nothing.
       return {
         reply:
-          `That card was shown more than 10 minutes ago, so a text yes can't approve it; nothing was sent. Say "show my applications" for a fresh card, or tap Approve in the app.`,
+          `Something on that card changed since I showed it (an application's answers, or a posting closed), so a text yes can't approve it; nothing was sent. Say "show my applications" for a fresh card, or tap Approve in the app.`,
         status: "stale_card",
       };
     }

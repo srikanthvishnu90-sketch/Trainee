@@ -8,7 +8,7 @@
 //                     batches need nothing; the batch is admitted against the limits up front.
 // The worker (WO-009b) fills exactly the prepared fields by name, reads each back, and classifies the outcome here.
 import { overStatedLimit } from "./length_limit.ts";
-import { answerKey, AUTH_FACTS, BIRTH_DATE, declineOption, FOREIGN, HONEYPOT, mapQuestion, NAMES_US, norm as normQuestion, PAY_HISTORY_ASKED, payRangeAsked, RELATIVE_PLACE, salaryExpectationAsked } from "./question_map.ts";
+import { answerKey, AUTH_FACTS, BIRTH_DATE, PASSWORD_COMPANION, SINGLE_URL, declineOption, FOREIGN, HONEYPOT, mapQuestion, NAMES_US, norm as normQuestion, PAY_HISTORY_ASKED, payRangeAsked, RELATIVE_PLACE, salaryExpectationAsked } from "./question_map.ts";
 import { rowAnswerKey } from "./row_answer.ts";
 import { chooseOption, levelOption, usCitizenChoice, yesNoFromFact, yesNoOf } from "./answer_options.ts";
 import { type PlacePart, postingAtHome, postingCountry, postingPlaces, STATE_NAMES } from "./posting_place.ts";
@@ -493,6 +493,11 @@ export function distinctOptions(f: FormField): FormField {
   if (new Set(values).size === values.length) return f;
   return { ...f, options: f.options.map((o) => (values.filter((v) => v === o.value).length > 1 ? { ...o, value: o.label } : o)) };
 }
+// Review of #892 (B1): a stated citizenship counts as a US citizenship only when it is that and nothing else ("United States",
+// "US", "U.S.A.", "America": the anchored form of posting_place.ts NAMES_US). Text that merely names the US ("India; US status:
+// F-1 OPT", "US permanent resident", "not a US citizen") is not one. Used where a US citizen's own rights answer a question.
+const US_CITIZENSHIP = /^(?:us|u\.s\.?|usa|u\.s\.a\.?|united states(?: of america)?|america)$/i;
+const usCitizen = (answers: Record<string, Answer>) => !!answers.citizenship && US_CITIZENSHIP.test(String(answers.citizenship.value ?? "").trim());
 function authorizedWithoutSponsorship(answers: Record<string, Answer>): Answer | null {
   const w = answers.work_authorization, sp = answers.sponsorship;
   if (!w || !sp) return null;
@@ -572,16 +577,20 @@ function byMeaning(f: FormField, company: string, answers: Record<string, Answer
   } else if (m.fact === "work_authorization" && /\bpermanent\b/i.test(askedPart(f.label))) {
     // WO-059 (sample H, Viget): a permanent right to work in the US is a citizen's or a permanent resident's; a stated
     // authorization does not say it is permanent. Only a stated US citizenship answers it here.
-    if (!(answers.citizenship && NAMES_US.test(String(answers.citizenship.value))) || postingCountry(posting) === "abroad") return null;
-    a = { value: "Yes", factId: answers.citizenship.factId };
+    // Review of #892 (B1): the citizenship must be exactly a US one (usCitizen, anchored), and a stated "no" to authorization
+    // is never overridden by it: asked.
+    if (!usCitizen(answers) || yesNoOf(String(answers.work_authorization?.value ?? "")) === "no" || postingCountry(posting) === "abroad") return null;
+    a = { value: "Yes", factId: answers.citizenship!.factId };
   } else if (m.fact === "work_authorization" && !f.options.length && /\b(what|which) countr(y|ies)\b/i.test(askedPart(f.label))) {
     // r13 apply lane (mass-apply-outcomes A/greenhouse-elastic-8148720#11): "In what countries do you have the unrestricted
     // right to work?" names countries, never a yes. A stated US citizenship, a stated authorization (yes) and no
     // sponsorship need (no) answer it with the person's own citizenship ("United States"): a citizen's right is
     // unrestricted. Anyone else (authorized on a visa, a citizen of another country, a need left unstated) is asked.
-    const citizen = answers.citizenship && NAMES_US.test(String(answers.citizenship.value));
-    if (!citizen || !authorizedWithoutSponsorship(answers) || postingCountry(posting) === "abroad") return null;
-    return { value: String(answers.citizenship!.value), factId: answers.citizenship!.factId };
+    // Review of #892 (B1): authorizedWithoutSponsorship returns a "No" answer (truthy) when authorization is no or sponsorship
+    // is yes, so its value must be "Yes"; the citizenship must be exactly a US one (usCitizen, anchored); and what is filled is
+    // "United States", never the citizenship's own text.
+    if (!usCitizen(answers) || authorizedWithoutSponsorship(answers)?.value !== "Yes" || postingCountry(posting) === "abroad") return null;
+    return { value: "United States", factId: answers.citizenship!.factId };
   } else if (m.kind === "screen") {
     const pref = PREFERENCE[m.fact] ? answers[PREFERENCE[m.fact]] : answers[m.fact];
     // Only a plain yes or no from the person answers a question about this job; "3 days" is not "5 days a week".
@@ -731,6 +740,9 @@ function asksYesNo(t: string): boolean {
 }
 export function fitsField(f: FormField, value: string, ownAnswer = false): boolean {
   if (typedFieldProblem(f, value)) return false;
+  // Review of #892 (B2): a link question that names a password only as an optional companion takes a single URL and nothing
+  // else; an answer carrying anything more (a password after the link) is never filled and stays asked.
+  if (PASSWORD_COMPANION.test(String(f.label ?? "")) && !SINGLE_URL.test(String(value).trim())) return false;
   // An exact personal answer may be a terse "No" in an ordinary free-text box. Keep its words; only its explicit
   // numeric/date shape is imposed here. Derived answers still pass the semantic checks below.
   // Item 19 (owner, 2026-10-21): a box that asks for a graduation, class or end year takes only an answer that states one.

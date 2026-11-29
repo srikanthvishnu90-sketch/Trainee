@@ -307,6 +307,10 @@ const FUNCTION_OPENER = (w: string) => { const x = w.replace(/['’]s$/, ""); re
 const INDEFINITE = /^(?:nothing|nobody|none|noone|no-one|neither|either|everything|everyone|everybody|something|someone|somebody|anything|anyone|anybody|nowhere|everywhere|somewhere|anywhere)$/i;
 // (round 9: an imperative opener, never a quantifier, an auxiliary or a discourse word: "Apply early" is advice; "Most interns…",
 // "Also, interns…" are not)
+// R13 (dev H022: "Is that right?" after the facts it saved, asked to the judge as a claim and dropped): a bare confirmation question
+// states nothing; only these words, nothing else in the sentence.
+const CONFIRM_Q = /^(?:(?:is|does|did|was)\s+(?:that|this|it|all\s+(?:of\s+)?that)\s+(?:still\s+)?(?:sound\s+|look\s+|seem\s+)?(?:right|correct|accurate|ok|okay|good)|(?:sound|look)s?\s+(?:right|good|ok|okay)|right|correct|ok|okay|did\s+i\s+get\s+(?:that|it|this)\s+right|have\s+i\s+got\s+(?:that|it|this)\s+right)\s*\?$/iu;
+const PURPOSE_LEAD = /^to\s+[\p{L}' -]{2,60},\s+(?=\p{L})/iu;
 const LIST_LEAD = /^(?:(?:next|then|first|second|third|after\s+that|finally|also|and|last)[,:]?\s+)+/iu;
 export const instructionShape = (t: string) => {
   const b = bare(t).trim(), x = b.replace(LIST_LEAD, "").trim(), w = /^[\p{L}']+/u.exec(x)?.[0] ?? "";
@@ -578,7 +582,8 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
   // (R13, WA-1 C9/C15/C23, SUPPORT-DROPS f4: advice in the first person, "I'd keep practicing Python out loud", "I would start with
   // the PayPal posting", "My advice: lead with Pixelforge", is the imperative it frames; it relaxes only what evidence it needs, and
   // the judge still reads every fact inside it, as for any advice)
-  const plain = (t: string) => plain0(t) || ((m) => !!m && plain0(t.trim().slice(m[0].length).replace(/^\p{Ll}/u, (c) => c.toUpperCase())))(ADVICE_FRAME.exec(t.trim()));
+  // (R13, dev H022: "To watch for openings, say \"watch data analyst roles in [your city]\"." is the imperative after its purpose)
+  const plain = (t: string) => plain0(t) || ((m) => !!m && plain0(t.trim().slice(m[0].length).replace(/^\p{Ll}/u, (c) => c.toUpperCase())))(PURPOSE_LEAD.exec(t.trim())) || ((m) => !!m && plain0(t.trim().slice(m[0].length).replace(/^\p{Ll}/u, (c) => c.toUpperCase())))(ADVICE_FRAME.exec(t.trim()));
   // (R13: an offer after a clause about a time still to come, "Once you've applied, I can track it for you.", is the offer it is; the
   // judge still reads the whole sentence)
   // (R13, WA-1 C11, SUPPORT-DROPS f3: a question to the person that is not plain, "Can you legally work in the U.S. without
@@ -611,7 +616,7 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
     // (S3 r12i, review of ad294137c: an outcome said of them in other words, "you heard back", "you got the job", "you're a finalist",
     // "you're moving to the final round", "they reached out to you", "you applied"; strictly additive: it only ever refuses a sentence)
     if (/\p{L}/u.test(text) && !own.has(text) && aboutThem(text) && OUTCOME_THEM.test(notYet(text)) && !/\?\s*["'”’)]*\s*$/.test(text)) { fail(a, b, text, "it states an outcome for the person, which nothing this turn holds"); return carryPast(text); }
-    if (!/\p{L}/u.test(text) || own.has(text) || noClaim(text) || personQuestion(text, allowed) || countedQuestion(text)) return carryPast(text);
+    if (!/\p{L}/u.test(text) || own.has(text) || noClaim(text) || personQuestion(text, allowed) || countedQuestion(text) || CONFIRM_Q.test(text.trim())) return carryPast(text);
     if (rec(text) === true) return carryPast(text);
     // The record's verdict comes before the plain-sentence rule: a sentence about the record that the record contradicts fails.
     if (rec(text) === false) { failures.push({ sentence: text, reason: "it is not what the person's record holds" }); bad.add(`${a}:${b}`); return; }

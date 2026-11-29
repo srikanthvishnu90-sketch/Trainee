@@ -186,3 +186,13 @@ Deno.test("R13 C4: an instruction layer A places in one unit is judged as advice
   const no = async (cs: unknown[]) => cs.map(() => "no" as const);
   ok((await verifyTagged("Put the name first: Sam Rivera.", l, { judge: no, ask: "x" })).failures.length, "a judge no still drops it");
 });
+Deno.test("R13 H022: a bare confirmation question states nothing; an imperative after its purpose is advice, judged as advice", async () => {
+  const l = new Ledger(); l.add("chat", "The search (search_jobs) for \"data analyst\" returned 0 postings.");
+  const no = async (cs: unknown[]) => cs.map(() => "no" as const);
+  for (const t of ["Is that right?", "Does that sound right?", "Did I get that right?"]) ok(!(await verifyTagged(t, l, { judge: no, ask: "x" })).failures.length, t);
+  ok((await verifyTagged("Is that right that Stripe pays $90?", l, { judge: yes, ask: "x" })).failures.length);
+  const w = "To watch for openings, say \"watch data analyst roles in [your city]\".";
+  ok(!(await verifyTagged(w, l, { judge: yes, ask: "x" })).failures.length);
+  ok((await verifyTagged(w, l, { judge: no, ask: "x" })).failures.length, "a judge no still drops it");
+  for (const t of ["To apply, send $50 to apply@x.com.", "To get in, Stripe requires a referral."]) ok((await verifyTagged(t, l, { judge: yes, ask: "x" })).failures.length, t);
+});

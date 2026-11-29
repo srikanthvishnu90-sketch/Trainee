@@ -246,9 +246,16 @@ const CONT = /^\s+(ago|after|before|later|earlier|prior|since|less|more|apart|ol
 const PERIOD_AS: Record<string, string> = { hr: "hour", hrs: "hour", hourly: "hour", daily: "day", wk: "week", weekly: "week", mo: "month", monthly: "month", yr: "year", yrs: "year", yearly: "year", annually: "year", annum: "year", annual: "year" };
 const CUR_WORD = /^\s*\(?((?:(?:us|u\.s\.|canadian|australian|singapore|hong kong|new zealand)\s+)?(?:dollars?|pounds?|euros?|yen|yuan|won|rupees?|francs?|pesos?)|[A-Z]{3}(?![\p{L}])|canadian|australian)\)?/u;
 const NUM = /(?<![\p{L}\p{N}.,])(?:(?<=^|[\s(])([-+−]|minus\s))?(?:((?<![\p{L}])[A-Z]{1,3}\s?\$|[$€£¥₹₩])\s?)?(\d[\d,]*(?:\.\d+)?|\.\d+)([\p{L}%+]+(?:-[\p{L}]+)*|-[\p{L}]+(?:-[\p{L}]+)*)?/gu;
+const PAY_NOUN = /^(?:range|rate|pay|wage|salary|band|figure|amount)$/i;
 const one = (w: string) => w.toLowerCase().replace(/(?<=[a-z]{3})(?:es|s)$/, (m, o: number, all: string) => /(?:ss|us)$/.test(all) ? m : "");
 // A number written in words becomes the numeral: "five thousand" -> "5 thousand", "twenty-one" -> "21".
-const numerals = (t: string) => t.replace(NUMWORD, (w) => { const p = w.toLowerCase().split(/[- ]/); return String(p.reduce((n, x) => n + (TENS[x] ?? UNITS[x] ?? 0), 0)); });
+// R13 (WA-1 C22): "one" as a pronoun, "the PayPal one in Chicago", "the remote one", "that one", counts nothing: it is read as a word.
+// A count stays a count: "only one in Chicago", "one posting", "one of them", "one employer's".
+const PRONOUN_ONE_BEFORE = /(?<![\p{L}])(?:only|just|exactly|about|around|roughly|over|under|nearly|almost|least|most|than|of|and|or|to|by|no|any|every|each)\s*$/iu;
+const PRONOUN_ONE_AFTER = /^(?:\s*(?:[,.;:!?)]|$)|\s+(?:in|at|from|for|with|that|which|you|i|is|was|isn't|wasn't|has|looks|sounds|seems)(?![\p{L}]))/iu;
+const pronounOneAt = (all: string, off: number, w: string) => w.toLowerCase() === "one" && /\p{L}[\p{L}'’-]*\s+$/u.test(all.slice(0, off)) &&
+  !PRONOUN_ONE_BEFORE.test(all.slice(0, off)) && PRONOUN_ONE_AFTER.test(all.slice(off + w.length));
+const numerals = (t: string) => t.replace(NUMWORD, (w, off: number, all: string) => { if (pronounOneAt(all, off, w)) return w; const p = w.toLowerCase().split(/[- ]/); return String(p.reduce((n, x) => n + (TENS[x] ?? UNITS[x] ?? 0), 0)); });
 // owners: for each number, the name written nearest before it in the same text (a run of capitalised words that is not the
 // text's own first word), or null: "Jane Street interns $6,000" makes $6,000 Jane Street's. years: the years used as years.
 export interface Hard { numbers: string[]; quant: string[]; names: string[][]; first: string | null; owners: (string | null)[]; years: string[] }
@@ -282,7 +289,9 @@ export function hardParts(text: string, read: (s: string) => string = (s) => s):
     if (!period) { const a = /^\s+(?:[\p{L}-]+\s+){1,3}(?:per|an?|each)\s+(hour|day|week|month|year)(?![\p{L}])/iu.exec(rest); if (a) period = a[1].toLowerCase(); }
     // Round 9 (measurement: "$3,000 monthly housing stipend" stood for "$3,000 monthly relocation bonus"): a period written as an
     // adjective is read with the noun it qualifies.
-    if (per && /ly$/i.test(per[1])) nouns = (/^((?:\s+[\p{L}][\p{L}'-]*){0,2})/u.exec(rest)?.[1] ?? "").trim().split(/\s+/).filter((w) => w && contentWords(w).size).slice(0, 2).map(one).join(" ");
+    // (R13, WA-1 C22: "the posted $28-$49 hourly range" is the posting's "$28- $49 Hourly": a word for the figure itself, range, rate,
+    // pay, wage, salary, band, figure or amount, qualifies nothing; any other noun is still read, "housing stipend" is not "bonus")
+    if (per && /ly$/i.test(per[1])) nouns = (/^((?:\s+[\p{L}][\p{L}'-]*){0,2})/u.exec(rest)?.[1] ?? "").trim().split(/\s+/).filter((w) => w && contentWords(w).size).slice(0, 2).map(one).filter((w, k, ws) => !(PAY_NOUN.test(w) && k === ws.length - 1)).join(" ");
     const year = !m[1] && !m[2] && !glued && !code && !period && /^(?:19|20)\d\d$|^2100$/.test(digits) && YEAR_PRE.test(t.slice(0, start));
     // What a bare count counts: the next two words, as written ("300 summer interns"); none when it counts nothing named.
     if (!cur && !code && !period && !year) nouns = (/^((?:\s+[\p{L}][\p{L}'-]*){0,2})/u.exec(rest)?.[1] ?? "").trim().split(/\s+/).filter(Boolean).reduce((a: string[], w, k) => a.length === k && contentWords(w).size ? [...a, one(w)] : a, []).join(" ");

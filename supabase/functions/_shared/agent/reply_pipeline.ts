@@ -787,6 +787,8 @@ export interface PipelineOut { text: string; repaired: boolean; dropped: Failure
 // Round 9 of #849 (B5): a hard cap on the judge per reply. Each verification pass puts all its new claims in ONE call (verifyTagged);
 // across the passes of a reply (the draft settled, the repair settled, a length rewrite) at most this many calls and claims are made
 // (trunk's decide: 2 calls of 8 claims for one reply). Past the cap a claim is not asked and counts as "no": it fails closed.
+// (R13: lines joined as sentences: a line that ends in a stop runs on with a space, as before; one that does not keeps its line break)
+const flowLines = (t: string) => t.split(/\n+/).map((l) => l.trim()).filter(Boolean).reduce((acc, l) => !acc ? l : /[.!?:;"”')\]]$/.test(acc) ? `${acc} ${l}` : `${acc}\n${l}`, "");
 export const REPLY_JUDGE_MAX_CALLS = 4, REPLY_JUDGE_MAX_CLAIMS = 32;
 export async function runReplyPipeline(draft: string, ledger: Ledger, o: { judge?: SupportJudge | null; repair?: RepairModel | null; own?: string[]; onRecord?: (s: string) => boolean | null;
   ask: string; contracts?: Contract[]; maxChars?: number; answers?: (text: string) => boolean; names?: string[]; said?: string[] }): Promise<PipelineOut> {
@@ -848,18 +850,21 @@ export async function runReplyPipeline(draft: string, ledger: Ledger, o: { judge
       const firstFailed = v1.failures.length && tagsOf(splitSentences(String(draft).split("\n")[0] ?? "")[0] ?? "").text === v1.failures[0].sentence;
       // Review of #849: the repair returns only the fixed sentences, so it never replaces what stood (a one-sentence repair wiped the
       // verified answer). A length overrun is handled below by dropping whole sentences from the end.
-      const fresh = [...new Set(String(out).split("\n").flatMap((l) => splitSentences(l)).map((x) => x.trim()).filter((x) => x && !text.includes(tagsOf(x).text)))].join(" ");
+      // (R13, WA-1 C4: the repair's lines are its sentences; an unpunctuated line, "Start with your name, Sam Rivera", joined to the
+      // next by a space became one claim, "Sam Rivera Add your phone …", that no unit holds. Each line is verified as its own piece,
+      // and sent on its own line when it ends without a stop)
+      const fresh = [...new Set(String(out).split("\n").flatMap((l) => splitSentences(l)).map((x) => x.trim()).filter((x) => x && !text.includes(tagsOf(x).text)))].join("\n");
       if (fresh) {
         // Verified where it will be sent: in front of what stood (from no subject), or after it (from the subject it ends on); then
         // the whole is settled again, since what follows the new sentences now refers back to them.
         const v2 = await settle(firstFailed ? `${fresh}\n${v1.tagged}` : `${v1.tagged}\n${fresh}`);
-        const joined = v2.text.replace(/\n+/g, " ").trim();
+        const joined = flowLines(v2.text);
         if (!o.maxChars || len(joined) <= o.maxChars || len(joined) <= len(text)) { text = joined; repaired = true; cites = [...v2.cites]; citeOf = v2.citeOf; dropped = v2.failures; }
         else if (tooLong) {
           // (CodeRabbit on #849: a length repair is a rewrite of what stood: verified on its own, it replaces the overlong text when it
           // fits the limit and still answers; otherwise what stood is cut below as before)
           const v3 = await settle(fresh);
-          const t3 = v3.text.replace(/\n+/g, " ").trim();
+          const t3 = flowLines(v3.text);
           if (t3 && len(t3) <= o.maxChars && len(t3) < len(text) && answersOf(t3)) { text = t3; repaired = true; cites = [...v3.cites]; citeOf = v3.citeOf; dropped = [...v1.failures, ...v3.failures]; }
           else dropped = v2.failures;
         } else dropped = v2.failures;

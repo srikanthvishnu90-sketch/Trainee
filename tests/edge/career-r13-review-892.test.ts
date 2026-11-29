@@ -78,78 +78,27 @@ const LINK_Q = "A design portfolio is required as part of the application proces
 const HELD = ["Portfolio URL and password", "Link and password", "Portfolio link with password", "Please share a link to your portfolio and the password to access it",
   "Design portfolio password (if applicable)", "Password", "Portfolio link and password if applicable"];
 
-Deno.test("B2: only the 'along with a password if applicable' companion wording is exempt; every label asking for the password is held", () => {
-  assertEquals(isIdentityField({ label: LINK_Q }), false);
-  assertEquals(NEVER_BY_TEXT.test(LINK_Q), false);
-  for (const l of HELD) { assertEquals(isIdentityField({ label: l }), true, l); assertEquals(NEVER_BY_TEXT.test(l), true, l); }
+// Review of #892, round 4 (architect): a chat reply cannot be told apart from a link carrying a secret (a password can sit in
+// the path, the fragment, the host or look-alike letters), so a link question that names a password as an optional companion
+// stays never-by-text, as on trunk: it is handed to the person to fill on the form, never asked, saved or filled from chat.
+Deno.test("B2: the companion wording and every label asking for a password are held (never by text)", () => {
+  for (const l of [LINK_Q, ...HELD]) { assertEquals(isIdentityField({ label: l }), true, l); assertEquals(NEVER_BY_TEXT.test(l), true, l); }
 });
 
 const WHOOP = posting("ashby-whoop-1356adce-d85e-41b8-b6fe-14e6866c7aca");
 const LINK = WHOOP.fields.find((x: any) => x.label === LINK_Q);
 const savedFor = (v: string) => ({ [answerKey({ label: LINK.label, type: LINK.type, options: [] }, WHOOP.id)]: { value: v, factId: "T:own:portfolio" } });
-
-Deno.test("B2: the exempt link question is filled with a single URL, and with nothing else", () => {
-  const ok = plan(WHOOP, facts(BASE), savedFor("https://maya.design/portfolio"));
-  assertEquals(ok.fill.find((x) => x.name === LINK.name)?.value, "https://maya.design/portfolio");
-  for (const bad of ["https://maya.design, Hunter22!", "url / Hunter22!", "https://maya.design pw: Hunter22!", "https://maya.design / Hunter22!", "maya.design", "my portfolio is at https://maya.design"]) {
-    const r = plan(WHOOP, facts(BASE), savedFor(bad));
-    assert(!r.fill.some((x) => x.name === LINK.name), `${bad} was filled`);
-  }
-});
-
-Deno.test("B2: a texted answer to it keeps only a single URL; the ask says any password is typed on the form, never in chat", () => {
-  const q = { id: "1", key: "label:x", kind: "fact", label: LINK_Q, type: "text", options: [] } as any;
-  assert(checkAnswer(q, "https://maya.design/portfolio").ok);
-  for (const bad of ["https://maya.design, Hunter22!", "url / Hunter22!", "https://maya.design password Hunter22"]) assertEquals(checkAnswer(q, bad).ok, false, bad);
-  const t = questionsText([q], 1);
-  assert(t && /never send a password in chat/.test(t.text) && /type that on the form yourself/.test(t.text), t?.text);
-  assert(t && !/Just reply with your answer\./.test(t.text));
-});
-
-Deno.test("B2: a held label is never asked by text", () => {
-  for (const l of HELD) assertEquals(questionsText([{ id: "1", key: "label:y", kind: "fact", label: l, type: "text", options: [] } as any], 1), null, l);
-});
-
-// Review of #892, round 2: a password written INTO the address, or carried in its query or fragment, is not a single URL. It is
-// never saved from chat and never filled, even when it was saved some other way; a plain address with an ordinary query stays.
-// (the credential-bearing addresses are built at run time, so no literal one sits in a tracked file: tests/no-secrets.test.cjs)
+// (credential-bearing addresses are built at run time, so no literal one sits in a tracked file: tests/no-secrets.test.cjs)
 const cred = (scheme: string, user: string, pass: string, rest: string) => `${scheme}://${user}${":"}${pass}${"@"}${rest}`;
-const URL_WITH_SECRET = [cred("https", "maya", "Hunter22!", "maya.design"), cred("https", "", "Hunter22", "maya.design/folio"), cred("http", "u", "p", "x.io"), `https://maya.design${"@"}evil.io/x`,
-  "https://maya.design/?password=Hunter22", "https://maya.design/?pass=Hunter22", "https://maya.design/#pw:Hunter22", "https://maya.design/folio?token=abc123",
-  "https://maya.design/?a=1&pwd=Hunter22", "https://maya.design/;key=Hunter22"];
-Deno.test("B2 round 2: an address carrying a credential is never filled", () => {
-  for (const bad of URL_WITH_SECRET) {
-    const r = plan(WHOOP, facts(BASE), savedFor(bad));
-    assert(!r.fill.some((x) => x.name === LINK.name), `${bad} was filled`);
-  }
-  for (const good of ["https://maya.design/portfolio", "https://www.behance.net/maya-r", "http://maya.design/folio#top"]) {
-    const r = plan(WHOOP, facts(BASE), savedFor(good));
-    assertEquals(r.fill.find((x) => x.name === LINK.name)?.value, good, good);
-  }
-});
-Deno.test("B2 round 2: a texted address carrying a credential is never saved", () => {
-  const q = { id: "1", key: "label:x", kind: "fact", label: LINK_Q, type: "text", options: [] } as any;
-  for (const bad of URL_WITH_SECRET) assertEquals(checkAnswer(q, bad).ok, false, bad);
-  assert(checkAnswer(q, "https://maya.design/work").ok);
-});
+const ANY_ANSWER = ["https://maya.design/portfolio", "https://github.com/maya/codebase", cred("https", "maya", "Hunter22!", "maya.design"),
+  "https://maya.design/folio#password-Hunter22", "https://password-Hunter22.maya.design/folio", "https://maya.design/folio/Hunter22",
+  "https://maya.design, Hunter22!", "url / Hunter22!", "https://maya.design/?access_token=x1"];
 
-// Review of #892, round 3: the link is taken by allowlist. No query string, a fragment only as a plain anchor, and no path
-// token that names a secret. Ordinary words that only contain one ("codebase", "keynote", "pinterest") stay.
-const ROUND3_BAD = ["https://maya.design/password/Hunter22", "https://maya.design/pw/Hunter22", "https://maya.design/?access_password=x1",
-  "https://maya.design/?access_token=x1", "https://maya.design/?api_key=x1", "https://maya.design/?share_pw=x1", "https://maya.design/#access_password=x1",
-  "https://maya.design/?accesscode=x1", "https://maya.design/?pass-word=x1", "https://maya.design/?password[]=x1", "https://maya.design/?password%3Dx1",
-  "https://maya.design/?p=Hunter22", "https://maya.design/folio?ref=job", "https://maya.design/access_token/abc", "https://maya.design/accesstoken/abc",
-  `https://maya.design/${"%40"}Hunter22`, "javascript:alert(1)", "data:text/html,hi", "ftp://maya.design/folio"];
-const ROUND3_GOOD = ["https://maya.design/folio", "https://maya.design/folio#top", "https://github.com/maya/codebase", "https://maya.design/keynote-deck",
-  "https://www.pinterest.com/maya/board", "HTTPS://Maya.Design/Work"];
-Deno.test("B2 round 3: the portfolio link is an allowlisted address; anything that could carry a secret stays asked", () => {
+Deno.test("B2: the portfolio-with-password question is never filled, whatever answer was saved", () => {
+  for (const v of ANY_ANSWER) assert(!plan(WHOOP, facts(BASE), savedFor(v)).fill.some((x) => x.name === LINK.name), `filled: ${v}`);
+});
+Deno.test("B2: a texted answer to it is never saved, and it is never asked by text", () => {
   const q = { id: "1", key: "label:x", kind: "fact", label: LINK_Q, type: "text", options: [] } as any;
-  for (const bad of ROUND3_BAD) {
-    assertEquals(checkAnswer(q, bad).ok, false, `saved: ${bad}`);
-    assert(!plan(WHOOP, facts(BASE), savedFor(bad)).fill.some((x) => x.name === LINK.name), `filled: ${bad}`);
-  }
-  for (const good of ROUND3_GOOD) {
-    assert(checkAnswer(q, good).ok, `refused: ${good}`);
-    assertEquals(plan(WHOOP, facts(BASE), savedFor(good)).fill.find((x) => x.name === LINK.name)?.value, good, good);
-  }
+  for (const v of ANY_ANSWER) assertEquals(checkAnswer(q, v).ok, false, `saved: ${v}`);
+  for (const l of [LINK_Q, ...HELD]) assertEquals(questionsText([{ id: "1", key: "label:y", kind: "fact", label: l, type: "text", options: [] } as any], 1), null, l);
 });

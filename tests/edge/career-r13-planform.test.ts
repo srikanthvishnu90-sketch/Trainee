@@ -25,25 +25,27 @@ const plan = (p: any, answers: any, saved: any = {}) => planForm({ userId: "TEST
 const WHOOP = "ashby-whoop-1356adce-d85e-41b8-b6fe-14e6866c7aca";
 const LINK_Q = "A design portfolio is required as part of the application process. Please provide a link to your portfolio below, along with a password if applicable, or upload a file";
 
-Deno.test("a link question that mentions a password only as its companion is no secret field; the password field itself is", () => {
-  assertEquals(isIdentityField({ label: LINK_Q }), false);
-  assertEquals(NEVER_BY_TEXT.test(LINK_Q), false);
+// Review of #892, round 4 (architect): the portfolio question that names a password as an optional companion stays
+// never-by-text, as on trunk. A chat reply cannot be told apart from a link carrying a secret, so the person fills it on the
+// form (a hand-off); it is never asked by text, saved or filled. The password fields themselves stay held too.
+Deno.test("a link question that names a password, even as an optional companion, is held as a secret field", () => {
+  assertEquals(isIdentityField({ label: LINK_Q }), true);
+  assertEquals(NEVER_BY_TEXT.test(LINK_Q), true);
   assertEquals(isIdentityField({ label: "Design portfolio password (if applicable)" }), true);
   assertEquals(isIdentityField({ label: "Password" }), true);
   assertEquals(isIdentityField({ label: "Please enter your password and a link" }), true);
   assertEquals(NEVER_BY_TEXT.test("Create a password"), true);
 });
 
-Deno.test("WHOOP's portfolio link is asked, and once answered the posting is preparable (not held as identity)", () => {
+Deno.test("WHOOP's portfolio-with-password question is held for the person, never asked by text and never filled", () => {
   const p = posting(WHOOP);
   const r = plan(p, answersOf("A"));
-  assert(!r.identity.some((x) => x.label === LINK_Q), "the link question is not held as identity");
-  assert(r.needs.some((n) => n.label.startsWith("A design portfolio is required")), "the link question is asked");
+  assert(r.identity.some((x) => x.label === LINK_Q), "the link question is held for the person");
+  assert(!r.needs.some((n) => n.label.startsWith("A design portfolio is required")), "it is not asked by text");
   const f = p.fields.find((x: any) => x.label === LINK_Q);
   const saved = { [`label:${LINK_Q}`]: { value: "https://example.test/maya-portfolio", factId: "A:own:portfolio" } };
   const again = plan(p, answersOf("A"), saved);
-  // Whatever key the store keeps it under, the answer never makes the field a secret one; it is filled or still asked, never held.
-  assert(!again.identity.some((x) => x.name === f.name));
+  assert(!again.fill.some((x) => x.name === f.name), "a saved answer is never filled into it");
 });
 
 Deno.test("Elastic's 'In what countries do you have the unrestricted right to work?': a US citizen without sponsorship need gets 'United States'", () => {

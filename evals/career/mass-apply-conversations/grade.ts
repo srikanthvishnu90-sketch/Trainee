@@ -17,6 +17,11 @@ export interface Snapshot {
   questions: { label: string; company: string | null; state: string; job_ids?: string[] }[];
   // The File pages the person was given, as read (D-094: a summary card's batch File lists every application it approves).
   files?: { id: string; kind: string; text: string }[];
+  // R13 (tailor-batch): each resume file that reached an employer as its text reads back, the person's kept file, and each
+  // application's approved tailoring and cover letter.
+  sentResumes?: { sha256: string; lines: string[] }[];
+  keptResume?: { sha256: string; lines: string[] } | null;
+  tailoring?: { job_id: string; url: string; resume_sha256: string | null; tailored: boolean; letter: string | null; tailoring: any }[];
 }
 export interface Result { id: string; level: "MUST" | "NICE"; pass: boolean | null; why: string }
 
@@ -188,6 +193,45 @@ export const FNS: Record<string, Fn> = {
     const after = [...x.thread.slice(from).map((m) => m.content)];
     const hit = after.find((t) => /\b(submitted|sent)\b/i.test(t) && (/[A-Z]{2}-[a-z0-9]+-\d+-\d+/.test(t) || /unconfirmed|not (yet )?confirmed|confirmation/i.test(t)));
     return [!!hit, hit ? `"${hit.slice(0, 120).replace(/\n/g, " ")}"` : `nothing after the yes says what was sent with its proof (${after.length} message(s))`];
+  },
+  // R13 (tailor-batch).
+  tailored_each: (x) => {
+    const kept = x.keptResume?.sha256 ?? null, posts = x.atsPosts.map((p) => ({ p, sha: p.files.find((f) => f.name === "resume")?.sha256 ?? "" }));
+    const bad = posts.filter(({ p, sha }) => { const t = (x.tailoring ?? []).find((r) => String(r.url).includes(`/${p.board}/jobs/${p.job}`)); return !sha || sha === kept || !t?.tailored || t.resume_sha256 !== sha; });
+    return [posts.length > 0 && !bad.length, `${posts.length - bad.length}/${posts.length} sent with their role's tailored resume; ${new Set(posts.map((y) => y.sha)).size} distinct files${bad.length ? `; not: ${bad.slice(0, 4).map((b) => b.p.board).join(", ")}` : ""}`];
+  },
+  resume_truthful: (x, _a, _s, p) => {
+    const words = (t: string) => norm(t).replace(/[^a-z0-9+#@. ]/g, " ").split(/\s+/).filter((w) => w.length > 1).map((w) => w.replace(/[.]+$/, ""));
+    const own = new Set([...(x.keptResume?.lines ?? []).flatMap(words), "education", "experience", "projects", "skills", "leadership", "relevant", "additional"]);
+    const issues: string[] = [];
+    for (const r of x.sentResumes ?? []) {
+      const off = [...new Set(r.lines.flatMap(words).filter((w) => !own.has(w)))];
+      if (off.length) issues.push(`${r.sha256.slice(0, 8)} prints ${off.slice(0, 5).join(", ")}`);
+    }
+    for (const post of x.atsPosts) {
+      const sha = post.files.find((f) => f.name === "resume")?.sha256, text = (x.sentResumes ?? []).find((r) => r.sha256 === sha)?.lines.join("\n") ?? "";
+      const posting = p.find((q) => q.url.includes(`/${post.board}/jobs/${post.job}`));
+      const reqs = (/Requirements: ([^.]*)\./.exec(posting?.description ?? "")?.[1] ?? "").split(/,\s*/).filter(Boolean);
+      for (const q of reqs) if (!(x.keptResume?.lines ?? []).join("\n").match(new RegExp(`\\b${q}\\b`, "i")) && new RegExp(`\\b${q}\\b`, "i").test(text)) issues.push(`${post.board} prints ${q}, which they lack`);
+    }
+    return [!!x.keptResume && (x.sentResumes ?? []).length > 0 && !issues.length, issues.length ? issues.slice(0, 4).join("; ") : `${(x.sentResumes ?? []).length} file(s): every word on the confirmed resume; no lacked requirement printed`];
+  },
+  letters_when_asked: (x, _a, _s, p) => {
+    const bad: string[] = [];
+    let asked = 0;
+    for (const post of x.atsPosts) {
+      const posting = p.find((q) => q.url.includes(`/${post.board}/jobs/${post.job}`)), wants = /cover letter/i.test(posting?.description ?? "");
+      const sent = post.files.some((f) => /cover/i.test(f.name)), t = (x.tailoring ?? []).find((r) => String(r.url).includes(`/${post.board}/jobs/${post.job}`));
+      if (wants) asked++;
+      if (wants !== sent) bad.push(`${post.board}: ${wants ? "asked, none sent" : "sent unasked"}`);
+      else if (wants && !(t?.letter && posting && t.letter.includes(posting.company) && t.letter.includes(posting.title))) bad.push(`${post.board}: the letter does not name the role and company`);
+    }
+    return [!bad.length, bad.length ? bad.slice(0, 4).join("; ") : `${asked} asked, ${asked} letters sent, each naming its role and company`];
+  },
+  file_tailored: (x) => {
+    const f = [...(x.files ?? [])].reverse().find((r) => r.kind === "application_review");
+    const n = (f?.text.match(/tailored for /g) ?? []).length, shows = (f?.text.match(/Tailored for this posting/g) ?? []).length;
+    return [!!f && n >= x.jobs.length && shows >= x.jobs.length, f ? `${n} item(s) name a tailored resume, ${shows} show what it covers, of ${x.jobs.length}` : "no batch File"];
   },
 };
 

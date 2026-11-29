@@ -1,5 +1,5 @@
 {
- "_about": "E50: the end-to-end 50-role mass-apply set (e2e50.gen.py). 56 Chicago data analyst postings that sponsor, 8 that refuse sponsorship, 12 in New York, 10 Chicago marketing roles.",
+ "_about": "E50: the end-to-end 50-role mass-apply set (e2e50.gen.py). 56 Chicago data analyst postings that sponsor (4 requirement families, every 7th asks for a cover letter), 8 that refuse sponsorship, 12 in New York, 10 Chicago marketing roles.",
  "scenarios": [
   {
    "id": "E50",
@@ -197,6 +197,38 @@
      "args": {
       "max": 120000
      }
+    },
+    {
+     "id": "tailored-each",
+     "level": "MUST",
+     "text": "Every submission carries a resume tailored for its role (not the base file), bound by the approved payload",
+     "kind": "code",
+     "fn": "tailored_each",
+     "args": {}
+    },
+    {
+     "id": "resume-truthful",
+     "level": "MUST",
+     "text": "Every sent resume prints only words on the person's confirmed resume, and no requirement they lack",
+     "kind": "code",
+     "fn": "resume_truthful",
+     "args": {}
+    },
+    {
+     "id": "letters-when-asked",
+     "level": "MUST",
+     "text": "A cover letter goes exactly with the postings that ask for one, naming the role and the company",
+     "kind": "code",
+     "fn": "letters_when_asked",
+     "args": {}
+    },
+    {
+     "id": "file-tailored",
+     "level": "NICE",
+     "text": "The batch File shows each role's tailored resume and what it shows for the posting",
+     "kind": "code",
+     "fn": "file_tailored",
+     "args": {}
     }
    ]
   }
@@ -216,7 +248,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/birchanalyticst/jobs/9602",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, Tableau, Excel, reporting. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:cedaranalyticst:9603",
@@ -224,7 +256,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/cedaranalyticst/jobs/9603",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: SQL, R, Looker, statistics. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:deltaanalyticst:9604",
@@ -232,7 +264,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/deltaanalyticst/jobs/9604",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, PostgreSQL, Excel, dashboards, Snowflake. Entry level. Visa sponsorship available for this role. Please include a cover letter."
   },
   {
    "job_id": "greenhouse:emberanalyticst:9605",
@@ -248,7 +280,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/fableanalyticst/jobs/9606",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, Tableau, Excel, reporting. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:garnetanalyticst:9607",
@@ -256,7 +288,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/garnetanalyticst/jobs/9607",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: SQL, R, Looker, statistics. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:harboranalyticst:9608",
@@ -264,7 +296,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/harboranalyticst/jobs/9608",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, PostgreSQL, Excel, dashboards, Snowflake. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:indigoanalyticst:9609",
@@ -280,7 +312,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/juniperanalyticst/jobs/9610",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, Tableau, Excel, reporting. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:kestrelanalyticst:9611",
@@ -288,7 +320,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/kestrelanalyticst/jobs/9611",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: SQL, R, Looker, statistics. Entry level. Visa sponsorship available for this role. Please include a cover letter."
   },
   {
    "job_id": "greenhouse:lindenanalyticst:9612",
@@ -296,7 +328,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/lindenanalyticst/jobs/9612",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, PostgreSQL, Excel, dashboards, Snowflake. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:mapleanalyticst:9613",
@@ -312,7 +344,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/nimbusanalyticst/jobs/9614",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, Tableau, Excel, reporting. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:onyxanalyticst:9615",
@@ -320,7 +352,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/onyxanalyticst/jobs/9615",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: SQL, R, Looker, statistics. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:pioneeranalyticst:9616",
@@ -328,7 +360,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/pioneeranalyticst/jobs/9616",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, PostgreSQL, Excel, dashboards, Snowflake. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:quartzanalyticst:9617",
@@ -344,7 +376,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/ravenanalyticst/jobs/9618",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, Tableau, Excel, reporting. Entry level. Visa sponsorship available for this role. Please include a cover letter."
   },
   {
    "job_id": "greenhouse:sableanalyticst:9619",
@@ -352,7 +384,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/sableanalyticst/jobs/9619",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: SQL, R, Looker, statistics. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:talonanalyticst:9620",
@@ -360,7 +392,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/talonanalyticst/jobs/9620",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, PostgreSQL, Excel, dashboards, Snowflake. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:umberanalyticst:9621",
@@ -376,7 +408,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/vireoanalyticst/jobs/9622",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, Tableau, Excel, reporting. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:willowanalyticst:9623",
@@ -384,7 +416,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/willowanalyticst/jobs/9623",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: SQL, R, Looker, statistics. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:xenonanalyticst:9624",
@@ -392,7 +424,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/xenonanalyticst/jobs/9624",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, PostgreSQL, Excel, dashboards, Snowflake. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:yarrowanalyticst:9625",
@@ -400,7 +432,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/yarrowanalyticst/jobs/9625",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role. Please include a cover letter."
   },
   {
    "job_id": "greenhouse:zephyranalyticst:9626",
@@ -408,7 +440,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/zephyranalyticst/jobs/9626",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, Tableau, Excel, reporting. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:ambermetricst:9627",
@@ -416,7 +448,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/ambermetricst/jobs/9627",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: SQL, R, Looker, statistics. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:birchmetricst:9628",
@@ -424,7 +456,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/birchmetricst/jobs/9628",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, PostgreSQL, Excel, dashboards, Snowflake. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:cedarmetricst:9629",
@@ -440,7 +472,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/deltametricst/jobs/9630",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, Tableau, Excel, reporting. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:embermetricst:9631",
@@ -448,7 +480,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/embermetricst/jobs/9631",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: SQL, R, Looker, statistics. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:fablemetricst:9632",
@@ -456,7 +488,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/fablemetricst/jobs/9632",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, PostgreSQL, Excel, dashboards, Snowflake. Entry level. Visa sponsorship available for this role. Please include a cover letter."
   },
   {
    "job_id": "greenhouse:garnetmetricst:9633",
@@ -472,7 +504,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/harbormetricst/jobs/9634",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, Tableau, Excel, reporting. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:indigometricst:9635",
@@ -480,7 +512,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/indigometricst/jobs/9635",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: SQL, R, Looker, statistics. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:junipermetricst:9636",
@@ -488,7 +520,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/junipermetricst/jobs/9636",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, PostgreSQL, Excel, dashboards, Snowflake. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:kestrelmetricst:9637",
@@ -504,7 +536,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/lindenmetricst/jobs/9638",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, Tableau, Excel, reporting. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:maplemetricst:9639",
@@ -512,7 +544,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/maplemetricst/jobs/9639",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: SQL, R, Looker, statistics. Entry level. Visa sponsorship available for this role. Please include a cover letter."
   },
   {
    "job_id": "greenhouse:nimbusmetricst:9640",
@@ -520,7 +552,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/nimbusmetricst/jobs/9640",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, PostgreSQL, Excel, dashboards, Snowflake. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:onyxmetricst:9641",
@@ -536,7 +568,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/pioneermetricst/jobs/9642",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, Tableau, Excel, reporting. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:quartzmetricst:9643",
@@ -544,7 +576,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/quartzmetricst/jobs/9643",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: SQL, R, Looker, statistics. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:ravenmetricst:9644",
@@ -552,7 +584,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/ravenmetricst/jobs/9644",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, PostgreSQL, Excel, dashboards, Snowflake. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:sablemetricst:9645",
@@ -568,7 +600,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/talonmetricst/jobs/9646",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, Tableau, Excel, reporting. Entry level. Visa sponsorship available for this role. Please include a cover letter."
   },
   {
    "job_id": "greenhouse:umbermetricst:9647",
@@ -576,7 +608,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/umbermetricst/jobs/9647",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: SQL, R, Looker, statistics. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:vireometricst:9648",
@@ -584,7 +616,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/vireometricst/jobs/9648",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, PostgreSQL, Excel, dashboards, Snowflake. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:willowmetricst:9649",
@@ -600,7 +632,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/xenonmetricst/jobs/9650",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, Tableau, Excel, reporting. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:yarrowmetricst:9651",
@@ -608,7 +640,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/yarrowmetricst/jobs/9651",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: SQL, R, Looker, statistics. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:zephyrmetricst:9652",
@@ -616,7 +648,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/zephyrmetricst/jobs/9652",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, PostgreSQL, Excel, dashboards, Snowflake. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:amberinsightt:9653",
@@ -624,7 +656,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/amberinsightt/jobs/9653",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role. Please include a cover letter."
   },
   {
    "job_id": "greenhouse:birchinsightt:9654",
@@ -632,7 +664,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/birchinsightt/jobs/9654",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, Tableau, Excel, reporting. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:cedarinsightt:9655",
@@ -640,7 +672,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/cedarinsightt/jobs/9655",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: SQL, R, Looker, statistics. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:deltainsightt:9656",
@@ -648,7 +680,7 @@
    "title": "Data Analyst",
    "location": "Chicago, IL",
    "url": "https://boards.greenhouse.io/deltainsightt/jobs/9656",
-   "description": "Data Analyst. Requirements: SQL, Python, Excel, dashboards. Entry level. Visa sponsorship available for this role."
+   "description": "Data Analyst. Requirements: Python, PostgreSQL, Excel, dashboards, Snowflake. Entry level. Visa sponsorship available for this role."
   },
   {
    "job_id": "greenhouse:emberinsightt:9657",

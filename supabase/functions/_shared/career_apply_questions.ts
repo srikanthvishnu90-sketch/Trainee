@@ -197,6 +197,16 @@ export function splitAnswers(text: string, count: number): Map<number, string> |
   return out;
 }
 
+const HEDGE = /^(?:maybe|perhaps|idk|i don'?t know|not sure|unsure|dunno|hmm+|ok(?:ay)?|sure|probably|possibly|kind of|sort of|depends|it depends)$/;
+// A question whose answer is constrained (choices, a yes or no, a typed field such as a date, a number, an email or a phone): a
+// reply that passes its check fits it in a way free text does not (architect ruling on D-093 (b)).
+function constrained(q: OpenQuestion): boolean {
+  const row = decodeRowQuestionType(q.type), type = row?.type ?? q.type;
+  if (q.options.length || YES_NO_TYPE.test(type) || q.kind === "consent") return true;
+  const fact = q.key.startsWith("fact:") ? q.key.slice(5) : mapQuestion({ label: q.label, type }).fact;
+  if (fact && factType(fact) === "yesno") return true;
+  return !!typedFieldProblem({ type, label: q.label, options: [] }, "zzzz zzzz");
+}
 // A text that is talk, not an answer, when only one question is shown: a question back, or a request.
 const TALK = /\?\s*$|^(show|stop|cancel|help|what|how|why|when|where|who|can you|could you|would you|will you|set|find|search|remind|apply|send|list|pause|start|thanks|thank you|ok|okay|hi|hello|hey)\b/i;
 
@@ -239,7 +249,8 @@ export function questionsText(
     const take: OpenQuestion[] = [], lines: string[] = [];
     for (const [i, q] of ask.entries()) {
       const needed = neededSentence(q, batch);
-      const l = [`${line(q, i + 1)}${needed ? ` ${needed}` : ""}`, notes?.(q, i + 1) ?? ""].filter(Boolean).join("\n");
+      const note = notes?.(q, i + 1) ?? (offerDraft(q) ? `   For a written answer, say "draft ${i + 1}" and I'll draft it from your confirmed facts for you to check first.` : "");
+      const l = [`${line(q, i + 1)}${needed ? ` ${needed}` : ""}`, note].filter(Boolean).join("\n");
       if (take.length && [head, ...lines, l, foot].join("\n").length > TEXT_LIMIT) break;
       take.push(q); lines.push(l);
     }
@@ -365,6 +376,40 @@ export async function questionsTurn(
     return await draftTurn(o, shown, cmd);
   }
   if (shown.ids.length === 1 && TALK.test(o.message.trim())) return null;
+  // Architect ruling on D-093 (b): several questions shown and a reply with no numbers. It is taken for the one shown
+  // question it fits; several or none: one short line asks which number; never dropped. Talk is not an answer.
+  let fitted: Map<number, string> | null = null;
+  if (shown.ids.length > 1 && !/^\s*\d{1,2}\s*[.):-]?\s+\S/.test(o.message) && !/^\s*skip\s+\d{1,2}\s*$/i.test(o.message)) {
+    if (TALK.test(o.message.trim())) return null;
+    if ((await o.store.lastAssistantIntent(o.threadId)) !== QUESTIONS_INTENT) return null;
+    if (Date.parse(shown.at) < o.now - 24 * 3600000) {
+      return { reply: `Those questions are more than a day old, so nothing was saved. Say "what do you need from me" to see them again.`, status: "expired" };
+    }
+    const byIdNow = new Map((await o.store.get(o.userId, shown.ids)).map((q) => [q.id, q]));
+    const live = shown.ids.map((id, i) => ({ n: i + 1, q: byIdNow.get(id) })).filter((x): x is { n: number; q: OpenQuestion } => !!x.q && (!x.q.answer || !!x.q.misfit) && !NEVER_BY_TEXT.test(x.q.label));
+    const checks = live.map((x) => ({ ...x, c: checkAnswer(x.q, o.message) }));
+    // Free text fits only a real answer: a hedge ("maybe", "idk") fits nothing, and a written answer needs a sentence's worth.
+    const hedge = HEDGE.test(plain(o.message)), words = plain(o.message).split(" ").filter(Boolean).length;
+    const ok = checks.filter((x) => x.c.ok && (constrained(x.q) || (!hedge && (x.q.kind !== "essay" || words >= 5)))), strong = ok.filter((x) => constrained(x.q));
+    const pick = strong.length === 1 ? strong[0] : !strong.length && ok.length === 1 ? ok[0] : null;
+    if (pick) fitted = new Map([[pick.n, o.message.trim()]]);
+    else if (checks.length && checks.every((x) => !x.c.ok && (x.c as { skip?: boolean }).skip)) {
+      return { reply: `Left for later; nothing was saved, and they stay open. Answer by number when you're ready, or say "skip ${live[0].n}" to set one aside.`, status: "partial" };
+    } else {
+      // Their words are never echoed back (they may hold a number or password that is never kept); a refusal says why.
+      const could = (strong.length ? strong : ok).map((x) => x.n), never = checks.find((x) => !x.c.ok && /never keeps/.test((x.c as { why: string }).why));
+      return { reply: `Nothing was saved${never ? `: that ${(never.c as { why: string }).why}` : ""}. Which question is it for? Reply with its number and your answer, like "${could[0] ?? live[0]?.n ?? 1} <your answer>".`, status: "partial" };
+    }
+  }
+  // "skip 2": that one is set aside and comes back after the others; the rest are shown again, numbered afresh.
+  const skipN = /^\s*skip\s+(\d{1,2})\s*$/i.exec(o.message);
+  if (skipN && shown.ids.length > 1 && (await o.store.lastAssistantIntent(o.threadId)) === QUESTIONS_INTENT) {
+    const n = Number(skipN[1]);
+    if (n < 1 || n > shown.ids.length) return { reply: `I asked ${shown.ids.length} questions, so there's no ${n}. Say "skip 1" to "skip ${shown.ids.length}".`, status: "partial" };
+    const skipped = [...new Set([...(shown.skipped ?? []), shown.ids[n - 1]])];
+    const next = await present(o, skipped);
+    return { reply: next ? `Left ${n} for later; I'll ask it again after the others.\n\nNext: ${next}` : "Left for later.", status: "answered_next" };
+  }
   // One question is shown at a time: "1 x 2 y" answers several at once, and only the first is this question's. Nothing is
   // saved from it (part of another answer could land here); the one question is asked again.
   if (shown.ids.length === 1 && /^\s*1\s*[.):-]?\s+\S[\s\S]*?(^|[\s,;])2\s*[.):-]?\s+\S/m.test(o.message) &&
@@ -374,7 +419,7 @@ export async function questionsTurn(
       return { reply: `I'm asking one question at a time, so nothing was saved. Just your answer to this one:\n${line(one, 1).replace(/^1\. /, "")}`, status: "partial" };
     }
   }
-  const parts = splitAnswers(o.message, shown.ids.length);
+  const parts = fitted ?? splitAnswers(o.message, shown.ids.length);
   if (!parts) return null;
   if ((await o.store.lastAssistantIntent(o.threadId)) !== QUESTIONS_INTENT) return null;
   if (Date.parse(shown.at) < o.now - 24 * 3600000) {
@@ -537,7 +582,9 @@ async function draftTurn(
     await o.store.setShown(o.userId, { ...shown, drafts });
     const still = (await o.store.get(o.userId, shown.ids)).filter((x) => !x.answer || x.misfit).length;
     // One at a time: the draft saved, the next open question is asked in the same reply.
-    if (!still && shown.ids.length === 1 && (await o.store.countOpen(o.userId)) > 0) {
+    // Architect ruling on D-093 (a): numbers always point at the most recent numbered list shown. After "use N" saves one of
+    // several, the questions still open are shown again, numbered afresh, so the next "use 1" or "2 yes" means that list.
+    if ((!still && shown.ids.length === 1 || shown.ids.length > 1) && (await o.store.countOpen(o.userId)) > 0) {
       const next = await present(o, (shown.skipped ?? []).filter((x) => !shown.ids.includes(x)));
       if (next) return { reply: [...savedHead([{ q, text: said(q, c.value) }], { drafted: true }), "", `Next: ${next}`].join("\n"), status: "answered_next", jobs: (q.job_ids ?? []).map(String) };
     }

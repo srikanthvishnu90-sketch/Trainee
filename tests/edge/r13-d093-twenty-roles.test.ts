@@ -112,3 +112,67 @@ Deno.test("D-093: a 20-role batch with 5 distinct open questions: one numbered m
   eq(reused, POSTINGS.reduce((a, p) => a + p.asks.length, 0), "every asked field filled from the one reply");
   assert(reused > 5 * 2, `answers reused across the batch: ${reused} fields from 5 answers`);
 });
+
+// Architect rulings on D-093 (2026-11-29): (b) a reply with no numbers while several questions are shown is taken for the
+// one shown question it fits, else one short line asks which number, never dropped; (a) every number means the most recent
+// numbered list shown.
+const row = (id: string, label: string, o: Partial<OpenQuestion> = {}): OpenQuestion => ({ id, key: `label:${id.padStart(16, "0")}`, kind: "unknown", label, type: "input_text", options: [], company: null, job_ids: ["gh:a"], misfit: false, answer: null, ...o });
+async function shownWith(rows: OpenQuestion[]) {
+  const s = store(rows);
+  const turn = async (message: string) => {
+    const r = await questionsTurn({ message, userId: "TEST", threadId: "t", now: T, store: s });
+    if (r) s.setIntent(["shown", "partial", "answered_next"].includes(r.status) || r.status.startsWith("draft") ? QUESTIONS_INTENT : "other");
+    return r;
+  };
+  const first = (await turn("what do you need from me"))!;
+  return { s, turn, first };
+}
+const GRAD = row("g", "Have you graduated yet?", { options: ["Yes", "No"] });
+const START = row("d", "Earliest start date", { key: "fact:start_date", kind: "fact" });
+const NAME = row("n", "Preferred first name");
+const WHY = row("w", "Why do you want to work at Ramp?", { key: "job:00000000000000cc", kind: "essay", type: "textarea", company: "Ramp" });
+
+Deno.test("ruling (b): an unnumbered reply goes to the one shown question it fits", async () => {
+  let w = await shownWith([GRAD, NAME].map((x) => ({ ...x })));
+  let r = (await w.turn("not yet"))!;
+  eq(w.s.answers, [["g", "No"]], r.reply);
+  w = await shownWith([START, GRAD, NAME].map((x) => ({ ...x })));
+  r = (await w.turn("June 1, 2027"))!;
+  eq(w.s.answers.map(([id]) => id), ["d"], `a date fits the date question: ${r.reply}`);
+  w = await shownWith([GRAD, WHY].map((x) => ({ ...x })));
+  r = (await w.turn("I want to build the finance tools I wished I had as a controller"))!;
+  eq(w.s.answers.map(([id]) => id), ["w"], `a sentence fits only the written answer: ${r.reply}`);
+});
+
+Deno.test("ruling (b): several fit, none fit, a hedge or a secret: nothing saved, one short line, their words never echoed", async () => {
+  const YN = ["Yes", "No"];
+  let w = await shownWith([row("a", "Will you require sponsorship?", { options: YN }), row("b", "Are you a protected veteran?", { options: YN })]);
+  let r = (await w.turn("no"))!;
+  eq([r.status, w.s.answers.length], ["partial", 0], r.reply);
+  assert(/^Nothing was saved\. Which question is it for\? Reply with its number and your answer, like "1 <your answer>"\.$/.test(r.reply), r.reply);
+  w = await shownWith([GRAD, WHY].map((x) => ({ ...x })));
+  r = (await w.turn("maybe"))!;
+  eq([r.status, w.s.answers.length], ["partial", 0], `a hedge fits nothing: ${r.reply}`);
+  r = (await w.turn("my password is hunter2!"))!;
+  assert(w.s.answers.length === 0 && /^Nothing was saved/.test(r.reply) && !/hunter2/.test(r.reply), r.reply);
+  r = (await w.turn("not yet, I'll answer later"))!;
+  eq([r.status, w.s.answers.length], ["partial", 0], r.reply);
+  assert(/^Left for later; nothing was saved/.test(r.reply), r.reply);
+  // Talk is not an answer: the turn goes on to the rest of the chat.
+  eq(await w.turn("thanks"), null);
+});
+
+Deno.test("ruling (a): numbers mean the newest numbered list; 'skip N' and 'use N' reshow what is open, numbered afresh", async () => {
+  const w = await shownWith([GRAD, WHY, NAME].map((x) => ({ ...x })));
+  assert(/\n2\. Why do you want to work at Ramp\?[^\n]*\n {3}For a written answer, say "draft 2"/.test(w.first.reply), `the essay's draft offer carries its number: ${w.first.reply}`);
+  const sk = (await w.turn("skip 1"))!;
+  eq(sk.status, "answered_next", sk.reply);
+  assert(/^Left 1 for later/.test(sk.reply) && /\n1\. Why do you want to work at Ramp\?/.test(sk.reply) && /\n2\. Preferred first name/.test(sk.reply), sk.reply);
+  const a = (await w.turn("2 Jordan"))!;
+  eq(w.s.answers, [["n", "Jordan"]], `"2" is the newest list's 2: ${a.reply}`);
+  // Beside the numbered questions, the rest of what waits on the person is bulleted, so every number is a question's.
+  const { needsText } = await import("../../supabase/functions/_shared/career_situation.ts");
+  const sit = { next: [{ who: "person", what: "Plaid: enter the code they emailed you", say: "show my applications" }, { who: "person", what: "Figma: prepared, waiting for a yes or no" }] } as any;
+  eq(needsText(sit, { questionsShown: true }), 'Also waiting on you:\n- Plaid: enter the code they emailed you (text "show my applications")\n- Figma: prepared, waiting for a yes or no');
+  eq(needsText(sit), 'Waiting on you:\n1. Plaid: enter the code they emailed you (text "show my applications")\n2. Figma: prepared, waiting for a yes or no', "alone, it keeps its numbers");
+});

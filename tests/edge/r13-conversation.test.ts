@@ -12,20 +12,15 @@ function ok(v: unknown, m = "assertion failed"): asserts v { if (!v) throw new E
 const yes = async (cs: unknown[]) => cs.map(() => "yes" as const);
 
 // ------------------------------------------------------------------------------------------------ C1: the generic degree noun
-// (architect decision on the re-review of #891, D-007: a degree word is credited ONLY from a CONFIRMED education fact, as code's
-// resume reader writes it (router_core.career.js headerEducation) and the person's "yes, that's my resume" confirms it; nothing they
-// say in chat counts)
+// (architect decision, round 3 of #891: degree crediting is taken out of this PR and deferred to its own work order
+// (evals/career/ROOT-CAUSES.md). reply_guards.ts is trunk's: a degree word is refused unless a source contains it. Every
+// refusal below holds on trunk and stays pinned here.)
 const EDU = { kind: "education", title: "Lakeshore University, BS Computer Science and Finance, Expected June 2029", text: "Lakeshore University, BS Computer Science and Finance, Expected June 2029",
   school: "Lakeshore University", degree: "BS Computer Science and Finance", end: "June 2029", expected: true, source: "resume-ingest" };
-const NOW_C1 = Date.UTC(2026, 10, 28);
 const conf = (f: Record<string, unknown> = EDU, status = "confirmed") => factSources({ state: { profile: { facts: [{ ...f, status, needs_confirmation: status !== "confirmed" }] } }, message: "make my plan", history: [], results: [] });
 const said = (m: string) => factSources({ state: {}, message: m, history: [], results: [] });
 const DONE_BA = { kind: "education", text: "Lakeshore University, BA History, 2022", degree: "BA History", end: "2022", expected: false, school: "Lakeshore University" };
-Deno.test("R13 C1: a degree word stands only on a confirmed education fact, matching its level, field, honors, year and status", () => {
-  for (const [src, t] of [[conf(), "Your BS in Computer Science and Finance, expected June 2029"], [conf(), "Your degree: BS Computer Science and Finance, Lakeshore University, expected June 2029"],
-    [conf(), "Your bachelor's degree is expected June 2029"], [conf(), "Your BS Computer Science and Finance degree is expected June 2029"],
-    [conf(), "You're pursuing a degree in Computer Science and Finance"], [conf(DONE_BA), "I hold a degree in History from Lakeshore University."]] as [string[], string][])
-    ok(!untracedFacts(t, src).length, `${t}: ${JSON.stringify(untracedFacts(t, src))}`);
+Deno.test("R13 C1: every degree claim from both reviews is refused, as on trunk", () => {
   const refused: [string[], string][] = [
     // (the same education as a draft, never confirmed)
     [conf(EDU, "draft"), "Your degree: BS Computer Science and Finance, expected June 2029"],
@@ -64,12 +59,9 @@ Deno.test("R13 C1 (re-review of #891): attach_document is refused a degree after
     message: "write me a one-line bio", tools: [doc], model: scripted([call("a", "attach_document", {}), text("Here it is.")]), ctx: ctx() });
   ok(r.tool_calls.some((t) => t.name === "attach_document" && !t.ok), JSON.stringify(r.tool_calls));
 });
-Deno.test("R13 C1: the live path, a pasted resume confirmed with \"yes, that's my resume\", stands only on the confirmed fact", () => {
-  // (router_core.career.js headerEducation writes the education draft; the resume-ingest yes flips it to status "confirmed";
-  // factSources hands degreeStated only confirmed facts)
-  const draft = conf(EDU, "draft"), confirmed = conf();
+Deno.test("R13 C1 (deferred): a confirmed resume's degree is still refused the word \"degree\", as on trunk, until its own work order", () => {
   const t = "Your degree: BS Computer Science and Finance, Lakeshore University, expected June 2029";
-  ok(untracedFacts(t, draft).length && !untracedFacts(t, confirmed).length);
+  ok(untracedFacts(t, conf(EDU, "draft")).length && untracedFacts(t, conf()).length);
 });
 
 // ------------------------------------------------------------------------------------------------ C1: a step kept for the reply

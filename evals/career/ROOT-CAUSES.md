@@ -1318,3 +1318,20 @@ model now reaches for a lookup or a search where it did not, and the reply guard
     what was kept. A list the reply still shows, and a bare pronoun, are kept. Line: `agent/floor_reply.ts` amendKept.
   - Probe 2 at c052f5ac8 (H034): "Which role sounds best to you?" after the roles were dropped, beside only code's searched line. The
     pointer now also reads "which role/option/one … sounds/looks/fits" (it goes, and code's entry-route line follows).
+- R13 (#891), round 3 of review, architect decision: confirmed-degree crediting is taken out of #891 and deferred to its own work
+  order. `agent/reply_guards.ts` is trunk's again: a degree word ("degree", "diploma", "bachelor", "master", …) in a sentence about
+  the person is refused unless a source contains that word. WA-1 C1's "Your degree: BS Computer Science and Finance …" is refused on
+  #891 as on trunk; #891 keeps the reserved reply step after a refused tool call (0486271fb), so the turn still answers.
+  - What the work order needs, each found in a review of #891:
+    - Credit only a CONFIRMED education fact (rounds 1 and 2: free text, "I never finished my BA", "My sister has a BS", "I started a
+      BS…", "I got rejected from the BS in CS program", "I'm a BS CS student", sarcasm, all credited by a text scan).
+    - `correct_profile_fact` must update the structured fields (`degree`, `end`, `expected`) with `text`. Round 3 repro, through
+      ingest → correct_profile_fact → confirm: "MS Statistics" corrected to "BA Statistics" patched only `text`, the stale `degree`
+      kept "MS Statistics", and "I hold a master's degree in Statistics" was credited.
+    - Not-held wording beyond the list tried: round 3 repro, a confirmed entry reading "didn't finish" or "left after one year" was
+      credited as a degree held.
+    - Completion by the full date, never the end year: round 3 repro, an entry ending "December 2026" counted as completed on
+      2026-11-29.
+    - Non-English degree words (Licenciatura, Diplom, Laurea, …) and their fields.
+    - Match the claim's level, every field it names, any honors and year, and status (an expected degree allows only "expected" or
+      "pursuing" wording), read against the whole sentence.

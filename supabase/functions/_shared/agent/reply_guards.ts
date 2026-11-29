@@ -89,12 +89,6 @@ function sourceFactOk(f: any, legacyToolText = false): boolean {
   return (f.status === "confirmed" || (legacyToolText && f.status === undefined)) &&
     (f.needs_confirmation === false || f.needs_confirmation === undefined);
 }
-// (the education fields degreeStated reads, from the fact as it now stands)
-function currentFactFull(f: any): Record<string, unknown> {
-  const c: any = currentFact(f);
-  for (const k of ["kind", "degree", "school", "end", "expected"]) if (f && f[k] !== undefined && (typeof f[k] !== "object" || f[k] === null)) c[k] = f[k];
-  return c;
-}
 function currentFact(f: any): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const key of ["text", "title", "name", "value"]) if (typeof f[key] === "string" || typeof f[key] === "number") out[key] = f[key];
@@ -146,12 +140,7 @@ export function factSources(o: { state: Record<string, unknown>; message: string
   const userSaid = (Array.isArray(o.history) ? o.history : []).filter((m: any) => m && m.role === "user").map((m: any) =>
     typeof m.content === "string" ? m.content : Array.isArray(m.content) ? m.content.filter((b: any) => b && b.type === "text").map((b: any) => String(b.text ?? "")).join("\n") : ""
   );
-  const out = [...facts.map((f: any) => factText(currentFact(f))), ...stated.filter((f: any) => !denied(sf) && !denied(f) && sourceFactOk(f, true)).map((f: any) => factText(currentFact(f))), String(o.message ?? ""), ...userSaid, ...results.map(r => resultSource(r, denied))].filter(Boolean);
-  // (R13, architect decision on the re-review of #891: the confirmed facts themselves, for degreeStated: a degree word is credited
-  // only from a confirmed education fact, never from the person's words or a tool result)
-  const confirmedFacts = [...facts.map((f: any) => currentFactFull(f)), ...stated.filter((f: any) => !denied(sf) && !denied(f) && f?.status === "confirmed" && sourceFactOk(f)).map((f: any) => currentFactFull(f))];
-  Object.defineProperty(out, CONFIRMED_FACTS, { value: confirmedFacts, enumerable: false });
-  return out;
+  return [...facts.map((f: any) => factText(currentFact(f))), ...stated.filter((f: any) => !denied(sf) && !denied(f) && sourceFactOk(f, true)).map((f: any) => factText(currentFact(f))), String(o.message ?? ""), ...userSaid, ...results.map(r => resultSource(r, denied))].filter(Boolean);
 }
 
 // ------------------------------------------------------------------------------------------------ the fact lock on a reply
@@ -215,7 +204,7 @@ const unbracketed = (s: string) => s.replace(/\[[^\]]*\]/g, (m) => " ".repeat(m.
 // facts (`personal`), never to a posting, an email or a search result a tool returned this turn: a posting that said
 // "the candidate's GPA is 4.0" let "Your GPA is 4.0" through.
 const GPA_STATED = /\bGPA\b(?:\s*(?:of|is|was|=|:|at|stands at|is now|currently|around|about|now)\b)*[\s:=]*(\d(?:\.\d+)?)\b/gi;
-function clauseClaims(clause: string, sources: string[], personal: string[] = sources, sentence = clause): Untraced[] {
+function clauseClaims(clause: string, sources: string[], personal: string[] = sources): Untraced[] {
   const plain = unbracketed(plainQuotes(clause)).replace(URL_RE, " ");
   if (!ABOUT.test(plain) || GAP.test(plain)) return [];
   const out: Untraced[] = [];
@@ -230,93 +219,9 @@ function clauseClaims(clause: string, sources: string[], personal: string[] = so
       const whole = at === null ? c.word : (plain.slice(at.length).match(/^\d[\d,]*(?:\.\d+)?/) ?? [c.word])[0].replace(/,/g, "");
       if (nums.has(whole)) continue;
     }
-    // R13 (WA-1 C1): a generic degree noun names a confirmed education fact's degree, read against the whole sentence (its status and
-    // date words are often in the next clause: "Your degree: BS …, Lakeshore University, expected June 2029").
-    if (c?.kind === "degree" && degreeStated(c.word, personal, unbracketed(plainQuotes(sentence)).replace(URL_RE, " "))) continue;
     if (c && !out.some((x) => norm(x.word) === norm(c.word) || (c.kind === "number" && x.kind === "number" && x.word.split(/[.,]/)[0] === c.word))) out.push(c);
   }
   return out;
-}
-// R13 (WA-1 C1; architect decision on the re-review of #891, blocking 1, D-007): a generic degree word ("degree", "degrees",
-// "diploma", "bachelor('s)", "master('s)") is credited ONLY from a CONFIRMED education fact: a confirmed resume entry or profile
-// fact (factSources marks them) holding the degree's level and field, with its status or date. Nothing the person said in chat
-// counts, however it is worded ("I started a BS…", "I'm a BS CS student", "Yeah right, I have a BS… lol"): free text is never
-// parsed for a degree. The claim must match that fact: the level ("graduate", "advanced", "postgraduate" are a master's or a
-// doctorate; "undergraduate" a bachelor's or an associate's), every field it names ("History and Computer Science" needs both),
-// any honors it states ("with honors", "cum laude"), any year it gives, and the status: an expected degree allows only "expected"
-// or "pursuing" wording, and a completed claim ("I hold", "earned", "is done", "completed in 2025") needs a fact that says the
-// degree was completed. Anything else is refused as on trunk.
-type Level = "bachelor" | "master" | "doctor" | "associate";
-interface OwnDegree { level: Level; field: string[]; expected: boolean; completed: boolean; text: string }
-const LEVEL_TOKENS: [Level, RegExp][] = [
-  ["bachelor", /(?<![\p{L}.])(?:B\.?\s?[SA]\.?(?=\s|,|$)|BSc|B\.Sc\.?|BBA|BFA|BSE|B\.?\s?Eng|bachelor(?:['’]?s)?(?:\s+of\s+(?:science|arts))?)(?![\p{L}])/iu],
-  ["master", /(?<![\p{L}.])(?:M\.?\s?[SA]\.?(?=\s+(?:in|of)\s|\s+\p{Lu}\p{Ll})|MSc|M\.Sc\.?|MBA|MFA|MPH|M\.?\s?Eng|master(?:['’]?s)?(?:\s+of\s+(?:science|arts|business\s+administration))?)(?![\p{L}])/iu],
-  ["doctor", /(?<![\p{L}])(?:Ph\.?\s?D\.?|doctorate|doctoral)(?![\p{L}])/iu],
-  ["associate", /(?<![\p{L}])(?:associate['’]?s?(?=\s+(?:degree|of|in)(?![\p{L}]))|A\.A\.S?\.?)(?![\p{L}])/iu],
-];
-const FIELD_ALIAS: Record<string, string> = { cs: "computer science", cse: "computer science", compsci: "computer science", ee: "electrical engineering", me: "mechanical engineering",
-  econ: "economics", bio: "biology", math: "mathematics", maths: "mathematics", stats: "statistics", psych: "psychology", mba: "business administration" };
-const FIELD_STOP = /^(?:a|an|the|my|your|his|her|their|in|of|and|degree|degrees|diploma|science|arts|program|programme|major|from|at|with|university|college|school|undergraduate|graduate|postgraduate|advanced|four|year|four-year|full|bachelor|bachelors|bachelor's|master|masters|master's|bs|ba|bsc|ms|ma|msc|mba|phd|doctorate|associate|associate's|expected|currently|pursuing|towards?|working|earned|hold|holds|have|has|completed|finished|got|received|obtained|graduated|is|was|will|be|by|i|i'm|you|you're|honors|honours|distinction|cum|laude|magna|summa|first|class|done|complete)$/i;
-const FIELD_END = /^(?:is|are|was|were|will|would|can|could|should|may|might|helps?|makes?|gives?|fits?|matches|match|counts?|shows?|sets?|puts?|opens?|qualif(?:y|ies)|prepares?|sounds?|looks?|seems?|means?|lets?|gets?|covers?|plus|so|that|which|who|for|to|because|since|but|then|here|there|now|too|also|with|from|at|expected|completed|finished|earned|in)$/i;
-const fieldWords = (t: string) => {
-  const x = ` ${t.toLowerCase().replace(/[^\p{L}\p{N}&' ]+/gu, " ")} `.replace(/\s+/g, " ");
-  const expanded = Object.entries(FIELD_ALIAS).reduce((a, [k, v]) => a.replace(new RegExp(` ${k} `, "g"), ` ${v} `), x);
-  // (the field ends at the clause's verb or its next phrase: "a degree in CS helps here" names CS)
-  const ws = expanded.trim().split(/\s+/), cut = ws.findIndex((w, k) => k > 0 && FIELD_END.test(w));
-  return (cut < 0 ? ws : ws.slice(0, cut)).filter((w) => w && !FIELD_STOP.test(w) && !/^\d+$/.test(w) && w.length > 1);
-};
-const EXPECTED_WORDS = /(?<![\p{L}])(?:expected|expecting|anticipated|in\s+progress|pursuing|currently\s+(?:pursuing|studying|enrolled)|candidate|will\s+graduate|graduating|working\s+(?:toward|towards|on)|enrolled|class\s+of)(?![\p{L}])/iu;
-const HONORS = /(?<![\p{L}])(?:with\s+(?:high(?:est)?\s+)?(?:honou?rs|distinction)|honou?rs|summa\s+cum\s+laude|magna\s+cum\s+laude|cum\s+laude|first[-\s]class|dean['’]?s\s+list|valedictorian)(?![\p{L}])/giu;
-const YEARS = /(?<!\d)(?:19|20)\d\d(?!\d)/g;
-export const CONFIRMED_FACTS = Symbol("confirmedFacts");
-// (a confirmed education fact as code's resume reader writes it, router_core.career.js headerEducation: { kind: "education",
-// degree: "BS Computer Science and Finance", school, end: "June 2029", expected: true }; a confirmed profile fact of kind education
-// with that shape in its text)
-function confirmedDegrees(personal: string[], now: number): OwnDegree[] {
-  const facts = ((personal as unknown as Record<symbol, unknown[]>)[CONFIRMED_FACTS] ?? []) as any[];
-  const out: OwnDegree[] = [];
-  for (const f of facts) {
-    if (!f || typeof f !== "object" || String(f.kind ?? "") !== "education") continue;
-    const text = [f.degree, f.title, f.text, ...(Array.isArray(f.bullets) ? f.bullets : [])].filter((x) => typeof x === "string").join(" | ");
-    // (a confirmed entry that itself says the degree was not held, left or refused names no degree of theirs)
-    if (/(?<![\p{L}])(?:dropped\s+out|withdrew|withdrawn|rejected|never|not\s+(?:completed|finished)|did\s+not\s+(?:complete|finish)|incomplete|unfinished|left\s+the\s+program)(?![\p{L}])/iu.test(text)) continue;
-    const deg = typeof f.degree === "string" && f.degree.trim() ? f.degree : String(f.title ?? f.text ?? "");
-    const endYear = Number((String(f.end ?? "").match(YEARS) ?? String(text).match(YEARS) ?? [])[0] ?? NaN);
-    const expected = f.expected === true || EXPECTED_WORDS.test(text);
-    // (completed only when the fact says so: not expected, and an end date that has passed)
-    const completed = !expected && f.expected === false && Number.isFinite(endYear) && endYear <= new Date(now).getUTCFullYear();
-    for (const [level, re] of LEVEL_TOKENS) {
-      const m = re.exec(deg);
-      if (!m) continue;
-      const after = deg.slice((m.index ?? 0) + m[0].length);
-      const fld = /^\s*(?:degree\s+)?(?:in|of)?\s*([^,.;:()|]{0,80}?)(?=\s+(?:from|at|with|expected|by|in\s+(?:19|20)\d\d|\()|[,.;:()|]|$)/iu.exec(after)?.[1] ?? "";
-      out.push({ level, field: fieldWords(fld), expected, completed, text });
-    }
-  }
-  return out;
-}
-const CLAIM_DONE = /(?<![\p{L}])(?:hold|holds|held|earned|completed|finished|obtained|graduated|received|got|have\s+(?:a|an|my)|has\s+(?:a|an)|(?:is|was|are|were)\s+(?:now\s+)?(?:done|complete|completed|finished|over)|with\s+(?:a|an|my|your)\s+(?:completed\s+)?(?:\p{L}+\s+){0,3}(?:degree|diploma))(?![\p{L}])/iu;
-function degreeStated(word: string, personal: string[], clause: string, now = Date.now()): boolean {
-  const w = norm(word).replace(/s$/, "");
-  if (!["degree", "diploma", "bachelor", "master"].includes(w)) return false;
-  const mine = confirmedDegrees(personal, now);
-  if (!mine.length) return false;
-  const levels = new Set<Level>(LEVEL_TOKENS.filter(([, re]) => re.test(clause)).map(([l]) => l));
-  if (w === "bachelor") levels.add("bachelor"); if (w === "master") levels.add("master");
-  if (/(?<![\p{L}])(?:graduate|advanced|postgraduate|post-graduate|higher)\s+(?:degree|diploma|qualification|studies)/iu.test(clause) && !/(?<![\p{L}])undergraduate/iu.test(clause)) { levels.add("master"); levels.add("doctor"); }
-  if (/(?<![\p{L}])undergraduate(?![\p{L}])/iu.test(clause)) { levels.add("bachelor"); levels.add("associate"); }
-  const levelAny = new RegExp(LEVEL_TOKENS.map(([, r]) => r.source).join("|"), "giu");
-  const inField = /(?:degree|diploma)s?\s+in\s+([^,.;:()]{1,80}?)(?=\s+(?:from|at|with|expected|by|in\s+(?:19|20)\d\d)|[,.;:()]|$)/iu.exec(clause)?.[1] ?? "";
-  const colon = /(?:degree|diploma)s?\s*:\s*([^,.;()]{1,80})/iu.exec(clause)?.[1] ?? "";
-  const pre = /(?:your|my|a|an|the)\s+((?:[\p{L}&.'’-]+\s+){1,6}?)(?:degree|diploma)/iu.exec(clause)?.[1] ?? "";
-  const lvl = [...clause.matchAll(levelAny)].map((m) => clause.slice((m.index ?? 0) + m[0].length).match(/^\s*(?:degree\s+)?(?:in|of)?\s*([^,.;:()|]{0,80})/u)?.[1] ?? "").join(" ");
-  const claimField = [...new Set(fieldWords(inField).concat(fieldWords(colon.replace(levelAny, " ")), fieldWords(pre.replace(levelAny, " ")), fieldWords(lvl)))];
-  const honors = [...clause.matchAll(HONORS)].map((m) => m[0].toLowerCase().replace(/\s+/g, " "));
-  const years = clause.match(YEARS) ?? [];
-  const sayExpected = EXPECTED_WORDS.test(clause), sayDone = CLAIM_DONE.test(clause) && !sayExpected;
-  return mine.some((d) => (!levels.size || levels.has(d.level)) && claimField.every((x) => d.field.includes(x)) &&
-    honors.every((h) => d.text.toLowerCase().replace(/\s+/g, " ").includes(h.replace(/^with\s+/, ""))) && years.every((y) => d.text.includes(y)) &&
-    (d.expected ? sayExpected && !sayDone : !sayDone || d.completed));
 }
 const isQuestion = (s: string) => /\?["”')\]]*\s*$/.test(s.trim());
 // Every untraced claim about the person in the reply, sentence by sentence.
@@ -325,7 +230,7 @@ export function untracedFacts(reply: string, sources: string[], personal: string
   for (const p of pieces(reply)) {
     if (isQuestion(p.text)) continue;
     for (const clause of p.text.split(CLAUSE).filter((_, i) => i % 2 === 0)) {
-      for (const c of clauseClaims(clause, sources, personal, p.text)) if (!out.some((x) => norm(x.word) === norm(c.word))) out.push(c);
+      for (const c of clauseClaims(clause, sources, personal)) if (!out.some((x) => norm(x.word) === norm(c.word))) out.push(c);
     }
   }
   return out;
@@ -338,7 +243,7 @@ export function bracketUntraced(reply: string, sources: string[], personal: stri
     if (isQuestion(p.text)) continue;
     const parts = p.text.split(CLAUSE);
     for (let i = 0; i < parts.length; i += 2) {
-      const found = clauseClaims(parts[i], sources, personal, p.text);
+      const found = clauseClaims(parts[i], sources, personal);
       if (!found.length) continue;
       parts[i] = masked(parts[i], (t) => t.split(/(\[[^\]]*\])/).map((seg, j) => {
         if (j % 2) return seg;

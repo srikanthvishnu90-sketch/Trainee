@@ -42,6 +42,10 @@ const RV: { id: string; title: string; list: boolean; ask: string; want: string[
   { id: "RV4", title: "7-item list, then all of them except the ones at google", list: true, ask: "apply to all of them except the ones at Google", want: ["Amazon", "TEST Birch", "TEST Cedar", "TEST Delta", "TEST Ember", "TEST Fable"] },
   { id: "RV5", title: "all senior SWE jobs above 150k in Chicago (pay can't be read: shown, not queued)", list: false, ask: "apply to all senior SWE jobs above 150k in Chicago", want: [] },
   { id: "RV6", title: "7-item list, then all senior SWE jobs above 150k in Chicago", list: true, ask: "apply to all senior SWE jobs above 150k in Chicago", want: [] },
+  // The reviewer's follow-up (pre-existing on trunk): a count of the list plus an exclusion dropped the exclusion.
+  { id: "RV7", title: "7-item list, then all 7 of them except google", list: true, ask: "apply to all 7 of them except Google", want: ["Amazon", "TEST Birch", "TEST Cedar", "TEST Delta", "TEST Ember", "TEST Fable"] },
+  { id: "RV8", title: "7-item list, then the top 3 of them except google", list: true, ask: "apply to the top 3 of them except Google", want: ["Amazon", "TEST Birch", "TEST Cedar"] },
+  { id: "RV9", title: "7-item list, then 3 of them except google", list: true, ask: "apply to 3 of them except Google", want: ["Amazon", "TEST Birch", "TEST Cedar"] },
 ];
 async function rvRun(ask: string, list: boolean): Promise<{ reply: string; queued: string[] }> {
   const { applyTurn } = await import("../../../supabase/functions/_shared/career_apply_chat.ts");

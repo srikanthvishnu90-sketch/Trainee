@@ -21,7 +21,7 @@ import { sameCompany, type TrackedApp } from "./career_mail.ts";
 import { fitOf, scoringProfileFor } from "./career_search.ts";
 import { refusesSponsorship, sameEmployerName } from "./posting_constraints.ts";
 import { US_CITIES } from "./posting_place.ts";
-import { type MassRead, readMassAsk, restateOf, tidyWords } from "./career_messy_ask.ts";
+import { exclusionsOf, type MassRead, readMassAsk, restateOf, tidyWords } from "./career_messy_ask.ts";
 // FEATURE 1 (2026-10-25): positions in the list, the listed postings checked on file, no resume on file, the server
 // prepare asked for the rows queued, and the coverage line (career_apply_from_chat.ts).
 import { contentOf, type GateResult, gateSummary } from "./career_apply_gate.ts";
@@ -368,11 +368,23 @@ export function applyManyAsk(message: string): ManyAsk | null {
   // called "from that list": the referent words are dropped before anything is read as a role.
   // R13: a second ask after the count (", and tell my references ...") is never read as the role to search for.
   if (m && /^\s*(?:,|;|\band\b|\bthen\b|\balso\b)/.test(m[2])) return null;
+  // R13 (review of #890 follow-up): "the top 3 of them except google": words after the list referent are never dropped. They
+  // are not a search either: the turn says them back and queues nothing (messyManyTurn reads the exclusion first).
+  if (m && /^(?:of\s+)?(?:them|these|those|em)\b/.test(m[2].trim())) {
+    const tail = m[2].trim().replace(/^(?:of\s+)?(?:them|these|those|em)\b/, "").replace(/^[\s,]+/, "").replace(/\s*(?:please|now|thanks|thank you)$/, "").trim();
+    return tail ? { kind: "all", unreadList: tail } : { kind: "first", n: numOf(m[1]) };
+  }
   if (m) { const what = manyWhatOf(m[2].replace(LIST_REFERENT, "").trim()); return what ? { kind: "first", n: numOf(m[1]), what } : { kind: "first", n: numOf(m[1]) }; }
   // A bare count of the listed postings ("3 roles", "2 of them"). A count with a role family in it ("15 software
   // engineering intern roles") is the broad ask, the batch delegation's (career_batch_apply), never this turn's.
   m = after.match(/^(?:all\s+)?(\d{1,3}|two|three|four|five|six|seven|eight|nine|ten)\s+(?:roles?|jobs?|postings?|positions?|internships?|openings?|of (?:them|these|those))\b/);
-  if (m) return { kind: "first", n: numOf(m[1]) };
+  if (m) {
+    // R13 (review of #890 follow-up): "all 8 of them except google", "3 of them except google": the rest of the message is never
+    // dropped; said back, nothing queued here (messyManyTurn reads the exclusion before this turn).
+    const tail = after.slice(m[0].length).replace(/^[\s,]+/, "").replace(/\s*(?:please|now|thanks|thank you)$/, "").trim();
+    if (tail && /\bof (?:them|these|those)\b/.test(m[0])) return { kind: "all", unreadList: tail };
+    return { kind: "first", n: numOf(m[1]) };
+  }
   // D-092 (owner, 2026-11-16): a count with a role ("apply to 50 data roles", "apply to 15 software engineering intern roles
   // in Chicago") is the searched first-N ask, as "the top N <role>" is; before, it was the router's batch delegation
   // (career_batch_apply), which listed other roles and readied none (eval MA02).
@@ -752,10 +764,24 @@ export function messyAskFor(o: { message: string; shortlist?: ShortlistEntry[] |
   if (NOT_A_COMMAND.test(String(o.message ?? "")) || QUESTION.test(String(o.message ?? "").replace(/^\s*(?:can|could|would)\s+(?:you|u)\b/i, ""))) return null;
   const r = readMassAsk(o.message, { listOnThread: threadList.length > 0 });
   if (!r) return null;
+  const clean = applyManyAsk(o.message) as any;
+  const typedPlain = plainOf(tidyWords(o.message)) === plainOf(o.message);
+  // #890's list reader takes a plainly typed ask on the thread's list itself (its filter, "except the ones at <employer>", the
+  // list's numbers); this turn takes the messy spelling of it, and a count with a tail #890 can't read ("the top 3 of them
+  // except google").
+  if (threadList.length && clean && !clean.unreadList && typedPlain) return null;
   // "apply to all of them" / "the top 3 from that list" with nothing more is the list ask as before; with a limit it is that
   // list, filtered ("all of them except the ones at google").
   if (r.list) return threadList.length && compound(r) ? r : null;
-  const clean = applyManyAsk(o.message) as any;
+  // A clause the clean reader read as unread ("above 150k in chicago") is said back in its words, never searched for.
+  const cu: string | undefined = clean?.search?.unread ?? clean?.what?.unread;
+  if (cu && !r.qualify && !r.kinds.length && !exclusionsOf(r).length) {
+    r.unread = r.unread.length ? r.unread.map((u) => lower(cu).includes(lower(u)) ? cu : u) : [cu];
+    // Never searched for: the clause leaves the role words ("swe jobs that i'd get" is "swe jobs").
+    const at = lower(r.role).indexOf(lower(cu).replace(/\s+in\s+.*$/, ""));
+    if (at > 0) r.role = r.role.slice(0, at).trim();
+    if (!/\b(?:jobs?|roles?|positions?|internships?|postings?|openings?)\b/.test(r.role)) r.role = `${r.role} roles`.trim();
+  }
   if (threadList.length) {
     // A count names its own search, as before (mass-apply-ask "the search wins"); "all/every <role> ..." filters the list
     // (review of #890), except D-MS-2's plain "all remote ones", which already is that filter.
@@ -780,9 +806,11 @@ const requirementsOf = (p: any): string => {
 function shownList(es: ShortlistEntry[], max = 8, extra?: (e: ShortlistEntry) => string): string {
   return `${es.slice(0, max).map((e, i) => `${i + 1}. ${nameOf(e)}${e.location ? ` (${e.location})` : ""}${extra ? ` - ${extra(e)}` : ""}`).join("; ")}${es.length > max ? `; and ${es.length - max} more` : ""}`;
 }
-export async function messyManyTurn(o: ApplyChatDeps, r: MassRead): Promise<ApplyChatResult> {
+export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<ApplyChatResult> {
   const intent = APPLY_QUEUE_INTENT;
   const threadList = (o.shortlist ?? []).filter((e) => e && (e.url || e.id));
+  // "all 8 of them except google" on a list of 8 is every one of them, minus Google: the count is the list, not a cut.
+  const r: MassRead = r0.list && r0.n && r0.n >= threadList.length ? { ...r0, n: null } : r0;
   const fromList = threadList.length > 0;
   const said = `I read that as: ${restateOf(r, { listSize: fromList && r.list ? threadList.length : undefined })}.`;
   if (r.list && !fromList) return { reply: `${said} There's no list of postings in this thread yet, so nothing was queued. Say "find <role> jobs in <place>" and I'll list them.`, status: "no_list", intent, queued: [], refused: [] };
@@ -828,6 +856,12 @@ export async function messyManyTurn(o: ApplyChatDeps, r: MassRead): Promise<Appl
     for (let i = 0; perPlace.some((l) => i < l.length); i++) for (const l of perPlace) if (i < l.length) cands.push(l[i]);
     if (noSp.length) out.push({ why: "say they do not sponsor visas", es: noSp });
   }
+  // "except 2 and 7" on the thread's list: its own numbers.
+  if (fromList && r.list && r.skipEmployers.length && r.skipEmployers.every((n) => /^#?\d{1,3}$/.test(n))) {
+    const at = new Set(r.skipEmployers.map((n) => Number(n.replace("#", ""))));
+    await leave("by their numbers on the list", (e) => at.has(threadList.indexOf(e) + 1))();
+    r.skipEmployers = [];
+  }
   // Every exclusion read, applied and named with what it left out.
   const named = new Set<string>();
   if (r.skipEmployers.length) await leave("you said to skip", (e) => r.skipEmployers.some((n) => { const hit = sameEmployerName(e.company, n); if (hit) named.add(n); return hit; }))();
@@ -842,12 +876,14 @@ export async function messyManyTurn(o: ApplyChatDeps, r: MassRead): Promise<Appl
   const notMatched = r.skipEmployers.filter((n) => !named.has(n));
   // Said as the clean reader says them (sponsorNote, skipNote), so a messy and a clean ask read the same.
   const noSp = out.find((x) => x.why.startsWith("say they do not sponsor"))?.es ?? [];
+  const silent = r.sponsor ? (await Promise.all(cands.map(async (e) => raw.get(String(e.id ?? "")) ?? await recOf(e)))).filter((p) => !SPONSOR_MENTION.test(String(p?.description ?? ""))).length : 0;
   const skippedEs = out.find((x) => x.why.startsWith("you said to skip"))?.es ?? [];
-  const leftOut = [r.sponsor ? sponsorNote({ role: "", words: [], place: null, sponsor: true }, noSp).trim() : "", skipNote(skippedEs, notMatched).trim(),
+  const leftOut = [r.sponsor ? sponsorNote({ role: "", words: [], place: null, sponsor: true }, noSp, silent).trim() : "", skipNote(skippedEs, notMatched).trim(),
     ...out.filter((x) => !x.why.startsWith("say they do not sponsor") && !x.why.startsWith("you said to skip")).map((x) => `Left out ${x.es.length} ${x.why}: ${listed(x.es.map(nameOf), 5)}.`)].filter(Boolean).join(" ");
   const where = r.places.map((p) => p.name).join(" or ");
   if (!cands.length) {
-    return { reply: `${said} ${fromList ? `None of the ${threadList.length} on the list I showed fits that` : `I have no open ${r.role} on file${where ? ` in ${where}` : ""}`}${leftOut ? ` (${leftOut.replace(/\.$/, "")})` : ""}, so nothing was queued. Say "find <role> jobs in <place>" to look wider.`, status: "none", intent, queued: [], refused: [] };
+    const cant = r.unread.length ? ` I can't read ${r.unread.map((u) => `"${u}"`).join(" or ")} as a filter yet.` : "";
+    return { reply: `${said}${cant} ${fromList ? `None of the ${threadList.length} on the list I showed fits that` : `I have no open ${r.role} on file${where ? ` in ${where}` : ""}`}${leftOut ? ` (${leftOut.replace(/\.$/, "")})` : ""}, so nothing was queued. Say "find <role> jobs in <place>" to look wider.`, status: "none", intent, queued: [], refused: [] };
   }
   const plain = `apply to every ${r.role}${where && !fromList ? ` in ${where}` : ""}`;
   const found = `${fromList ? `${cands.length} of the ${threadList.length} on the list I showed fit` : `I found ${cands.length} open on file`}${r.n && cands.length < r.n ? `, not ${r.n}` : ""}.`;

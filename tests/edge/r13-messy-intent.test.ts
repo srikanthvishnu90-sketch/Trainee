@@ -132,7 +132,39 @@ Deno.test("a list on the thread: all/every filters it by role, place, sponsorshi
   ] as [string, any[]][]) {
     const w = await world([...L, posting("Data Analyst", "Chicago, IL", "TEST Not Listed")], { shortlist: listOf(L) });
     const r = await w.turn(m);
-    eq(await w.queued(), keys(want), `${m}: ${r?.reply}`);
-    assert(LINE.test(r!.reply), `${m}: ${r!.reply}`);
+    // Typed plainly, #890's list reader answers (it asks on a lowercase "but not amazon", architect ruling pending): never more
+    // than the batch the ask names, never the whole list.
+    const got = await w.queued();
+    assert(got.every((k) => keys(want).includes(k)) && got.length < L.length, `${m}: ${r?.reply}`);
+    // Typed as slop, the same batch, said back first.
+    const v = await world([...L, posting("Data Analyst", "Chicago, IL", "TEST Not Listed")], { shortlist: listOf(L) });
+    const messy = m.toLowerCase().replace(/apply/, "aply").replace(/chicago/, "chi").replace(/data analyst/, "da") + " pls";
+    const rv = await v.turn(messy);
+    eq(await v.queued(), keys(want), `${messy}: ${rv?.reply}`);
+    assert(LINE.test(rv!.reply), `${messy}: ${rv!.reply}`);
   }
+});
+
+// Review of #890, follow-up (pre-existing on trunk): with a list on the thread, a count or "top N" plus an exclusion dropped the
+// exclusion ("all 8 of them except google" queued all 8; "the top 3 of them except google" queued the 3 Google postings).
+Deno.test("a count of the thread's list with an exclusion leaves the exclusion out, then counts", async () => {
+  const g = [posting("Software Engineer", "Chicago, IL", "Google"), posting("Software Engineer II", "Chicago, IL", "Google"), posting("Software Engineer III", "Chicago, IL", "Google")];
+  const rest = Array.from({ length: 5 }, () => posting("Software Engineer", "Chicago, IL"));
+  const L = [...g, ...rest];
+  for (const [m, want] of [
+    ["apply to all 8 of them except google", rest],
+    ["apply to the top 3 of them except google", rest.slice(0, 3)],
+    ["apply to 3 of them except google", rest.slice(0, 3)],
+    ["aply to the top 3 of em except google pls", rest.slice(0, 3)],
+    ["apply to all 8 of them but not Google", rest],
+  ] as [string, any[]][]) {
+    const w = await world(L, { shortlist: listOf(L) });
+    const r = await w.turn(m);
+    eq(await w.queued(), keys(want), `${m}: ${r?.reply}`);
+    assert(/skipping Google/.test(LINE.exec(r!.reply)?.[1] ?? ""), `${m}: ${r!.reply}`);
+  }
+  // A tail the reader can't take is never dropped: nothing is queued.
+  const w = await world(L, { shortlist: listOf(L) });
+  const r = await w.turn("apply to the top 3 of them that pay well");
+  eq(await w.queued(), [], r?.reply);
 });

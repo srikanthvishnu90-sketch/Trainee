@@ -243,9 +243,9 @@ export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}
   const skipPlacesOut = skipPlaces.filter((p) => !/onsite|on site|office|person|hybrid/.test(p));
   // The count, or "every".
   let rest = b.trim();
-  const list = /^(?:(?:all|each|every\s+one|any)\s+(?:of\s+)?)?(?:them|these|those|em|the\s+(?:ones?|list)(?:\s+(?:you|u)\s+(?:found|listed|showed|sent))?)\b/.test(rest) || /\b(?:you|u)\s+(?:just\s+)?(?:found|listed|showed|sent)\b|\b(?:on|from)\s+(?:the|that|this|your)\s+list\b/.test(rest);
+  const list = /^(?:(?:all|each|every\s+one|any)\s+(?:of\s+)?)?(?:the\s+)?(?:(?:top|first|best)\s+)?(?:\d{1,3}\s+|(?:one|two|three|four|five|six|seven|eight|nine|ten)\s+)?(?:of\s+)?(?:them|these|those|em|the\s+(?:ones?|list)(?:\s+(?:you|u)\s+(?:found|listed|showed|sent))?)\b/.test(rest) || /\b(?:you|u)\s+(?:just\s+)?(?:found|listed|showed|sent)\b|\b(?:on|from)\s+(?:the|that|this|your)\s+list\b/.test(rest);
   if (n === undefined) {
-    const c = /^(?:(?:like|about|abt|around|roughly|~|at\s+least|up\s+to|maybe|prob(?:ably)?)\s+)?(?:the\s+)?(?:(top|first|best)\s+)?(\d{1,4}|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty|fifty|a\s+hundred|hundred)\s*(?:\+|ish|or\s+so|or\s+more)?\b/.exec(rest);
+    const c = /^(?:(?:like|about|abt|around|roughly|~|at\s+least|up\s+to|maybe|prob(?:ably)?|all)\s+)?(?:the\s+)?(?:(top|first|best)\s+)?(\d{1,4}|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty|fifty|a\s+hundred|hundred)\s*(?:\+|ish|or\s+so|or\s+more)?\b/.exec(rest);
     const all = /^(?:like\s+)?(?:all(?:\s+(?:of\s+)?the)?|every(?:\s+single)?|each(?:\s+of\s+the)?|as\s+many(?:\s+\w+)?\s+as\s+(?:possible|you\s+can|u\s+can|i\s+can)|tons\s+of|a\s+(?:bunch|ton|lot)\s+of|lots\s+of|max(?:imum)?|any(?:\s+and\s+all)?|everything|whatever)\b\s*(?:of\s+(?:the\s+)?)?/.exec(rest);
     if (c) { n = /^\d+$/.test(c[2]) ? Number(c[2]) : NUM_WORDS[c[2].replace(/\s+/, " ")] ?? null; rest = rest.slice(c[0].length).trim(); }
     else if (all) { n = null; rest = rest.slice(all[0].length).trim(); }

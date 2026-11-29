@@ -85,6 +85,17 @@ export interface ReviewItem {
   page_fields: string[]; hash12: string; approvable: boolean; covers: string[]; expires_at: string | null; letter: boolean;
 }
 const isResumeField = (f: any, sha: string) => f?.value === sha || /file/i.test(String(f?.type ?? "")) || (f?.value && typeof f.value === "object");
+// R13 (E50 File page): an answer as the person approves it. A choice field's value is the form's option value ("1"), which
+// the File showed as is ("Are you legally authorized to work in the United States? 1") while the card said "Yes": the card's
+// own line for that question is what they read, then the option's label from the field, then the value.
+function shownAnswer(f: any, question: string, cardLines: unknown): string {
+  const raw = f.value === true ? "Yes" : f.value === false ? "No" : String(f.value);
+  const line = (Array.isArray(cardLines) ? cardLines : []).map((l) => String(l).trim()).find((l) => l.startsWith(`${question}: `));
+  if (line) return line.slice(question.length + 2);
+  const opts = Array.isArray(f?.options) ? f.options : Array.isArray(f?.values) ? f.values : [];
+  const hit = opts.find((o: any) => o && typeof o === "object" && String(o.value) === raw && typeof o.label === "string" && o.label.trim());
+  return hit ? String(hit.label) : raw;
+}
 export function reviewOf(x: ReviewInput): ReviewItem {
   const p = x.payload ?? {}, sha = String(p.resume_sha256 ?? ""), employer = one(p.company, 100) || "the employer";
   const fields = (Array.isArray(p.fields) ? p.fields : []).filter((f: any) => !isResumeField(f, sha));
@@ -93,7 +104,7 @@ export function reviewOf(x: ReviewInput): ReviewItem {
     const question = one(f?.label ?? f?.name, 200), fact = sensitiveOf(question);
     // A blank answer is not an answer: shown unresolved, never sent as a default (D-007).
     if (blank(f?.value)) unresolved.push({ question, fact, ask: narrowQuestion({ label: question, company: employer }) });
-    else answers.push({ question, answer: String(f.value === true ? "Yes" : f.value === false ? "No" : f.value).replace(/\s+/g, " ").trim().slice(0, 2000), sensitive: fact, source: sourceOf(f?.factId) });
+    else answers.push({ question, answer: shownAnswer(f, question, x.card_lines).replace(/\s+/g, " ").trim().slice(0, 2000), sensitive: fact, source: sourceOf(f?.factId) });
   }
   for (const q of x.open ?? []) {
     const question = one(q.label, 200);

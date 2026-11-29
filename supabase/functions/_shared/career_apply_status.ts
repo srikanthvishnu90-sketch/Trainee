@@ -69,6 +69,10 @@ const ONE = [
   /^ (?:where is|where'?s|how is|how'?s) my application (?:to|for|at|with) (.+?) $/,
   /^ did (?:the|my) (.+?) application (?:go through|get sent|get submitted|submit) $/,
 ];
+// R13 (E50): after a batch, "how many went through?", "how many of them were sent?" and "did they all go through?" ask about
+// every application; the count is read from the rows, never said by the model. "how many have you sent" / "...did you send
+// today" stay the activity ask (career_activity: a window of days).
+const HOW_MANY = /^ (?:so |and |ok |okay )?(?:how many(?: of (?:them|those|these|my (?:job )?(?:applications?|apps)))?(?: (?:applications?|apps|jobs|roles))?) (?:went through|have gone through|got sent|were sent|have been sent|got submitted|were submitted|have been submitted|went out)(?: so far| yet| now)? $|^ (?:so |and |ok |okay )?(?:did|have) (?:they|those|these|they all|all of them|all of those) (?:all )?(?:go through|gone through|get sent|been sent|get submitted|been submitted|go out)(?: yet)? $/;
 // FEATURE 16: "did it go through?", "did that get sent?", "has it been submitted yet": the person's latest application.
 // MASS APPLY STATE (2026-11-04, beta A3.4): "was the application actually submitted?" is the same question with a doubt
 // word in it; it fell to the catch-all before.
@@ -77,7 +81,7 @@ const LATEST = /^ (?:so |and |ok |okay )?(?:did|has|have|was) (?:it|that|this|th
 // the latest one ("did it go through?").
 export function statusAsk(message: string): { company: string | null; latest?: true } | null {
   const t = plain(message);
-  if (ALL.test(t)) return { company: null };
+  if (ALL.test(t) || HOW_MANY.test(t)) return { company: null };
   if (LATEST.test(t)) return { company: null, latest: true };
   for (const re of ONE) {
     const m = re.exec(t);

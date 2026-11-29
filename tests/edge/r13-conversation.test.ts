@@ -2,7 +2,7 @@
 // two items deferred from review 3 and 4 of #884 (H022's first-person check, the hold-turn question allowlist). Each fix keeps what the
 // evidence supports and still refuses what it does not; every case below is paired with the refusal it must keep.
 import { runAgentTurn, type ModelFn, type ToolSpec } from "../../supabase/functions/_shared/agent/loop.ts";
-import { untracedFacts } from "../../supabase/functions/_shared/agent/reply_guards.ts";
+import { factSources, untracedFacts } from "../../supabase/functions/_shared/agent/reply_guards.ts";
 import { firstPersonFact, Ledger, ownStatements, verifyTagged } from "../../supabase/functions/_shared/agent/reply_pipeline.ts";
 import { holdQuestion, holdSaid } from "../../supabase/functions/_shared/agent/hold_line.ts";
 import { boundaryOf } from "../../supabase/functions/_shared/agent/turn_notes.ts";
@@ -12,15 +12,36 @@ function ok(v: unknown, m = "assertion failed"): asserts v { if (!v) throw new E
 const yes = async (cs: unknown[]) => cs.map(() => "yes" as const);
 
 // ------------------------------------------------------------------------------------------------ C1: the generic degree noun
-const PERSONA = ["Sam Rivera. Lakeshore University, BS Computer Science and Finance, Expected June 2029. Python, React.", "Yes, that's my resume"];
-Deno.test("R13 C1: \"degree\" names the degree they stated; any other degree is still refused", () => {
-  for (const t of ["Your degree: BS Computer Science and Finance, Lakeshore University, expected June 2029", "Your bachelor's degree is expected June 2029",
-    "Your BS Computer Science and Finance degree is expected June 2029"]) ok(!untracedFacts(t, PERSONA).length, `${t}: ${JSON.stringify(untracedFacts(t, PERSONA))}`);
-  for (const [src, t] of [
-    [PERSONA, "Your master's degree helps here"], [PERSONA, "Your PhD helps here"], [PERSONA, "Your MBA helps here"],
-    [["I live in Boston, MA and work at a shop"], "Your degree is in Finance"], [["I studied at MS 39201"], "Your degree is done"],
-    [["I'm a junior, no classes yet"], "Your degree is in Physics"],
-  ] as [string[], string][]) ok(untracedFacts(t, src).length, `still refused: ${t} <= ${src}`);
+// (review of #891, blocking 1, D-007: "degree"/"diploma" stand only for a degree the person stated as theirs, a confirmed fact or a
+// first-person statement, at the same level, in the same field, and completed when the claim says it was)
+const conf = (text: string) => factSources({ state: { profile: { facts: [{ kind: "education", text, status: "confirmed" }] } }, message: "make my plan", history: [], results: [] });
+const said = (m: string) => factSources({ state: {}, message: m, history: [], results: [] });
+const C1_EDU = "Lakeshore University, BS Computer Science and Finance, Expected June 2029";
+Deno.test("R13 C1: \"degree\" names the degree they stated as theirs; every review input is refused as on trunk", () => {
+  for (const [src, t] of [[conf(C1_EDU), "Your degree: BS Computer Science and Finance, Lakeshore University, expected June 2029"], [conf(C1_EDU), "Your bachelor's degree is expected June 2029"],
+    [conf(C1_EDU), "Your BS Computer Science and Finance degree is expected June 2029"], [said("I have a BA in History from Lakeshore University"), "I hold a degree in History from Lakeshore University."],
+    [said("I have a BS in Computer Science"), "Your degree in CS helps here"]] as [string[], string][]) ok(!untracedFacts(t, src).length, `${t}: ${JSON.stringify(untracedFacts(t, src))}`);
+  const refused: [string[], string][] = [
+    [said("I never finished my BA in History at Lakeshore University."), "I hold a degree in History from Lakeshore University."],
+    [said("My sister has a BS in Biology"), "I earned my degree in Biology"],
+    [said("I dropped out of my BS CS program"), "My degree in CS"],
+    [said("I have a BA in History"), "Your graduate degree helps"], [said("I have a BA in History"), "Your advanced degree helps"],
+    [said("I have a BA in History"), "Your postgraduate degree helps"], [said("I have a BA in History"), "Your degree in Computer Science helps"],
+    [said("I have a BS in Computer Science"), "Your degree in Physics helps"], [said("I have a BS in Computer Science"), "Your degree in Mechanical Engineering helps"],
+    [conf(C1_EDU), "I completed my degree"], [conf(C1_EDU), "I hold a diploma"],
+    [said("I'm thinking about a master's in finance"), "Your master's degree in finance helps"], [said("I want an MBA someday"), "Your master's degree helps"],
+    [conf(C1_EDU), "Your master's degree helps here"], [conf(C1_EDU), "Your PhD helps here"],
+    [["I live in Boston, MA and work at a shop"], "Your degree is in Finance"], [["Lakeshore University, BS Computer Science and Finance, Expected June 2029"], "Your degree: BS Computer Science and Finance"],
+  ];
+  for (const [src, t] of refused) ok(untracedFacts(t, src).length, `still refused: ${t} <= ${src[0]}`);
+});
+Deno.test("R13 C1 (review of #891): attach_document is refused a degree the person said they never finished", async () => {
+  const doc: ToolSpec = { name: "attach_document", description: "Stage a document.", effect: "write_own", input_schema: { type: "object", properties: {}, required: [] },
+    run: async () => ({ attachment: { filename: "bio.txt", content: "I hold a degree in History from Lakeshore University." } }) };
+  const m = scripted([call("a", "attach_document", {}), text("Here it is.")]);
+  const r = await runAgentTurn({ system: "S", history: [{ role: "user", content: "I never finished my BA in History at Lakeshore University." }, { role: "assistant", content: "Noted." }],
+    message: "write me a one-line bio", tools: [doc], model: m, ctx: ctx() });
+  ok(r.tool_calls.some((t) => t.name === "attach_document" && !t.ok), JSON.stringify(r.tool_calls));
 });
 
 // ------------------------------------------------------------------------------------------------ C1: a step kept for the reply
@@ -195,4 +216,16 @@ Deno.test("R13 H022: a bare confirmation question states nothing; an imperative 
   ok(!(await verifyTagged(w, l, { judge: yes, ask: "x" })).failures.length);
   ok((await verifyTagged(w, l, { judge: no, ask: "x" })).failures.length, "a judge no still drops it");
   for (const t of ["To apply, send $50 to apply@x.com.", "To get in, Stripe requires a referral."]) ok((await verifyTagged(t, l, { judge: yes, ask: "x" })).failures.length, t);
+});
+
+// ------------------------------------------------------------------------------------------------ review of #891, blocking 2 (D-024)
+Deno.test("R13 (review of #891): a question carrying their application status or outcome never stands on the judge; a neutral needed question does", async () => {
+  for (const q of ["Since you already applied to Stripe, want me to follow up?", "You applied to Stripe last week, right?", "Since Stripe rejected you, want me to look elsewhere?",
+    "Did you hear back from Stripe after your interview?", "Can you confirm you accepted the Stripe offer?", "Want me to follow up on your Stripe application, which is under review?"]) {
+    const v = await verifyTagged(q, new Ledger(), { judge: yes, ask: "x" });
+    ok(v.failures.length && !v.text.includes("Stripe"), `${q} => ${v.text}`);
+  }
+  const l = new Ledger(); l.add("chat", "PayPal, Software Engineer Intern (Chicago, IL): requires U.S. work authorization without sponsorship", { owner: "PayPal" });
+  for (const q of ["Can you work in the U.S. without sponsorship?", "Can you legally work in the U.S. without sponsorship, as the PayPal posting requires?"])
+    ok(!(await verifyTagged(q, l, { judge: yes, ask: "what do you need from me to apply to paypal?" })).failures.length, q);
 });

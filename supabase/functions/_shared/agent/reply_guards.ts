@@ -8,6 +8,7 @@
 // Each finder returns what it found (for the one rewrite the loop asks for) and a fixer applies code's last resort.
 import { DEGREES, factLock, factText, norm, SCALE, TITLES, TOOLS } from "../essay_draft.ts";
 import { DISTRESS } from "./style.ts";
+import { ownStatements } from "./reply_pipeline.ts";
 import { personalSourceDenied as sourceDenied, personalSourceGuard } from "../personal_fact_source.ts";
 
 // ------------------------------------------------------------------------------------------------ sentences
@@ -140,7 +141,11 @@ export function factSources(o: { state: Record<string, unknown>; message: string
   const userSaid = (Array.isArray(o.history) ? o.history : []).filter((m: any) => m && m.role === "user").map((m: any) =>
     typeof m.content === "string" ? m.content : Array.isArray(m.content) ? m.content.filter((b: any) => b && b.type === "text").map((b: any) => String(b.text ?? "")).join("\n") : ""
   );
-  return [...facts.map((f: any) => factText(currentFact(f))), ...stated.filter((f: any) => !denied(sf) && !denied(f) && sourceFactOk(f, true)).map((f: any) => factText(currentFact(f))), String(o.message ?? ""), ...userSaid, ...results.map(r => resultSource(r, denied))].filter(Boolean);
+  const out = [...facts.map((f: any) => factText(currentFact(f))), ...stated.filter((f: any) => !denied(sf) && !denied(f) && sourceFactOk(f, true)).map((f: any) => factText(currentFact(f))), String(o.message ?? ""), ...userSaid, ...results.map(r => resultSource(r, denied))].filter(Boolean);
+  // (R13, review of #891: which of these are facts the person confirmed, for degreeStated; the rest are their words and tool results)
+  const confirmedTexts = [...facts.map((f: any) => factText(currentFact(f))), ...stated.filter((f: any) => !denied(sf) && !denied(f) && f?.status === "confirmed" && sourceFactOk(f)).map((f: any) => factText(currentFact(f)))];
+  Object.defineProperty(out, CONFIRMED_FACTS, { value: confirmedTexts, enumerable: false });
+  return out;
 }
 
 // ------------------------------------------------------------------------------------------------ the fact lock on a reply
@@ -226,33 +231,74 @@ function clauseClaims(clause: string, sources: string[], personal: string[] = so
   }
   return out;
 }
-// R13 (WA-1 C1): which generic degree words the person's own words and facts already stand for. "degree", "degrees" and "diploma"
-// stand for any degree they named; "bachelor('s)" only for a bachelor's they named (BS, BA, B.S., BSc, BBA, BEng, "bachelor"),
-// "master('s)" only for a master's (MS, MA, M.S., MSc, MEng, MBA, "master"). Every other degree word (PhD, MBA, cum laude, dean's
-// list) is checked as before: it is a degree of its own, and must be in their words.
-// (an abbreviation counts only as a degree is written, "BS Computer Science", "M.S. in Finance": never "Boston, MA" or "MS 39201";
-// a state code followed by a capitalised word, "Boston, MA Lakeshore", is rare enough and only clears the generic noun)
-const ABBR_DEGREE = (abbr: string) => new RegExp(`(?<![\\p{L}.])(?:${abbr})(?=\\s+(?:in|of)\\s|\\s+\\p{Lu}\\p{Ll})`, "u");
-const BACHELOR_STATED = new RegExp(`${ABBR_DEGREE("B\\.?\\s?[SA]\\.?|BSE|BFA|BBA|B\\.?\\s?Eng").source}|(?<![\\p{L}])(?:BSc|B\\.Sc\\.?|BBA)(?![\\p{L}])`, "u");
-const MASTER_STATED = new RegExp(`${ABBR_DEGREE("M\\.?\\s?[SA]\\.?|MFA|MPH|M\\.?\\s?Eng").source}|(?<![\\p{L}])(?:MSc|M\\.Sc\\.?|MBA)(?![\\p{L}])`, "u");
-const BACHELOR_CI = /(?<![\p{L}])bachelor/i, MASTER_CI = /(?<![\p{L}])master['’]?s?\s+(?:of|in|degree)/i;
+// R13 (WA-1 C1; review of #891, blocking 1, D-007): which generic degree words ("degree", "degrees", "diploma", "bachelor('s)",
+// "master('s)") a degree of theirs already stands for. Only a degree they STATED AS THEIRS counts: a confirmed fact (factSources
+// marks those), or a first-person statement of theirs read by ownStatements (they are its subject; no denial, no wish, no plan,
+// no condition: "I never finished my BA", "My sister has a BS", "I dropped out of my BS CS program", "thinking about a master's",
+// "want an MBA someday" state none). The claim must then match that degree: the same level ("graduate", "advanced" and
+// "postgraduate" are a master's or a doctorate; "undergraduate" a bachelor's or an associate's), the same field when the claim names
+// one ("degree in Physics" against a BS in Computer Science is refused), and a completed claim ("I hold", "earned", "completed",
+// "graduated with") needs a completed degree: one that is "expected", "pursuing" or "in progress" allows only that wording. Anything
+// else is refused as on trunk.
+type Level = "bachelor" | "master" | "doctor" | "associate";
+interface OwnDegree { level: Level; field: string[]; done: boolean }
+const LEVEL_TOKENS: [Level, RegExp][] = [
+  ["bachelor", /(?<![\p{L}.])(?:B\.?\s?[SA]\.?(?=\s|,|$)|BSc|B\.Sc\.?|BBA|BFA|BSE|B\.?\s?Eng|bachelor(?:['’]?s)?(?:\s+of\s+(?:science|arts))?)(?![\p{L}])/iu],
+  ["master", /(?<![\p{L}.])(?:M\.?\s?[SA]\.?(?=\s+(?:in|of)\s|\s+\p{Lu}\p{Ll})|MSc|M\.Sc\.?|MBA|MFA|MPH|M\.?\s?Eng|master(?:['’]?s)?(?:\s+of\s+(?:science|arts|business\s+administration))?)(?![\p{L}])/iu],
+  ["doctor", /(?<![\p{L}])(?:Ph\.?\s?D\.?|doctorate|doctoral)(?![\p{L}])/iu],
+  ["associate", /(?<![\p{L}])(?:associate['’]?s?(?=\s+(?:degree|of|in)(?![\p{L}]))|A\.A\.S?\.?)(?![\p{L}])/iu],
+];
+const FIELD_ALIAS: Record<string, string> = { cs: "computer science", cse: "computer science", compsci: "computer science", ee: "electrical engineering", me: "mechanical engineering",
+  econ: "economics", bio: "biology", math: "mathematics", maths: "mathematics", stats: "statistics", psych: "psychology", poli: "political science", mba: "business administration" };
+const FIELD_STOP = /^(?:a|an|the|my|your|his|her|their|in|of|and|degree|degrees|diploma|science|arts|program|programme|major|from|at|with|university|college|school|undergraduate|graduate|postgraduate|advanced|four|year|four-year|full|college|bachelor|bachelors|bachelor's|master|masters|master's|bs|ba|bsc|ms|ma|msc|mba|phd|doctorate|associate|associate's|expected|currently|pursuing|towards?|working|earned|hold|holds|have|has|completed|finished|got|received|obtained|graduated|is|was|will|be|by|i|i'm|you|you're)$/i;
+const FIELD_END = /^(?:is|are|was|were|will|would|can|could|should|may|might|helps?|makes?|gives?|fits?|matches|match|counts?|shows?|sets?|puts?|opens?|qualif(?:y|ies)|prepares?|sounds?|looks?|seems?|means?|lets?|gets?|covers?|plus|so|that|which|who|for|to|because|since|but|then|here|there|now|too|also)$/i;
+const fieldWords = (t: string) => {
+  const x = ` ${t.toLowerCase().replace(/[^\p{L}\p{N}&' ]+/gu, " ")} `.replace(/\s+/g, " ");
+  const expanded = Object.entries(FIELD_ALIAS).reduce((a, [k, v]) => a.replace(new RegExp(` ${k} `, "g"), ` ${v} `), x);
+  // (the field ends at the clause's verb: "a degree in CS helps here" names CS)
+  const ws = expanded.trim().split(/\s+/), cut = ws.findIndex((w) => FIELD_END.test(w));
+  return (cut < 0 ? ws : ws.slice(0, cut)).filter((w) => w && !FIELD_STOP.test(w) && !/^\d+$/.test(w) && w.length > 1);
+};
+const NOT_DONE = /(?<![\p{L}])(?:expected|expecting|anticipated|in\s+progress|pursuing|currently|candidate|will\s+graduate|graduating|working\s+(?:toward|towards|on)|enrolled|studying|class\s+of\s+20(?:2[6-9]|[3-9]\d))(?![\p{L}])/iu;
+const NOT_HELD = /(?<![\p{L}])(?:dropped\s+out|drop\s+out|withdrew|withdrawn|left|quit|never|not|didn['’]?t|did\s+not|incomplete|unfinished|abandoned|failed)(?![\p{L}])/iu;
+// (a degree a sentence states: its level token, and the field written after it up to the school, a date or a comma)
+function degreesIn(t: string): OwnDegree[] {
+  const out: OwnDegree[] = [];
+  for (const [level, re] of LEVEL_TOKENS) {
+    const g = new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`);
+    for (const m of t.matchAll(g)) {
+      const after = t.slice((m.index ?? 0) + m[0].length);
+      const f = /^\s*(?:degree\s+)?(?:in|of)?\s*([^,.;:()|]{0,80}?)(?=\s+(?:from|at|with|expected|by|in\s+(?:19|20)\d\d|\(|,)|[,.;:()|]|$)/iu.exec(after);
+      out.push({ level, field: fieldWords(f?.[1] ?? ""), done: !NOT_DONE.test(t) });
+    }
+  }
+  return out;
+}
+export const CONFIRMED_FACTS = Symbol("confirmedFacts");
+const ownDegrees = (personal: string[]): OwnDegree[] => {
+  const confirmed: string[] = ((personal as unknown as Record<symbol, string[]>)[CONFIRMED_FACTS] ?? []).filter((x) => !NOT_HELD.test(x));
+  const said = ownStatements(personal.filter((x) => !confirmed.includes(x))).filter((x) => !NOT_HELD.test(x));
+  return [...confirmed, ...said].flatMap(degreesIn);
+};
+const CLAIM_DONE = /(?<![\p{L}])(?:hold|holds|held|earned|completed|finished|got|received|obtained|graduated|have\s+(?:a|an|my)|has\s+(?:a|an)|with\s+(?:a|an|my|your)\s+(?:completed\s+)?(?:\p{L}+\s+){0,3}(?:degree|diploma))(?![\p{L}])/iu;
 function degreeStated(word: string, personal: string[], clause: string): boolean {
-  const t = personal.join("\n"), w = norm(word).replace(/s$/, "");
-  const level = {
-    bachelor: BACHELOR_STATED.test(t) || BACHELOR_CI.test(t),
-    master: MASTER_STATED.test(t) || MASTER_CI.test(t),
-    doctor: /(?<![\p{L}])(?:Ph\.?\s?D\.?|doctorate|doctoral)(?![\p{L}])/iu.test(t),
-    associate: /(?<![\p{L}])associate['’]?s?\s+(?:degree|of|in)(?![\p{L}])/iu.test(t),
-  };
-  // (the clause's own level words must each be one they named: "your master's degree" for a person who named a BA is still refused,
-  // whether or not the level word itself is read as a claim)
-  const named: [keyof typeof level, RegExp][] = [["bachelor", /(?<![\p{L}])(?:bachelor|B\.?[SA]\.?(?![\p{L}])|BSc|BBA)/u], ["master", /(?<![\p{L}])(?:master|M\.?[SA]\.?(?![\p{L}])|MSc|MBA)/iu],
-    ["doctor", /(?<![\p{L}])(?:ph\.?\s?d|doctor)/iu], ["associate", /(?<![\p{L}])associate/iu]];
-  if (named.some(([k, re]) => re.test(clause) && !level[k])) return false;
-  if (w === "degree" || w === "diploma") return Object.values(level).some(Boolean);
-  if (w === "bachelor") return level.bachelor;
-  if (w === "master") return level.master;
-  return false;
+  const w = norm(word).replace(/s$/, "");
+  if (!["degree", "diploma", "bachelor", "master"].includes(w)) return false;
+  const mine = ownDegrees(personal);
+  if (!mine.length) return false;
+  // the claim's level: its own level words, or a class of levels
+  const levels = new Set<Level>(LEVEL_TOKENS.filter(([, re]) => re.test(clause)).map(([l]) => l));
+  if (w === "bachelor") levels.add("bachelor"); if (w === "master") levels.add("master");
+  if (/(?<![\p{L}])(?:graduate|advanced|postgraduate|post-graduate|higher)\s+(?:degree|diploma|qualification)/iu.test(clause) && !/(?<![\p{L}])undergraduate/iu.test(clause)) { levels.add("master"); levels.add("doctor"); }
+  if (/(?<![\p{L}])undergraduate(?![\p{L}])/iu.test(clause)) { levels.add("bachelor"); levels.add("associate"); }
+  // the claim's field: "degree in X", "X degree" (after the level), "degree: BS X"
+  const inField = /(?:degree|diploma)s?\s+in\s+([^,.;:()]{1,80}?)(?=\s+(?:from|at|with|and\s+(?:a|an|my|your)|expected|by|in\s+(?:19|20)\d\d)|[,.;:()]|$)/iu.exec(clause)?.[1] ?? "";
+  const colon = /(?:degree|diploma)s?\s*:\s*([^,.;()]{1,80})/iu.exec(clause)?.[1] ?? "";
+  const pre = /(?:your|my|a|an|the)\s+((?:[\p{L}&.'’-]+\s+){1,6}?)(?:degree|diploma)/iu.exec(clause)?.[1] ?? "";
+  const levelAny = new RegExp(LEVEL_TOKENS.map(([, r]) => r.source).join("|"), "giu");
+  const claimField = fieldWords([inField, colon.replace(levelAny, " "), pre.replace(levelAny, " ")].join(" "));
+  const done = CLAIM_DONE.test(clause) && !NOT_DONE.test(clause);
+  return mine.some((d) => (!levels.size || levels.has(d.level)) && claimField.every((x) => d.field.includes(x)) && (!done || d.done));
 }
 const isQuestion = (s: string) => /\?["”')\]]*\s*$/.test(s.trim());
 // Every untraced claim about the person in the reply, sentence by sentence.

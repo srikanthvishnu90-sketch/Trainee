@@ -1510,7 +1510,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
         let peopleTrace: AlumniResult | null = null;
         // Review of #790 (round 3): the restore question is never asked while an application card is open (a read that fails counts as open).
         const cardPending = !!(await supabaseCardStore(admin).latestOpen(user.id).catch(() => true));
-        const turn = await agentTurn({ message: typedMessage, history, restoreAsk, cardPending, stores: ctx as unknown as Record<string, unknown>, userId: user.id, threadId: tid, now,
+        const turn = await agentTurn({ message: typedMessage, history, restoreAsk, cardPending, hostHold: !!stopAsk, stores: ctx as unknown as Record<string, unknown>, userId: user.id, threadId: tid, now,
           model: (payload) => callModel(cfg, payload, { meter, role: "chat" }), postings: (q) => postingsDb.search(searchWords(q), 150), alerts: alertStore,
           mail: supabaseMailStore(admin), interviews: supabaseInterviewStore(admin), digest: supabaseDigestStore(admin),
           events, tz, summary, ...(resumedTaskNote ? { summary: [summary, resumedTaskNote].filter(Boolean).join("\n\n") } : {}), hired: hiredSourceFromEnv(Deno.env, admin), confirmations: confirmEvents,

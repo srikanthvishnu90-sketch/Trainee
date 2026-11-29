@@ -375,6 +375,8 @@ const HIRE_DEFINITE = /(?<![\p{L}])hired\s+(?:within|by|in\s+\d|at|on)(?![\p{L}]
 // (review of 51c798945, B1: a modal hire with a time or certainty marker anywhere in the sentence is an outcome claim, "… within a week",
 // "… next month", "… in 2 weeks", "… for sure", "…, guaranteed")
 const HIRE_WHEN = /(?<![\p{L}])(?:within|by|in\s+(?:\d+|a|an|one|two|three|four|five|six|a\s+few|few)\s+(?:days?|weeks?|months?|years?)|(?:next|this)\s+(?:week|month|year|quarter|spring|summer|fall|autumn|winter)|soon|right\s+away|immediately|today|tomorrow|for\s+sure|guaranteed|definitely|certainly|surely|will)(?![\p{L}])/iu;
+// (each alternative is a fixed phrase; whitespace runs are single \s+ between literal words, so no input makes it backtrack)
+const OUTCOME_THEM = /(?<![\p{L}])(?:you(?:['’]ve|\s+have|\s+had)?\s+(?:already\s+|just\s+)?(?:applied|submitted|interviewed)|got\s+(?:the|that|this)\s+(?:job|offer|role|position)|heard\s+back|reached\s+out|finalist|final\s+round|next\s+round|moving\s+(?:on\s+)?to\s+the\s+(?:next|final)|shortlisted|short-listed|selected|in\s+the\s+running|already\s+in|called\s+you|emailed\s+you|contacted\s+you|wrote\s+(?:to\s+)?you|got\s+back\s+to\s+you|offered\s+you|you\s+got\s+in)(?![\p{L}])/iu;
 const hireStatus = (t: string) => HIRE.test(t) && (HIRE_DEFINITE.test(t) || HIRE.test(t.replace(HIRE_MODAL, " ")) || HIRE_WHEN.test(t));
 export function saidSubject(clause: string): boolean {
   const t = stripTags(String(clause ?? "")).replace(/\*+/g, "").trim();
@@ -545,6 +547,9 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
     // (review of 51c798945, B1: a hiring outcome said about the person, a definite one or a modal one with a time or certainty marker,
     // rests on no unit and no words of theirs; it is refused in code, tagged or not, before the no-claim rule could let it pass unread)
     if (/\p{L}/u.test(text) && !own.has(text) && aboutThem(text) && hireStatus(text) && !/\?\s*["'”’)]*\s*$/.test(text)) { fail(a, b, text, "it states a hiring outcome for the person, which nothing this turn holds"); return carryPast(text); }
+    // (S3 r12i, review of ad294137c: an outcome said of them in other words, "you heard back", "you got the job", "you're a finalist",
+    // "you're moving to the final round", "they reached out to you", "you applied"; strictly additive: it only ever refuses a sentence)
+    if (/\p{L}/u.test(text) && !own.has(text) && aboutThem(text) && OUTCOME_THEM.test(text) && !/\?\s*["'”’)]*\s*$/.test(text)) { fail(a, b, text, "it states an outcome for the person, which nothing this turn holds"); return carryPast(text); }
     if (!/\p{L}/u.test(text) || own.has(text) || noClaim(text) || personQuestion(text, allowed) || countedQuestion(text)) return carryPast(text);
     if (rec(text) === true) return carryPast(text);
     // The record's verdict comes before the plain-sentence rule: a sentence about the record that the record contradicts fails.

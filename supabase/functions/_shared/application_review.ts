@@ -15,6 +15,7 @@
 //   closeoutText            spec B.3's closeout, from the real outcome only: "Submitted <role> at <employer> at <time>.
 //                           Confirmation: <the employer's own reference>." for a confirmed one; everything else says what it is.
 import { mapQuestion } from "./question_map.ts";
+import { cardFieldPrefix, reusedSourceSuffix } from "./career_prepared_card.ts";
 import { reasonWords } from "./career_apply_status.ts";
 
 export const SENSITIVE = ["graduation_date", "availability", "work_authorization", "sponsorship", "gpa", "outside_business", "conflicts"] as const;
@@ -86,12 +87,28 @@ export interface ReviewItem {
 }
 const isResumeField = (f: any, sha: string) => f?.value === sha || /file/i.test(String(f?.type ?? "")) || (f?.value && typeof f.value === "object");
 // R13 (E50 File page): an answer as the person approves it. A choice field's value is the form's option value ("1"), which
-// the File showed as is ("Are you legally authorized to work in the United States? 1") while the card said "Yes": the card's
-// own line for that question is what they read, then the option's label from the field, then the value.
-function shownAnswer(f: any, question: string, cardLines: unknown): string {
+// the File showed as is ("Are you legally authorized to work in the United States? 1") while the card said "Yes". The card's
+// line for THIS field is read by position, as preparedCardProblem (career_prepared_card.ts) checks the card: line 0 is the
+// employer, then one line per field that is not the resume, in the payload's order. Two fields with the same label each get
+// their own line. The line counts only when it carries that field's prefix; its source suffix is cut, and "Yes (checked)"
+// is "Yes". Otherwise: the option's label from the field, then the value.
+function cardAnswers(p: any, cardLines: unknown): Map<any, string> {
+  const out = new Map<any, string>(), L = Array.isArray(cardLines) ? cardLines.map(String) : [];
+  const fields = (Array.isArray(p?.fields) ? p.fields : []).filter((f: any) => f?.value !== p?.resume_sha256);
+  fields.forEach((f: any, k: number) => {
+    const line = L[1 + k], prefix = cardFieldPrefix(String(f?.label ?? ""));
+    if (typeof line !== "string" || !line.startsWith(prefix)) return;
+    const suffix = reusedSourceSuffix(f, p?.job_id, p?.tz);
+    let shown = line.slice(prefix.length);
+    if (suffix && shown.endsWith(suffix)) shown = shown.slice(0, shown.length - suffix.length);
+    out.set(f, shown === "Yes (checked)" ? "Yes" : shown);
+  });
+  return out;
+}
+function shownAnswer(f: any, fromCard: Map<any, string>): string {
   const raw = f.value === true ? "Yes" : f.value === false ? "No" : String(f.value);
-  const line = (Array.isArray(cardLines) ? cardLines : []).map((l) => String(l).trim()).find((l) => l.startsWith(`${question}: `));
-  if (line) return line.slice(question.length + 2);
+  const line = fromCard.get(f);
+  if (line !== undefined && line.trim()) return line;
   const opts = Array.isArray(f?.options) ? f.options : Array.isArray(f?.values) ? f.values : [];
   const hit = opts.find((o: any) => o && typeof o === "object" && String(o.value) === raw && typeof o.label === "string" && o.label.trim());
   return hit ? String(hit.label) : raw;
@@ -100,11 +117,12 @@ export function reviewOf(x: ReviewInput): ReviewItem {
   const p = x.payload ?? {}, sha = String(p.resume_sha256 ?? ""), employer = one(p.company, 100) || "the employer";
   const fields = (Array.isArray(p.fields) ? p.fields : []).filter((f: any) => !isResumeField(f, sha));
   const answers: ReviewItem["answers"] = [], unresolved: ReviewItem["unresolved"] = [];
+  const fromCard = cardAnswers(p, x.card_lines);
   for (const f of fields) {
     const question = one(f?.label ?? f?.name, 200), fact = sensitiveOf(question);
     // A blank answer is not an answer: shown unresolved, never sent as a default (D-007).
     if (blank(f?.value)) unresolved.push({ question, fact, ask: narrowQuestion({ label: question, company: employer }) });
-    else answers.push({ question, answer: shownAnswer(f, question, x.card_lines).replace(/\s+/g, " ").trim().slice(0, 2000), sensitive: fact, source: sourceOf(f?.factId) });
+    else answers.push({ question, answer: shownAnswer(f, fromCard).replace(/\s+/g, " ").trim().slice(0, 2000), sensitive: fact, source: sourceOf(f?.factId) });
   }
   for (const q of x.open ?? []) {
     const question = one(q.label, 200);

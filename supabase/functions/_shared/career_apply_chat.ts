@@ -81,7 +81,7 @@ export type ListFilter = { remote: boolean; words: string[]; said: string };
 export interface ManyWhat { role: string; words: string[]; place: string | null; company?: string | null; sponsor?: true; unread?: string; exclude?: string[] }
 // MASS APPLY END TO END (2026-11-04): `good` is "apply to the good ones": the listed postings their confirmed facts fit
 // (fit bucket Match or Safety, not knocked out), never a guess when their facts can't rank them.
-export type ManyAsk = { kind: "all"; filter?: ListFilter; good?: true; what?: ManyWhat; search?: ManyWhat } | { kind: "first"; n: number; what?: ManyWhat } | { kind: "nth"; i: number } | { kind: "pick"; is: number[] };
+export type ManyAsk = { kind: "all"; filter?: ListFilter; good?: true; what?: ManyWhat; search?: ManyWhat; listExclude?: string[]; unreadList?: string } | { kind: "first"; n: number; what?: ManyWhat } | { kind: "nth"; i: number } | { kind: "pick"; is: number[] };
 // Short forms a person types for a role family, read against the listed titles.
 const ROLE_ALIASES: Record<string, string[]> = {
   swe: ["software engineer", "software engineering", "software developer", "swe"],
@@ -209,6 +209,11 @@ export function manyWhatOf(rest: string): ManyWhat | null {
   if (tail && place) place = place.slice(0, tail.index).replace(/[\s,;]+$/, "").trim();
   return { role: role.replace(/\bremote\s+/, ""), words, place: place ?? (all.includes("remote") ? "remote" : null), ...(company ? { company } : {}), ...(sponsor ? { sponsor: true as const } : {}), ...(tail ? { unread: tail[0].trim() } : {}) };
 }
+// A posting's own refusal of sponsorship: posting_constraints.ts's reading, plus a citizenship requirement ("Must be a US
+// citizen") and a "Sponsorship: No" line (review of #890). SPONSOR_MENTION: the posting says anything about it at all.
+const SPONSOR_REFUSAL_MORE = /\b(?:must|required\s+to|need\s+to)\s+be\s+(?:an?\s+)?(?:u\.?\s?s\.?|united\s+states|american)\s+citizen|\b(?:u\.?\s?s\.?|united\s+states)\s+citizens?\s+only\b|\b(?:u\.?\s?s\.?\s+)?citizenship\s+(?:is\s+)?required\b|\b(?:visa\s+)?sponsorship\s*:\s*(?:no|none|not\s+(?:available|offered|provided))\b/i;
+export const refusesSponsor = (text: unknown) => refusesSponsorship(text) || SPONSOR_REFUSAL_MORE.test(String(text ?? ""));
+const SPONSOR_MENTION = /\bsponsor\w*|\bvisas?\b|\bh-?1b\b|\bcitizen\w*|\bwork\s+authori[sz]ation\b/i;
 const SPONSOR_CLAUSE = /\s*,?\s*(?:\b(?:that|which|who)\s+(?:will\s+|can\s+|do\s+|does\s+|would\s+)?(?:offer\s+|offers\s+|provide\s+|provides\s+)?(?:visa\s+)?sponsor(?:s|ship)?(?:\s+(?:visas?|h-?1bs?|work\s+visas?))?|\b(?:with|offering)\s+(?:visa\s+)?sponsorship(?:\s+available)?|\bsponsorship\s+available)\b/;
 const PLACE_TAIL = /\s+(?:that|which|who|with|without|paying|but|except|excluding|skip(?:ping)?|not|where)\b.*$/;
 // D-092 (owner, 2026-11-16) under D-NO-LIMITS: no per-message cap. One message queues every matching posting (MANY_MAX, the
@@ -219,7 +224,7 @@ const NOT_A_COMMAND = /\b(?:i|we)\s+(?:wouldn'?t|would\s+not|won'?t|will\s+not|s
 // The postings on file that are what the person named: every role word in the title, the place in the location (or
 // remote), passed to the search itself so a place is never cut by a nationwide newest-first limit. Ranked by fit from
 // their confirmed facts when it can be computed (career_search.ts fitOf), else newest first, and the reply says which.
-async function postingsFor(o: ApplyChatDeps, what: ManyWhat): Promise<{ list: ShortlistEntry[]; rankedBy: "fit" | "newest"; noSponsor: ShortlistEntry[]; skipped: ShortlistEntry[]; skipNone: string[] }> {
+async function postingsFor(o: ApplyChatDeps, what: ManyWhat): Promise<{ list: ShortlistEntry[]; rankedBy: "fit" | "newest"; noSponsor: ShortlistEntry[]; skipped: ShortlistEntry[]; skipNone: string[]; silent: number }> {
   const place = what.place ? lower(what.place) : null;
   // "intern", "internship(s)", "co-op" are read against the title below (the alias table): the search's stemmer keeps
   // "internship" and "intern" apart, so they are not search words; the other role words and the place are.
@@ -248,7 +253,7 @@ async function postingsFor(o: ApplyChatDeps, what: ManyWhat): Promise<{ list: Sh
     .filter((p) => { const k = `${lower(p?.company)}|${lower(p?.title)}|${lower(p?.location)}`; if (seen.has(k)) return false; seen.add(k); return true; });
   // R13 (E50): "that sponsor": a posting whose own text refuses sponsorship is left out (and named by the turn); silence stays.
   const entry = (p: any): ShortlistEntry => ({ id: p.job_id ?? null, title: p.title ?? null, company: p.company ?? null, location: p.location ?? null, url: p.url ?? null });
-  const noSponsor = what.sponsor ? matched.filter((p) => refusesSponsorship(`${p?.title ?? ""} ${p?.description ?? ""}`)) : [];
+  const noSponsor = what.sponsor ? matched.filter((p) => refusesSponsor(`${p?.title ?? ""} ${p?.description ?? ""}`)) : [];
   if (noSponsor.length) { const out = new Set(noSponsor); matched = matched.filter((p) => !out.has(p)); }
   // R13 (MA04): "but skip Stripe": that employer's postings are left out by name; a name none of the matches is at is said so.
   const skip = what.exclude ?? [], skippedP = matched.filter((p) => skip.some((n) => sameEmployerName(p?.company, n)));
@@ -267,7 +272,8 @@ async function postingsFor(o: ApplyChatDeps, what: ManyWhat): Promise<{ list: Sh
       rankedBy = "fit";
     }
   } catch { /* fit unknown: newest first, and said so */ }
-  return { rankedBy, list: ordered.map(entry), noSponsor: noSponsor.map(entry), skipped: skippedP.map(entry), skipNone };
+  const silent = what.sponsor ? ordered.filter((p) => !SPONSOR_MENTION.test(String(p?.description ?? ""))).length : 0;
+  return { rankedBy, list: ordered.map(entry), noSponsor: noSponsor.map(entry), skipped: skippedP.map(entry), skipNone, silent };
 }
 // "the top N ..." is the batch ask's even with "at <Company>" in it (a company filter, review of #366).
 const TOP_N = /\b(?:top|first|best)\s+(?:\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten)\b/i;
@@ -302,7 +308,7 @@ const IN_LIST_REFERENT = /\b(?:from|on|of|in)\s+(?:that|the|this|my|your|our)\s+
 // capitalized names; any other exclusion word anywhere in the message, "that I qualify for" (qualify never queues), more
 // than one place, or a place that is not remote, a US state or a known US city is unread.
 const ALL_HEAD = /^(?:all(?:\s+of)?(?:\s+the)?|every(?:\s+single)?|each(?:\s+of\s+the)?)\s+(.+)$/i;
-const ALL_REFERENT = /^(?:of\s+)?(?:them|these|those|ones?|both)\b|\b(?:you(?:'ve| have)?\s+(?:just\s+)?(?:found|listed|showed|shown|sent|gave)|(?:on|from|in)\s+(?:the|that|this|your|my)\s+(?:short\s*)?list|there|here|above)\b/i;
+const ALL_REFERENT = /^(?:of\s+)?(?:them|these|those|ones?|both)\b|\b(?:you(?:'ve| have)?\s+(?:just\s+)?(?:found|listed|showed|shown|sent|gave)|(?:on|from|in)\s+(?:the|that|this|your|my)\s+(?:short\s*)?list)\b|\b(?:there|here|above)\s*$/i;
 const ALL_SKIP = /\s*,?\s*(?:but\s+|and\s+)?(?:skip(?:ping)?|except(?:\s+for)?|excluding|exclude|not\s+at|other\s+than|leave\s+out)\s+(?:the\s+ones?\s+at\s+|anything\s+at\s+|at\s+)?(.+?)\s*[.!]?\s*$/i;
 const SKIP_NAMES = /^[A-Z][\w&.'’-]*(?:\s+[A-Z][\w&.'’-]*)*(?:\s*(?:,|\band\b|\bor\b)\s*[A-Z][\w&.'’-]*(?:\s+[A-Z][\w&.'’-]*)*)*$/;
 const ALL_QUALIFY = /\b(?:qualify|qualified|eligible|i\s+(?:fit|match)|(?:fits?|match(?:es)?|suits?)\s+me|good\s+fit)\b/i;
@@ -327,8 +333,16 @@ export function allSearchOf(message: string, raw: string | null): ManyWhat | nul
   const left = String(message ?? "").replace(sk?.[0] ?? "\u0000", " ");
   const ew = EXCLUSION_WORD.exec(left.replace(/\bnot\s+a\s+(?:bot|robot)\b/gi, ""));
   if (ew && !unread) unread = left.slice(ew.index).trim().slice(0, 80);
+  // A relative clause the reader does not know ("that I'd get", "which pay well") or a pay floor ("above 150k") is unread,
+  // never turned into role words (review of #890); the sponsorship clause is manyWhatOf's own.
+  if (!unread) {
+    const bare = rest.replace(SPONSOR_CLAUSE, " ");
+    const rel = /\s(?:that|which|who|where)\b.*$/i.exec(bare), pay = /\b(?:above|over|under|below|at\s+least|paying|pays?|salary|minimum|\$\s?\d[\d,.]*k?|\d+\s?k)\b.*$/i.exec(bare);
+    const cut = rel && !/^\s(?:that|which)(?:'s|’s|\s+is|\s+are)?\s+remote\b/i.test(rel[0]) ? rel : pay;
+    if (cut) { unread = cut[0].trim(); const at = rest.toLowerCase().indexOf(cut[0].trim().toLowerCase()); if (at > 0) rest = rest.slice(0, at); }
+  }
   const what = manyWhatOf(rest.trim());
-  if (!what || !what.words.length) return null;
+  if (!what || !what.words.length) return unread ? { role: "", words: [], place: null, unread } : null;
   if (!unread && what.place && what.place !== "remote") {
     const pl = placeKey(what.place);
     if (/,|\bor\b|\band\b/.test(what.place) && !/^[a-z .'-]+,\s*[a-z]{2}$/.test(what.place)) unread = `in ${what.place}`;
@@ -385,7 +399,18 @@ export function applyManyAsk(message: string): ManyAsk | null {
     if (filter) return { kind: "all", filter, ...(search ? { search } : {}) };
   }
   if (search) return { kind: "all", search };
-  if (/^(?:all\s+(?:of\s+)?)?(?:these|those|them|both|each of (?:these|those|them)|every one of (?:these|those|them)|them all|the ones (?:you )?(?:just )?listed|the list|all)\b/.test(after)) return { kind: "all" };
+  // Longest first, so "them all" is never "them" with "all" left over.
+  const ref = /^(?:all\s+(?:of\s+)?)?(?:them all|these|those|them|both|each of (?:these|those|them)|every one of (?:these|those|them)|the ones (?:you )?(?:just )?listed|the list|all)\b/.exec(after);
+  if (ref) {
+    // R13 (review of #890): words after the list referent are never dropped. "all of them except the ones at google" leaves
+    // those employers out of the list (each must be one the list names); anything else is said back and nothing is queued.
+    const tail = after.slice(ref[0].length).replace(/^[\s,]+/, "").replace(/\s*(?:please|now|thanks|thank you)$/, "").trim();
+    if (!tail) return { kind: "all" };
+    const ex = /^(?:but\s+)?(?:except(?:\s+for)?|excluding|exclude|skip(?:ping)?|not|other\s+than|without|minus|besides)\s+(?:(?:the\s+)?(?:ones?|jobs?|roles?|postings?|one)\s+)?(?:at|from|with)?\s*([a-z0-9][a-z0-9&.' -]*?(?:\s*(?:,|\band\b|\bor\b)\s*[a-z0-9][a-z0-9&.' -]*?)*)$/.exec(tail);
+    const names = ex ? ex[1].split(/\s*(?:,|\band\b|\bor\b)\s*/).map((x) => x.replace(/^(?:the\s+ones?\s+at|at|from)\s+/, "").trim()).filter(Boolean) : [];
+    if (names.length && !names.some((n) => EXCLUSION_WORD.test(n) || /\b(?:remote|in|near|based)\b/.test(n))) return { kind: "all", listExclude: names };
+    return { kind: "all", unreadList: tail };
+  }
   // FEATURE 1: positions ("1 and 3", "#2", "the 2nd one", "the first and third").
   const is = positionsOf(after);
   if (is) return is.length === 1 ? { kind: "nth", i: is[0] } : { kind: "pick", is };
@@ -680,9 +705,10 @@ type Missing = { job_id: string | null; company: string; title: string; reason: 
 // `given`: the postings the person's own links named, already read open from their boards (linksApplyTurn): all of them, as
 // one batch, through the same screens, resume check, pace and queue as every batch ask.
 // R13 (E50): what "that sponsor" left out, by name; a posting that says nothing about sponsorship stays and is said so.
-function sponsorNote(what: ManyWhat, out: ShortlistEntry[]): string {
+function sponsorNote(what: ManyWhat, out: ShortlistEntry[], silent = 0): string {
   if (!what.sponsor) return "";
-  return `${out.length ? `Left out ${out.length} that say they do not sponsor visas (${listed(out.map(nameOf), 5)}); ` : "None of them says it refuses sponsorship; "}postings that don't mention sponsorship are kept. `;
+  const kept = silent ? `${silent} ${silent === 1 ? "posting doesn't" : "postings don't"} mention sponsorship either way and ${silent === 1 ? "is" : "are"} kept; check ${silent === 1 ? "it" : "them"} before relying on a visa.` : "every one kept says sponsorship is available or mentions it without refusing.";
+  return `${out.length ? `Left out ${out.length} that say they do not sponsor visas (${listed(out.map(nameOf), 5)}); ` : "None of them says it refuses sponsorship; "}${kept} `;
 }
 function skipNote(skipped: ShortlistEntry[], none: string[]): string {
   return `${skipped.length ? `Left out ${skipped.length} you said to skip (${listed(skipped.map(nameOf), 5)}). ` : ""}${none.length ? `None of the matches is at ${none.join(" or ")}, so nothing else was left out. ` : ""}`;
@@ -705,15 +731,64 @@ export async function applyManyTurn(o: ApplyChatDeps, given?: { list: ShortlistE
     if (ask.search.unread) return { reply: unreadReply(ask.search.unread, ask.search), status: "none", intent, queued: [], refused: [] };
     ask = { kind: "all", what: ask.search };
   }
+  // R13 (review of #890): with a list on the thread, the search an "all/every" ask names is THAT list's filter (role words,
+  // place, the employers to skip, the sponsorship limit), never the whole list. An unread clause, or a filter nothing on the
+  // list matches, asks; nothing is queued.
+  let fromThread: ShortlistEntry[] | null = null, threadNote = "";
+  // A D-MS-2 filter that says all the search says ("all marketing ones", "all remote ones") stays that filter's own path.
+  const searchAddsToFilter = (f: ManyWhat) => !!(f.unread || f.sponsor || f.exclude?.length || (f.place && f.place !== "remote"));
+  if (!given && ask.kind === "all" && !ask.what && threadList.length && ((ask.search && (!ask.filter || searchAddsToFilter(ask.search))) || ask.listExclude || ask.unreadList)) {
+    const none = (why: string) => ({ reply: why, status: "none", intent, queued: [], refused: [] } as ApplyChatResult);
+    if (ask.unreadList) return none(`I can't read "${ask.unreadList}" as a filter on the ${threadList.length} I listed, so nothing was queued. Say "apply to all of them", "apply to all of them except <employer>", or name which ones ("apply to 1 and 3").`);
+    if (ask.listExclude) {
+      const skipNames: string[] = ask.listExclude;
+      // "all of them except 2 and 5": the list's own numbers.
+      if (skipNames.every((n) => /^#?\d{1,4}$/.test(n))) {
+        const at = skipNames.map((n) => Number(n.replace("#", ""))), bad = at.filter((i) => i < 1 || i > threadList.length);
+        if (bad.length) return none(`I listed ${threadList.length}, so there is no ${bad.map((i) => `#${i}`).join(" or ")}; nothing was queued. Say which of the ${threadList.length} to leave out.`);
+        fromThread = threadList.filter((_, i) => !at.includes(i + 1));
+        if (!fromThread.length) return none(`That leaves none of the ${threadList.length} I listed, so nothing was queued.`);
+        threadNote = `Left out ${at.length === 1 ? `#${at[0]}` : at.map((i) => `#${i}`).join(", ")} as you said (${listed(threadList.filter((_, i) => at.includes(i + 1)).map(nameOf), 5)}). `;
+      } else {
+      const miss = skipNames.filter((n) => !threadList.some((e) => sameEmployerName(e.company, n)));
+      if (miss.length) return none(`None of the ${threadList.length} I listed is at ${miss.join(" or ")}, so I haven't queued anything. Say which ones to leave out by their number ("apply to all of them except 2").`);
+      fromThread = threadList.filter((e) => !skipNames.some((n) => sameEmployerName(e.company, n)));
+      const out = threadList.filter((e) => !fromThread!.includes(e));
+      if (!fromThread.length) return none(`That leaves none of the ${threadList.length} I listed, so nothing was queued.`);
+      threadNote = `Left out ${out.length} you said to skip (${listed(out.map(nameOf), 5)}). `;
+      }
+    } else {
+      const f = ask.search!;
+      if (f.unread) return none(unreadReply(f.unread, f).replace("I haven't searched or queued anything", `nothing on the ${threadList.length} I listed was queued`));
+      const place = f.place ? lower(f.place) : null, pm = place && place !== "remote" ? placePattern(place) : null;
+      let kept = threadList.filter((e) => f.words.every((w) => titleHas(String(e.title ?? ""), w))
+        && (!place || (place === "remote" ? /\bremote\b/i.test(`${e.location ?? ""} ${e.title ?? ""}`) : (pm ? pm.test(String(e.location ?? "")) : lower(e.location).includes(place)))));
+      const skip = f.exclude ?? [], out = kept.filter((e) => skip.some((n) => sameEmployerName(e.company, n)));
+      kept = kept.filter((e) => !out.includes(e));
+      let noSp: ShortlistEntry[] = [], silent = 0;
+      if (f.sponsor && kept.length) {
+        const recs = await Promise.all(kept.map(async (e) => { try { return e.id && o.posting ? await o.posting(String(e.id)) : null; } catch { return null; } }));
+        if (recs.some((r) => !r)) return none(`I couldn't read ${recs.filter((r) => !r).length} of the postings I listed to check what they say about sponsorship, so nothing was queued. Ask again in a minute.`);
+        noSp = kept.filter((_, i) => refusesSponsor(`${recs[i]?.title ?? ""} ${recs[i]?.description ?? ""}`));
+        silent = kept.filter((_, i) => !noSp.includes(kept[i]) && !SPONSOR_MENTION.test(String(recs[i]?.description ?? ""))).length;
+        kept = kept.filter((e) => !noSp.includes(e));
+      }
+      const said = `${f.role || "matching"}${f.place ? ` in ${f.place.replace(/\b\w/g, (c) => c.toUpperCase())}` : ""}${f.sponsor ? " that don't refuse sponsorship" : ""}${skip.length ? ` (not at ${skip.join(" or ")})` : ""}`;
+      if (!kept.length) return none(`None of the ${threadList.length} I listed ${threadList.length === 1 ? "is" : "are"} ${said}, so nothing was queued. Say "find ${f.role || "<role>"} jobs${f.place ? ` in ${f.place}` : ""}" to search for them, or name which ones to apply to ("apply to 1 and 3").`);
+      fromThread = kept;
+      threadNote = `${kept.length} of the ${threadList.length} I listed ${kept.length === 1 ? "is" : "are"} ${said}: those ${kept.length === 1 ? "one" : String(kept.length)}. ${sponsorNote(f, noSp, silent)}${skipNote(out, skip.filter((n) => !threadList.some((e) => sameEmployerName(e.company, n))))}`;
+    }
+    ask = { kind: "all" };
+  }
   // MASS APPLY: "the top N <role> in <place>" is searched for here, not read from the thread's last list.
   const what = ask.kind === "first" || ask.kind === "all" ? ask.what : undefined;
-  let list: ShortlistEntry[], rankedBy: "fit" | "newest" = "newest", noSponsor: ShortlistEntry[] = [], skipped: ShortlistEntry[] = [], skipNone: string[] = [];
+  let list: ShortlistEntry[], rankedBy: "fit" | "newest" = "newest", noSponsor: ShortlistEntry[] = [], skipped: ShortlistEntry[] = [], skipNone: string[] = [], silent = 0;
   if (what) {
     if (what.unread) return { reply: unreadReply(what.unread, what), status: "none", intent, queued: [], refused: [] };
-    try { ({ list, rankedBy, noSponsor, skipped, skipNone } = await postingsFor(o, what)); }
+    try { ({ list, rankedBy, noSponsor, skipped, skipNone, silent } = await postingsFor(o, what)); }
     catch { return { reply: `I couldn't search the postings just now, so nothing was queued. Ask again in a minute.`, status: "unreadable", intent, queued: [], refused: [] }; }
     if (!list.length) return { reply: `I have no open ${what.role || "matching"} postings${what.company ? ` at ${what.company.replace(/\b\w/g, (c) => c.toUpperCase())}` : ""}${what.place ? ` in ${what.place.replace(/\b\w/g, (c) => c.toUpperCase())}` : ""} on file${what.sponsor ? " that don't refuse sponsorship" : ""}${noSponsor.length ? ` (${noSponsor.length} there say they do not sponsor visas: ${listed(noSponsor.map(nameOf), 5)})` : ""}, so nothing was queued. Say "find <role> jobs in <place>" to look wider.`, status: "none", intent, queued: [], refused: [] };
-  } else list = given ? given.list : threadList;
+  } else list = given ? given.list : fromThread ?? threadList;
   // SERIAL-1440 (2): with no list on this thread the ask still gets an answer that says what to say, never a catch-all.
   if (!list.length && given) {
     return { reply: `${coverageLine(0, given.missing.length)} Not queued: ${listed(given.missing.map((r) => `${r.title}: ${r.reason}`), 8)}.`, status: "none", intent, queued: [], refused: given.missing, coverage: { queued: 0, total: given.missing.length } };
@@ -721,7 +796,7 @@ export async function applyManyTurn(o: ApplyChatDeps, given?: { list: ShortlistE
   if (!list.length) {
     return { reply: `I can't apply to those yet because there's no list of postings in this thread, so nothing was queued. Name one ("apply to the <role> role at <Company>"), or say "find <role> jobs in <place>" and then "apply to these". Which role should I search for?`, status: "no_list", intent, queued: [], refused: [] };
   }
-  let slice: ShortlistEntry[], note = given?.note ?? "", numbered = "", beyond = "";
+  let slice: ShortlistEntry[], note = given?.note ?? threadNote, numbered = "", beyond = "";
   const missing: Missing[] = given ? given.missing.slice() : [];
   if (ask.kind === "nth") {
     if (ask.i > list.length) return { reply: `I listed ${list.length}, so there is no ${["first", "second", "third", "fourth", "fifth"][ask.i - 1] ?? `#${ask.i}`} one; nothing was queued. Say which of the ${list.length} you mean.`, status: "none", intent };
@@ -733,7 +808,7 @@ export async function applyManyTurn(o: ApplyChatDeps, given?: { list: ShortlistE
       slice = list.slice();
       const want = ask.n;
       const order = rankedBy === "fit" ? "best fit for your confirmed facts first" : "newest first (I couldn't rank them by fit)";
-      note = `${list.length < want ? `I found ${list.length} open, not ${want}. ` : ""}${sponsorNote(what, noSponsor)}${skipNote(skipped, skipNone)}Ranked ${order}. `;
+      note = `${list.length < want ? `I found ${list.length} open, not ${want}. ` : ""}${sponsorNote(what, noSponsor, silent)}${skipNote(skipped, skipNone)}Ranked ${order}. `;
     } else {
       slice = list.slice(0, ask.n);
       if (ask.n > list.length) note = `I listed ${list.length}, not ${ask.n}, so these ${list.length}. `;
@@ -777,7 +852,7 @@ export async function applyManyTurn(o: ApplyChatDeps, given?: { list: ShortlistE
     // R9-G: "find <role> in <place> and apply to all of them": every match (D-092), ranked as the search ranks.
     slice = list.slice();
     const order = rankedBy === "fit" ? "best fit for your confirmed facts first" : "newest first (I couldn't rank them by fit)";
-    note = `I found ${list.length} open ${what.role || "matching"} posting${list.length === 1 ? "" : "s"}${what.place ? ` in ${what.place.replace(/\b\w/g, (c) => c.toUpperCase())}` : ""} on file. ${sponsorNote(what, noSponsor)}${skipNote(skipped, skipNone)}Ranked ${order}. `;
+    note = `I found ${list.length} open ${what.role || "matching"} posting${list.length === 1 ? "" : "s"}${what.place ? ` in ${what.place.replace(/\b\w/g, (c) => c.toUpperCase())}` : ""} on file. ${sponsorNote(what, noSponsor, silent)}${skipNote(skipped, skipNone)}Ranked ${order}. `;
   } else slice = list.slice();
   let total = slice.length + missing.length;
   const listedPicks: Pick[] = slice.map((e) => ({ job_id: e.id ?? undefined, url: e.url ?? undefined, company: e.company ?? undefined, title: e.title ?? undefined, location: e.location ?? undefined }));

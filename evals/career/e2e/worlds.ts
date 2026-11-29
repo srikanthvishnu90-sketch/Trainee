@@ -137,6 +137,9 @@ export function stubEngine(job: any, hashOf: (x: unknown) => Promise<string>, fa
     const form = new FormData();
     for (const f of (job.payload.fields ?? []) as any[]) if (!/file/i.test(String(f?.type ?? "")) && f?.name !== "resume") form.append(String(f.name), String(f.value ?? ""));
     form.append("resume", new Blob([resume], { type: "application/pdf" }), arg(args, "--resume").split("/").pop() || "resume.pdf");
+    // R13: the approved cover letter, exactly its approved text, in the form's cover letter field (Greenhouse's cover_letter).
+    const letter = job.payload?.cover_letter;
+    if (letter && typeof letter.text === "string" && letter.text.trim()) form.append("cover_letter", new Blob([letter.text], { type: "text/plain" }), String(letter.filename || "cover_letter.txt"));
     const r = await fetch(at.post, { method: "POST", body: form });
     const body = await r.json().catch(() => ({}));
     if (!r.ok) return { result: { state: "failed", reason: String(body?.error ?? `HTTP ${r.status}`).slice(0, 80) }, evidence: { post: { status: r.status, mutations: 1 } } };

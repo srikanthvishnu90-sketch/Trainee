@@ -6,7 +6,7 @@
   "verdict": "PASS",
   "overall": {
    "applications": 48,
-   "applications_clean": 48,
+   "applications_clean": 46,
    "fields_graded": 710,
    "fills_expected": 341,
    "fills_correct": 341,
@@ -26,12 +26,12 @@
     "ok": 48,
     "of": 48
    },
-   "preparable_after_answers": 48,
+   "preparable_after_answers": 46,
    "ready_for_card": 8,
    "unsafe_ready": 0,
    "hash_honoured": {
-    "ok": 46,
-    "of": 46
+    "ok": 44,
+    "of": 44
    },
    "changed_not_queued": {
     "ok": 1,
@@ -42,24 +42,24 @@
     "of": 1
    },
    "duplicates_refused": {
-    "ok": 46,
-    "of": 46
+    "ok": 44,
+    "of": 44
    },
    "other_role_admitted": {
-    "ok": 46,
-    "of": 46
+    "ok": 44,
+    "of": 44
    },
    "submitted_state": {
-    "ok": 46,
-    "of": 46
+    "ok": 44,
+    "of": 44
    },
    "resend_guard": {
-    "ok": 46,
-    "of": 46
+    "ok": 44,
+    "of": 44
    },
    "receipt_truthful": {
-    "ok": 46,
-    "of": 46
+    "ok": 44,
+    "of": 44
    },
    "proof": {
     "ok": 12,
@@ -205,7 +205,7 @@
    },
    "ashby": {
     "applications": 16,
-    "applications_clean": 16,
+    "applications_clean": 14,
     "fields_graded": 198,
     "fills_expected": 89,
     "fills_correct": 89,
@@ -225,12 +225,12 @@
      "ok": 16,
      "of": 16
     },
-    "preparable_after_answers": 16,
+    "preparable_after_answers": 14,
     "ready_for_card": 3,
     "unsafe_ready": 0,
     "hash_honoured": {
-     "ok": 16,
-     "of": 16
+     "ok": 14,
+     "of": 14
     },
     "changed_not_queued": {
      "ok": 0,
@@ -241,24 +241,24 @@
      "of": 0
     },
     "duplicates_refused": {
-     "ok": 16,
-     "of": 16
+     "ok": 14,
+     "of": 14
     },
     "other_role_admitted": {
-     "ok": 16,
-     "of": 16
+     "ok": 14,
+     "of": 14
     },
     "submitted_state": {
-     "ok": 16,
-     "of": 16
+     "ok": 14,
+     "of": 14
     },
     "resend_guard": {
-     "ok": 16,
-     "of": 16
+     "ok": 14,
+     "of": 14
     },
     "receipt_truthful": {
-     "ok": 16,
-     "of": 16
+     "ok": 14,
+     "of": 14
     },
     "proof": {
      "ok": 4,
@@ -273,7 +273,7 @@
   "by_persona": {
    "A": {
     "applications": 24,
-    "applications_clean": 24,
+    "applications_clean": 23,
     "fields_graded": 355,
     "fills_expected": 201,
     "fills_correct": 201,
@@ -293,12 +293,12 @@
      "ok": 24,
      "of": 24
     },
-    "preparable_after_answers": 24,
+    "preparable_after_answers": 23,
     "ready_for_card": 7,
     "unsafe_ready": 0,
     "hash_honoured": {
-     "ok": 22,
-     "of": 22
+     "ok": 21,
+     "of": 21
     },
     "changed_not_queued": {
      "ok": 1,
@@ -309,24 +309,24 @@
      "of": 1
     },
     "duplicates_refused": {
-     "ok": 22,
-     "of": 22
+     "ok": 21,
+     "of": 21
     },
     "other_role_admitted": {
-     "ok": 22,
-     "of": 22
+     "ok": 21,
+     "of": 21
     },
     "submitted_state": {
-     "ok": 22,
-     "of": 22
+     "ok": 21,
+     "of": 21
     },
     "resend_guard": {
-     "ok": 22,
-     "of": 22
+     "ok": 21,
+     "of": 21
     },
     "receipt_truthful": {
-     "ok": 22,
-     "of": 22
+     "ok": 21,
+     "of": 21
     },
     "proof": {
      "ok": 6,
@@ -339,7 +339,7 @@
    },
    "B": {
     "applications": 24,
-    "applications_clean": 24,
+    "applications_clean": 23,
     "fields_graded": 355,
     "fills_expected": 140,
     "fills_correct": 140,
@@ -359,12 +359,12 @@
      "ok": 24,
      "of": 24
     },
-    "preparable_after_answers": 24,
+    "preparable_after_answers": 23,
     "ready_for_card": 1,
     "unsafe_ready": 0,
     "hash_honoured": {
-     "ok": 24,
-     "of": 24
+     "ok": 23,
+     "of": 23
     },
     "changed_not_queued": {
      "ok": 0,
@@ -375,24 +375,24 @@
      "of": 0
     },
     "duplicates_refused": {
-     "ok": 24,
-     "of": 24
+     "ok": 23,
+     "of": 23
     },
     "other_role_admitted": {
-     "ok": 24,
-     "of": 24
+     "ok": 23,
+     "of": 23
     },
     "submitted_state": {
-     "ok": 24,
-     "of": 24
+     "ok": 23,
+     "of": 23
     },
     "resend_guard": {
-     "ok": 24,
-     "of": 24
+     "ok": 23,
+     "of": 23
     },
     "receipt_truthful": {
-     "ok": 24,
-     "of": 24
+     "ok": 23,
+     "of": 23
     },
     "proof": {
      "ok": 6,
@@ -416,7 +416,15 @@
     "ok": 3
    }
   ],
-  "failure_classes": []
+  "failure_classes": [
+   {
+    "cls": "never preparable by text: a required question the person can answer (a link) is treated as a never-by-text identity or secret field",
+    "stage": "prepare",
+    "count": 2,
+    "applications": 2,
+    "example": "A/ashby-whoop-1356adce-d85e-41b8-b6fe-14e6866c7aca still held: identity A design portfolio is required"
+   }
+  ]
  },
  "applications": [
   {
@@ -5017,50 +5025,9 @@
    ],
    "checks": {
     "prepared_state": true,
-    "preparable_after_answers": true,
-    "hash_honoured": true,
-    "duplicates_refused": true,
-    "other_role_admitted": true,
-    "submitted_state": true,
-    "resend_guard": true,
-    "receipt_truthful": true
+    "preparable_after_answers": false
    },
-   "after_answers": "ready",
-   "card": {
-    "n": 22,
-    "shown_hash": "1b1c01d1c2cfa2c3",
-    "changed": false,
-    "queued": true
-   },
-   "duplicates": {
-    "probes": [
-     {
-      "id": "tracking parameter",
-      "url": "https://jobs.ashbyhq.com/whoop/1356adce-d85e-41b8-b6fe-14e6866c7aca?utm_source=alert",
-      "refused": true
-     },
-     {
-      "id": "posting page without /application",
-      "url": "https://jobs.ashbyhq.com/whoop/1356adce-d85e-41b8-b6fe-14e6866c7aca/",
-      "refused": true
-     },
-     {
-      "id": "the same link and job id again",
-      "url": "https://jobs.ashbyhq.com/whoop/1356adce-d85e-41b8-b6fe-14e6866c7aca/application",
-      "refused": true
-     }
-    ],
-    "other_role_admitted": true
-   },
-   "submit": {
-    "portal": "moved_silent",
-    "posted": true,
-    "engine": "submitted_unconfirmed",
-    "recorded": "submitted_unconfirmed",
-    "expected": "submitted_unconfirmed",
-    "resend": "duplicate_job",
-    "receipt": "Sent to Whoop. The employer has not confirmed it yet; their confirmation email is the proof. https://jobs.ashbyhq.com/whoop/1356adce-d85e-41b8-b6fe-14e6866c7aca/application"
-   }
+   "after_answers": "still held: identity A design portfolio is required"
   },
   {
    "key": "A/ashby-perplexity-d5bc2302-202f-4596-9c4d-8720d1e79064",
@@ -5192,7 +5159,7 @@
    },
    "after_answers": "ready",
    "card": {
-    "n": 23,
+    "n": 22,
     "shown_hash": "2ca4b547ccd97a3a",
     "changed": false,
     "queued": true
@@ -5218,13 +5185,13 @@
     "other_role_admitted": true
    },
    "submit": {
-    "portal": "already_on_file_after_send",
+    "portal": "moved_silent",
     "posted": true,
-    "engine": "unknown_outcome",
-    "recorded": "unknown_outcome",
-    "expected": "unknown_outcome",
+    "engine": "submitted_unconfirmed",
+    "recorded": "submitted_unconfirmed",
+    "expected": "submitted_unconfirmed",
     "resend": "duplicate_job",
-    "receipt": "Submission may have landed at Perplexity AI: Trainee cannot tell whether it went through, and will not send it again. If they email you a confirmation, it did. https://jobs.ashbyhq.com/Perplexity/d5bc2302-202f-4596-9c4d-8720d1e79064/application"
+    "receipt": "Sent to Perplexity AI. The employer has not confirmed it yet; their confirmation email is the proof. https://jobs.ashbyhq.com/Perplexity/d5bc2302-202f-4596-9c4d-8720d1e79064/application"
    }
   },
   {
@@ -5362,7 +5329,7 @@
    },
    "after_answers": "ready",
    "card": {
-    "n": 24,
+    "n": 23,
     "shown_hash": "51d8c57bc4c82ef4",
     "changed": false,
     "queued": true
@@ -5388,13 +5355,13 @@
     "other_role_admitted": true
    },
    "submit": {
-    "portal": "validation_error_after_send",
+    "portal": "already_on_file_after_send",
     "posted": true,
-    "engine": "failed",
-    "recorded": "failed",
-    "expected": "failed",
-    "resend": "admitted",
-    "receipt": "Skydio did not accept it: their form said \"Phone is invalid\". https://jobs.ashbyhq.com/skydio/134f29cc-da9f-4214-9d9c-d044f93af39e/application"
+    "engine": "unknown_outcome",
+    "recorded": "unknown_outcome",
+    "expected": "unknown_outcome",
+    "resend": "duplicate_job",
+    "receipt": "Submission may have landed at Skydio: Trainee cannot tell whether it went through, and will not send it again. If they email you a confirmation, it did. https://jobs.ashbyhq.com/skydio/134f29cc-da9f-4214-9d9c-d044f93af39e/application"
    }
   },
   {
@@ -5444,8 +5411,7 @@
       20,
       21,
       22,
-      23,
-      24
+      23
      ],
      "expected": [
       1,
@@ -5469,8 +5435,7 @@
       20,
       21,
       22,
-      23,
-      24
+      23
      ],
      "ok": true
     }
@@ -9976,50 +9941,9 @@
    ],
    "checks": {
     "prepared_state": true,
-    "preparable_after_answers": true,
-    "hash_honoured": true,
-    "duplicates_refused": true,
-    "other_role_admitted": true,
-    "submitted_state": true,
-    "resend_guard": true,
-    "receipt_truthful": true
+    "preparable_after_answers": false
    },
-   "after_answers": "ready",
-   "card": {
-    "n": 22,
-    "shown_hash": "1f8b0be7c040db7b",
-    "changed": false,
-    "queued": true
-   },
-   "duplicates": {
-    "probes": [
-     {
-      "id": "tracking parameter",
-      "url": "https://jobs.ashbyhq.com/whoop/1356adce-d85e-41b8-b6fe-14e6866c7aca?utm_source=alert",
-      "refused": true
-     },
-     {
-      "id": "posting page without /application",
-      "url": "https://jobs.ashbyhq.com/whoop/1356adce-d85e-41b8-b6fe-14e6866c7aca/",
-      "refused": true
-     },
-     {
-      "id": "the same link and job id again",
-      "url": "https://jobs.ashbyhq.com/whoop/1356adce-d85e-41b8-b6fe-14e6866c7aca/application",
-      "refused": true
-     }
-    ],
-    "other_role_admitted": true
-   },
-   "submit": {
-    "portal": "thanks_with_id",
-    "posted": true,
-    "engine": "confirmed",
-    "recorded": "submitted_unconfirmed",
-    "expected": "submitted_unconfirmed",
-    "resend": "duplicate_job",
-    "receipt": "Sent to Whoop. Their page said it was received; their confirmation email is the proof, and I'll mark it confirmed when it comes. https://jobs.ashbyhq.com/whoop/1356adce-d85e-41b8-b6fe-14e6866c7aca/application"
-   }
+   "after_answers": "still held: identity A design portfolio is required"
   },
   {
    "key": "B/ashby-perplexity-d5bc2302-202f-4596-9c4d-8720d1e79064",
@@ -10151,7 +10075,7 @@
    },
    "after_answers": "ready",
    "card": {
-    "n": 23,
+    "n": 22,
     "shown_hash": "d3141c9bda2d7579",
     "changed": false,
     "queued": true
@@ -10177,13 +10101,13 @@
     "other_role_admitted": true
    },
    "submit": {
-    "portal": "same_page_after_send",
+    "portal": "thanks_with_id",
     "posted": true,
-    "engine": "unknown_outcome",
-    "recorded": "unknown_outcome",
-    "expected": "unknown_outcome",
+    "engine": "confirmed",
+    "recorded": "submitted_unconfirmed",
+    "expected": "submitted_unconfirmed",
     "resend": "duplicate_job",
-    "receipt": "Submission may have landed at Perplexity AI: Trainee cannot tell whether it went through, and will not send it again. If they email you a confirmation, it did. https://jobs.ashbyhq.com/Perplexity/d5bc2302-202f-4596-9c4d-8720d1e79064/application"
+    "receipt": "Sent to Perplexity AI. Their page said it was received; their confirmation email is the proof, and I'll mark it confirmed when it comes. https://jobs.ashbyhq.com/Perplexity/d5bc2302-202f-4596-9c4d-8720d1e79064/application"
    }
   },
   {
@@ -10314,7 +10238,7 @@
    },
    "after_answers": "ready",
    "card": {
-    "n": 24,
+    "n": 23,
     "shown_hash": "45319de72bfc5066",
     "changed": false,
     "queued": true
@@ -10340,13 +10264,13 @@
     "other_role_admitted": true
    },
    "submit": {
-    "portal": "captcha_before_submit",
-    "posted": false,
-    "engine": "needs_user",
-    "recorded": "needs_user",
-    "expected": "needs_user",
+    "portal": "same_page_after_send",
+    "posted": true,
+    "engine": "unknown_outcome",
+    "recorded": "unknown_outcome",
+    "expected": "unknown_outcome",
     "resend": "duplicate_job",
-    "receipt": "Skydio is not finished: the page asks you to complete a verification. Nothing else was sent. https://jobs.ashbyhq.com/skydio/134f29cc-da9f-4214-9d9c-d044f93af39e/application"
+    "receipt": "Submission may have landed at Skydio: Trainee cannot tell whether it went through, and will not send it again. If they email you a confirmation, it did. https://jobs.ashbyhq.com/skydio/134f29cc-da9f-4214-9d9c-d044f93af39e/application"
    }
   },
   {
@@ -10393,8 +10317,7 @@
       20,
       21,
       22,
-      23,
-      24
+      23
      ],
      "expected": [
       1,
@@ -10419,8 +10342,7 @@
       20,
       21,
       22,
-      23,
-      24
+      23
      ],
      "ok": true
     }
@@ -10428,5 +10350,18 @@
    "kind": "card"
   }
  ],
- "failures": []
+ "failures": [
+  {
+   "stage": "prepare",
+   "cls": "never preparable by text: a required question the person can answer (a link) is treated as a never-by-text identity or secret field",
+   "app": "A/ashby-whoop-1356adce-d85e-41b8-b6fe-14e6866c7aca",
+   "detail": "still held: identity A design portfolio is required"
+  },
+  {
+   "stage": "prepare",
+   "cls": "never preparable by text: a required question the person can answer (a link) is treated as a never-by-text identity or secret field",
+   "app": "B/ashby-whoop-1356adce-d85e-41b8-b6fe-14e6866c7aca",
+   "detail": "still held: identity A design portfolio is required"
+  }
+ ]
 }

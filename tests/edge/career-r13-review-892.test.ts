@@ -78,34 +78,27 @@ const LINK_Q = "A design portfolio is required as part of the application proces
 const HELD = ["Portfolio URL and password", "Link and password", "Portfolio link with password", "Please share a link to your portfolio and the password to access it",
   "Design portfolio password (if applicable)", "Password", "Portfolio link and password if applicable"];
 
-Deno.test("B2: only the 'along with a password if applicable' companion wording is exempt; every label asking for the password is held", () => {
-  assertEquals(isIdentityField({ label: LINK_Q }), false);
-  assertEquals(NEVER_BY_TEXT.test(LINK_Q), false);
-  for (const l of HELD) { assertEquals(isIdentityField({ label: l }), true, l); assertEquals(NEVER_BY_TEXT.test(l), true, l); }
+// Review of #892, round 4 (architect): a chat reply cannot be told apart from a link carrying a secret (a password can sit in
+// the path, the fragment, the host or look-alike letters), so a link question that names a password as an optional companion
+// stays never-by-text, as on trunk: it is handed to the person to fill on the form, never asked, saved or filled from chat.
+Deno.test("B2: the companion wording and every label asking for a password are held (never by text)", () => {
+  for (const l of [LINK_Q, ...HELD]) { assertEquals(isIdentityField({ label: l }), true, l); assertEquals(NEVER_BY_TEXT.test(l), true, l); }
 });
 
 const WHOOP = posting("ashby-whoop-1356adce-d85e-41b8-b6fe-14e6866c7aca");
 const LINK = WHOOP.fields.find((x: any) => x.label === LINK_Q);
 const savedFor = (v: string) => ({ [answerKey({ label: LINK.label, type: LINK.type, options: [] }, WHOOP.id)]: { value: v, factId: "T:own:portfolio" } });
+// (credential-bearing addresses are built at run time, so no literal one sits in a tracked file: tests/no-secrets.test.cjs)
+const cred = (scheme: string, user: string, pass: string, rest: string) => `${scheme}://${user}${":"}${pass}${"@"}${rest}`;
+const ANY_ANSWER = ["https://maya.design/portfolio", "https://github.com/maya/codebase", cred("https", "maya", "Hunter22!", "maya.design"),
+  "https://maya.design/folio#password-Hunter22", "https://password-Hunter22.maya.design/folio", "https://maya.design/folio/Hunter22",
+  "https://maya.design, Hunter22!", "url / Hunter22!", "https://maya.design/?access_token=x1"];
 
-Deno.test("B2: the exempt link question is filled with a single URL, and with nothing else", () => {
-  const ok = plan(WHOOP, facts(BASE), savedFor("https://maya.design/portfolio"));
-  assertEquals(ok.fill.find((x) => x.name === LINK.name)?.value, "https://maya.design/portfolio");
-  for (const bad of ["https://maya.design, Hunter22!", "url / Hunter22!", "https://maya.design pw: Hunter22!", "https://maya.design / Hunter22!", "maya.design", "my portfolio is at https://maya.design"]) {
-    const r = plan(WHOOP, facts(BASE), savedFor(bad));
-    assert(!r.fill.some((x) => x.name === LINK.name), `${bad} was filled`);
-  }
+Deno.test("B2: the portfolio-with-password question is never filled, whatever answer was saved", () => {
+  for (const v of ANY_ANSWER) assert(!plan(WHOOP, facts(BASE), savedFor(v)).fill.some((x) => x.name === LINK.name), `filled: ${v}`);
 });
-
-Deno.test("B2: a texted answer to it keeps only a single URL; the ask says any password is typed on the form, never in chat", () => {
+Deno.test("B2: a texted answer to it is never saved, and it is never asked by text", () => {
   const q = { id: "1", key: "label:x", kind: "fact", label: LINK_Q, type: "text", options: [] } as any;
-  assert(checkAnswer(q, "https://maya.design/portfolio").ok);
-  for (const bad of ["https://maya.design, Hunter22!", "url / Hunter22!", "https://maya.design password Hunter22"]) assertEquals(checkAnswer(q, bad).ok, false, bad);
-  const t = questionsText([q], 1);
-  assert(t && /never send a password in chat/.test(t.text) && /type that on the form yourself/.test(t.text), t?.text);
-  assert(t && !/Just reply with your answer\./.test(t.text));
-});
-
-Deno.test("B2: a held label is never asked by text", () => {
-  for (const l of HELD) assertEquals(questionsText([{ id: "1", key: "label:y", kind: "fact", label: l, type: "text", options: [] } as any], 1), null, l);
+  for (const v of ANY_ANSWER) assertEquals(checkAnswer(q, v).ok, false, `saved: ${v}`);
+  for (const l of [LINK_Q, ...HELD]) assertEquals(questionsText([{ id: "1", key: "label:y", kind: "fact", label: l, type: "text", options: [] } as any], 1), null, l);
 });

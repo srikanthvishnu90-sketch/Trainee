@@ -312,17 +312,12 @@ export const RULE_COUNT = RULES.length;
 // ("Social Insurance Number (SIN)", "Aadhaar number", "PESEL", "CURP", "DNI / NIE", "Tax File Number (TFN)", "Passport #",
 // "Identity card no.", "Government-issued ID number", "IBAN") were asked by text; the extension already knew them
 // (extension/src/apply_core.ts IDENTITY_EXTRA). A bare "sin" is Spanish for "without": only the number's own forms count.
-// r13 apply lane (mass-apply-outcomes A/ashby-whoop): a question that asks for a LINK and names a password only as an optional
-// companion, in exactly that wording ("provide a link to your portfolio below, along with a password if applicable"), asks for
-// the link: it is asked (for the link only; any password is typed on the form by the person, never sent in chat) and filled
-// only with a single URL (PASSWORD_COMPANION, career_apply.ts fitsField). Review of #892 (B2): a label that asks for the
-// password itself ("Portfolio URL and password", "Link and password", "Portfolio link with password", "a link to your
-// portfolio and the password to access it", "Design portfolio password (if applicable)") stays never-by-text.
+// Review of #892, round 4 (architect): a link question that names a password as an optional companion ("provide a link to
+// your portfolio below, along with a password if applicable") stays never-by-text, as on trunk. A chat reply cannot be told
+// apart from a link carrying a secret, so it is handed to the person to fill on the form; it is never asked, saved or filled.
 export const PASSWORD_COMPANION = /\b(?:link|url)\b[^.?]{0,120}\b(?:along with|together with) (?:a |any )?password\s*,?\s*\(?if (?:applicable|any|needed)\b/i;
-// The one answer such a question takes: a single web address and nothing else (no password, no second token).
-export const SINGLE_URL = /^https?:\/\/[^\s,;|]+$/i;
 export const NEVER_BY_TEXT =
-  /social security|\bssn\b|passport\s*(#|no\b|num|number)|driver'?s'? licen[cs]e\s*(#|no\b|num|number)|licen[cs]e\s*(#|number)|national (id|identification|identity|insurance)\b|\btax(payer)? id|\btax identification|\bitin\b|alien (registration )?number|\ba-number\b|bank account|routing number|card number|\bpassword\b(?!(?<=\b(?:link|url)\b[^.?]{0,120}\b(?:along with|together with) (?:a |any )?password)\s*,?\s*\(?if (?:applicable|any|needed)\b)|\bpin\b|social insurance|\(sin\)|^\s*sin\b(?!\s+(?:experiencia|patrocinio|visa|embargo))|\bsin\s*(#|no\b|num|number)|\b(your|enter|provide) sin\b|\bni (number|no\b)|\bnin\b|tax file number|\btfn\b|aadhaa?r|\bpan (card )?(number|no\b|#)|government[- ]issued( photo)? id|personnummer|\bcpf\b|\bcurp\b|\bpesel\b|\bnric\b|\bbsn\b|\bdni\b|\bnie\b|\bpps (number|no\b)|\b(id|identity|identification) (card |document )?(number|no\b|#)|\biban\b|sort code|account number|\bcvv\b/i;
+  /social security|\bssn\b|passport\s*(#|no\b|num|number)|driver'?s'? licen[cs]e\s*(#|no\b|num|number)|licen[cs]e\s*(#|number)|national (id|identification|identity|insurance)\b|\btax(payer)? id|\btax identification|\bitin\b|alien (registration )?number|\ba-number\b|bank account|routing number|card number|\bpassword\b|\bpin\b|social insurance|\(sin\)|^\s*sin\b(?!\s+(?:experiencia|patrocinio|visa|embargo))|\bsin\s*(#|no\b|num|number)|\b(your|enter|provide) sin\b|\bni (number|no\b)|\bnin\b|tax file number|\btfn\b|aadhaa?r|\bpan (card )?(number|no\b|#)|government[- ]issued( photo)? id|personnummer|\bcpf\b|\bcurp\b|\bpesel\b|\bnric\b|\bbsn\b|\bdni\b|\bnie\b|\bpps (number|no\b)|\b(id|identity|identification) (card |document )?(number|no\b|#)|\biban\b|sort code|account number|\bcvv\b/i;
 
 // 64-bit FNV-1a of the words, as 16 hex digits: a key for any language's wording.
 function h16(s: string): string {

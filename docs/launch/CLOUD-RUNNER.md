@@ -123,6 +123,9 @@ pg_cron "career-cloud-prepare-dispatch"  POST <runner>/prepare-dispatch  (x-clou
   └─ one Vercel Sandbox per request: deno run workers/career-cloud/prepare-runner.ts (request id, sandbox id, token, bridge URL)
        └─ prepare-ahead.ts prepareAhead: the engine's dry run on the employer's form, confirmed facts and answers only,
           the resume the person keeps for the cloud byte for byte (career_apply_cloud_resumes); every call via POST <runner>/prep/<op>
+       └─ R13: each posting's resume tailored to it from their confirmed facts (career_batch_tailor.ts, once per role family),
+          handed to POST <runner>/prep/tailored, checked there and kept for that posting (career_apply_posting_resume_put,
+          career_apply_posting_resume_map); a cover letter where the posting asks for one, in the payload
        └─ finish: the card of what is ready, pushed now into their thread and outbox (career_apply_card_push_requested_for);
           else the form's questions texted now (career_apply_questions_push_requested_for); else why nothing could be prepared
 trainee-deliver (every minute) -> their channel. Their numbered answers -> agent-chat -> prepared again at once (career_hosted_prepare.ts)
@@ -148,8 +151,11 @@ trusts, so nothing it sends is trusted. The bridge stores a prepared application
 request asked for (`career_apply_prepare_request_posting`: the posting's own link in `career_postings`, exactly) and its
 card says what it sends (`career_prepared_card.ts`): the employer, every answer in the payload's order as the value sent
 (or, for a box, "Yes (checked)"/"No"; for a choice, the person's own confirmed answer that filled it), the kept resume by
-name and hash, the page's own fields, a verification line with no words of its own, the destination, the cover note
-sent, and nothing else. What it cannot check: which option code of a select stands for the answer shown. A try may not
+name and hash, the page's own fields, a verification line with no words of its own, the destination, the cover letter
+(R13: named on the card, whole on the File) and the cover note sent, and nothing else. R13: a resume the sandbox tailored
+is kept for a posting only when it obeys the ATS file rules and every line it prints is on the person's confirmed record
+(`tailoredFileProblems`); a payload that says its resume is tailored must carry the file kept for that posting; a cover
+letter must pass the materials guard against that record and the posting's own company and role, its hash its text's. What it cannot check: which option code of a select stands for the answer shown. A try may not
 name a prepared application. The sandbox's token leaves its environment before the engine starts (`takeRunnerEnv`).
 
 **The numbers count postings, not requests:** a request of any size is accepted whole and split into parts of 25

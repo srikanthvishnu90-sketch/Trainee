@@ -189,7 +189,7 @@ const ogImageOf = (kind: string, env: { get(k: string): string | undefined }) =>
 // rule the Telegram card's Confirm uses: telegram_jobs.ts isSecretField / secretKey / secretFields) is shown as "Needs you", never its
 // value, and makes the row unapprovable here. The payload's own bookkeeping (who, which posting, epochs, expiry) is not sent to anyone.
 const BOOKKEEPING = new Set(["version", "user_id", "job_id", "company", "url", "title", "fields", "resume_sha256", "resume_name", "resume_file", "cover_note", "page_field_names",
-  "destination", "privacy_epoch", "account_version", "expires_at", "kind", "resume_tailored", "resume_persona"]);
+  "destination", "privacy_epoch", "account_version", "expires_at", "kind", "resume_tailored", "resume_persona", "cover_letter", "resume_tailoring"]);
 const shownValue = (v: unknown) => v === "" || v === null || v === undefined ? "(empty)" : typeof v === "object" ? JSON.stringify(v) : String(v);
 function sendOf(p: PreparedRow): { items: { label: string; value: string; needs?: boolean }[]; secret: string | null; answers: boolean; cover: boolean } {
   const pl = (p.payload ?? {}) as Record<string, unknown>;
@@ -210,6 +210,9 @@ function sendOf(p: PreparedRow): { items: { label: string; value: string; needs?
   const coverRaw = typeof pl.cover_note === "string" ? pl.cover_note : pl.cover_note && typeof pl.cover_note === "object" ? (pl.cover_note as Record<string, unknown>).text : "";
   const cover = String(coverRaw ?? "").trim();
   if (cover) items.push({ label: "Cover note", value: cover });
+  // R13: the cover letter written for this role, whole (the payload hash covers its text and hash).
+  const letter = pl.cover_letter && typeof pl.cover_letter === "object" ? String((pl.cover_letter as Record<string, unknown>).text ?? "").trim() : "";
+  if (letter) items.push({ label: "Cover letter", value: letter });
   const pageFields = Array.isArray(pl.page_field_names) ? pl.page_field_names.map(String) : [];
   if (pageFields.length) items.push({ label: "Also sent, set by the employer's page, unchanged", value: pageFields.join(", ") });
   for (const [k, v] of Object.entries(pl)) {

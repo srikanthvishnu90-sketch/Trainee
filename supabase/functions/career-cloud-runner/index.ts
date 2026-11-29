@@ -20,4 +20,5 @@ const batchFile = admin ? supabaseBatchFile(admin, Deno.env) : undefined;
 // Each application's role and its posting's own terms (where, pay and deadline as posted) on the pushed card.
 // deno-lint-ignore no-explicit-any
 const describe = admin ? (user: string, rows: any[]) => withRoles(admin, user, rows) : undefined;
-Deno.serve(createRunnerHandler({ batchFile, describe, env: Deno.env, waitUntil: (p) => edge?.waitUntil ? edge.waitUntil(p) : void p, review }));
+// R13: each posting of a batch is sent with the resume tailored to it, checked here before it is kept (cloud_prepare.ts).
+Deno.serve(createRunnerHandler({ batchFile, describe, tailored: true, env: Deno.env, waitUntil: (p) => edge?.waitUntil ? edge.waitUntil(p) : void p, review }));

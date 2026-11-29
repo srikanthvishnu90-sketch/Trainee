@@ -35,6 +35,7 @@ import { approvedTextAnswers } from "./approved_sources.ts";
 import { confirmedEmails, type ResumeStore, resumeFileContactProblems, tailorForPosting, type TailorDeps } from "../../supabase/functions/_shared/career_tailor.ts";
 import { draftEssay, type ModelFn } from "../../supabase/functions/_shared/essay_draft.ts";
 import { mapQuestion } from "../../supabase/functions/_shared/question_map.ts";
+import { coverLetterCardLine } from "../../supabase/functions/_shared/career_prepared_card.ts";
 import { dbHostGate, PacedLimiter, type Pacing, pacingFrom } from "./mass-run.ts";
 
 export interface Candidate {
@@ -42,7 +43,13 @@ export interface Candidate {
   epoch: number; version: number;
 }
 export interface ServiceRpc { rpc: (name: string, args?: any) => PromiseLike<{ data: any; error: { message: string } | null }> }
-export interface PreparedResume { path: string; sha256: string; tag: ResumeTag | null }
+// R13 (tailor-batch): a resume tailored for a batch posting carries what matched (resume_tailoring) and, when the posting
+// asks for one, its cover letter; both go into the payload, so the hash the yes approves covers them.
+export interface PreparedResume {
+  path: string; sha256: string; tag: ResumeTag | null;
+  tailoring?: { mode: string; level: string; rules: string[]; met: { requirement: string; line: string | null; mirrored: boolean }[]; not_met: string[] };
+  cover_letter?: { text: string; sha256: string; fact_ids: string[]; filename: string };
+}
 export interface AheadDeps {
   db: ServiceRpc; // the service role
   runEngine: RunEngine;
@@ -229,6 +236,11 @@ export async function prepareOne(d: AheadDeps, c: Candidate): Promise<AheadOutco
     // read. A note that fails any check is left out and the application is prepared without one.
     // deno-lint-ignore no-explicit-any
     let payload: any = r.payload, card: string[] = r.card;
+    if (resume.tailoring) payload = { ...payload, resume_tailoring: resume.tailoring };
+    if (resume.cover_letter) {
+      payload = { ...payload, cover_letter: resume.cover_letter };
+      card = [...card, coverLetterCardLine(resume.cover_letter)];
+    }
     const note = d.coverNoteModel && profile ? await coverNote(d.coverNoteModel, c, profile) : null;
     if (note) {
       payload = { ...payload, cover_note: { text: note.text, fact_ids: note.factIds.slice(0, 20) } };

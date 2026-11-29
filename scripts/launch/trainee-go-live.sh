@@ -133,7 +133,7 @@ fi
 # 20261019020000_site_capture.sql is main's landing-page capture, already live (WO-081): its mark skips it there. Trunk's
 # channel delivery moved to 20261019020001 so the two never share a version.
 # 20261110120000 (release item 2): the VM drives Personio and Breezy by exact host. Rollback: supabase/rollbacks/20261110120000_career_apply_vm_boards.down.sql.
-# 20261116150000 (D-103, r13): the VM drives Ashby (jobs.ashbyhq.com, exact host). Function bodies only (create or replace); its
+# 20261116150000 (D-106, r13): the VM drives Ashby (jobs.ashbyhq.com, exact host). Function bodies only (create or replace); its
 # mark reads Ashby in both functions. Rollback: supabase/rollbacks/20261116150000_career_apply_vm_ashby.down.sql.
 # 20261112160000 (D-072 item 4, round 2): the hand-off's re-check and yes on the apply rows; a hand-off row leaves the queue only
 # through career_apply_vm_claim_handoff (the guard trigger). Rollback: supabase/rollbacks/20261112160000_career_apply_handoff_recheck.down.sql.

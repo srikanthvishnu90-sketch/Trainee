@@ -53,7 +53,7 @@ const BOARDS = [
   ["lever", /^jobs\.lever\.co$/],
   ["personio", new RegExp(`^${LABEL}\\.jobs\\.personio\\.de$`)],
   ["breezy", new RegExp(`^${LABEL}\\.breezy\\.hr$`)],
-  // Architect ruling (2026-11-16, round 2 of ag/runner-strict; D-103, owner approval 2026-11-29): Ashby, which reaches the instant before Submit on 10 of 20 sampled
+  // Architect ruling (2026-11-16, round 2 of ag/runner-strict; D-106, owner approval 2026-11-29): Ashby, which reaches the instant before Submit on 10 of 20 sampled
   // postings once the person's answers are in (the strict bench's answered column). SmartRecruiters (DataDome) and Workday (sign-in)
   // stay on the hand-off path. Same pattern as career_apply_vm_family (20261116150000).
   ["ashby", /^jobs\.ashbyhq\.com$/],

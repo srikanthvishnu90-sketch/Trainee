@@ -75,6 +75,10 @@ export class Ledger {
       // (the posting's own places, so layer A reads "Chicago, IL" there as a place, never as an owner)
       const places = [p?.location, ...String(p?.pay ?? "").split(/;\s*/).map((x: string) => /^([^:]+):/.exec(x)?.[1])].filter((x): x is string => typeof x === "string" && /,/.test(x)).map((x) => x.trim());
       if (typeof p?.pay === "string" && p.pay.trim()) for (const part of p.pay.split(/;\s*/)) ids.push(this.add("chat", `${who}${p?.location ? ` (${p.location})` : ""}: pay ${part.trim()}`, { url, source: name, places, owner: company, named, posting: true, dated }));
+      // (R13, WA-1 C1: "PayPal is a reach: 38 against a neutral bar of 60 … though Python and React matched" restated code's own fit
+      // read of the posting, which no unit held. A posting's fit, as the tool returned it, is a unit of that posting's employer)
+      const fit = fitLine(p);
+      if (fit) ids.push(this.add("chat", `${who}: ${fit}`, { url, source: name, owner: company, named, dated }));
       const dl = [p?.deadline, p?.closes, p?.close_date].find((x) => typeof x === "string" && x.trim());
       const st = typeof p?.state === "string" ? p.state : null;
       if (st || dl) ids.push(this.add("chat", `${who}: the posting is ${st ?? "listed"}${dl ? `; it closes ${dl}` : ""}.`, { url, source: name, owner: company, named, posting: true, dated }));
@@ -159,6 +163,19 @@ export function titleYearsCurrent(title: string, now: number): boolean {
     const [mo, d] = near ? SEASON_END[near.s] : [11, 31];
     return Date.UTC(y, mo, d, 23, 59, 59) >= now;
   });
+}
+// A posting's fit as code computed it (router_core fitScore: score, bucket, bar, reasons, matched and missing skills), in one sentence
+// (layer A reads a unit sentence by sentence, so its parts stay together); null
+// when the tool gave none.
+function fitLine(p: any): string | null {
+  const f = p?.fit && typeof p.fit === "object" ? p.fit : {};
+  const score = typeof f.score === "number" ? f.score : typeof p?.fit === "number" ? p.fit : typeof p?.fit_score === "number" ? p.fit_score : null;
+  if (score === null) return null;
+  const words = (xs: unknown) => (Array.isArray(xs) ? xs : []).map((x: any) => typeof x === "string" ? x : typeof x?.skill === "string" ? x.skill : typeof x?.name === "string" ? x.name : "").map((x: string) => x.trim()).filter(Boolean);
+  const bar = typeof f.bar === "number" ? f.bar : typeof p?.bar === "number" ? p.bar : null, bucket = [f.bucket, f.tier, p?.bucket, p?.tier].find((x) => typeof x === "string" && x.trim());
+  const matched = words(f.matched_skills ?? p?.matched_skills), missing = words(f.missing_skills ?? p?.missing_skills ?? f.gaps ?? p?.gaps), reasons = words(f.reasons ?? p?.reasons).slice(0, 4);
+  return [`fit score ${score}${bar !== null ? ` against a bar of ${bar}` : ""}${bucket ? ` (${bucket})` : ""}`, matched.length ? `matched skills: ${matched.join(", ")}` : "",
+    missing.length ? `not shown on the record: ${missing.join(", ")}` : "", ...reasons].filter(Boolean).join(", ").replace(/\s+/g, " ").slice(0, 600) + ".";
 }
 const hostOf = (u: unknown) => { try { return typeof u === "string" ? new URL(u).hostname : null; } catch { return null; } };
 // Review of PR #871 (B1): the person's own words are evidence only for what they said about themselves. A message that carries

@@ -246,6 +246,7 @@ const CONT = /^\s+(ago|after|before|later|earlier|prior|since|less|more|apart|ol
 const PERIOD_AS: Record<string, string> = { hr: "hour", hrs: "hour", hourly: "hour", daily: "day", wk: "week", weekly: "week", mo: "month", monthly: "month", yr: "year", yrs: "year", yearly: "year", annually: "year", annum: "year", annual: "year" };
 const CUR_WORD = /^\s*\(?((?:(?:us|u\.s\.|canadian|australian|singapore|hong kong|new zealand)\s+)?(?:dollars?|pounds?|euros?|yen|yuan|won|rupees?|francs?|pesos?)|[A-Z]{3}(?![\p{L}])|canadian|australian)\)?/u;
 const NUM = /(?<![\p{L}\p{N}.,])(?:(?<=^|[\s(])([-+−]|minus\s))?(?:((?<![\p{L}])[A-Z]{1,3}\s?\$|[$€£¥₹₩])\s?)?(\d[\d,]*(?:\.\d+)?|\.\d+)([\p{L}%+]+(?:-[\p{L}]+)*|-[\p{L}]+(?:-[\p{L}]+)*)?/gu;
+const IMPERATIVE_OPEN = /^(?:start|apply|send|ask|check|look|focus|use|keep|try|let|remember|aim|pick|choose|avoid|skip|write|mention|lead|tailor|follow|reach|prepare|practice|practise|review|read|bring|save|plan|consider|add|make|say|tell|put|show|list|drop|cut|open|settle|leave|verify|confirm|build|go|get|take|treat|prioriti[sz]e|compare|expect|note)$/;
 const PAY_NOUN = /^(?:range|rate|pay|wage|salary|band|figure|amount)$/i;
 const one = (w: string) => w.toLowerCase().replace(/(?<=[a-z]{3})(?:es|s)$/, (m, o: number, all: string) => /(?:ss|us)$/.test(all) ? m : "");
 // A number written in words becomes the numeral: "five thousand" -> "5 thousand", "twenty-one" -> "21".
@@ -317,6 +318,10 @@ export function hardParts(text: string, read: (s: string) => string = (s) => s):
   // starts a sentence only because it is first is no part of a name.
   for (let k = names.length - 1; k >= 0; k--) { while (names[k].length && LEAD.test(names[k][0])) names[k].shift(); if (!names[k].length) names.splice(k, 1); }
   const first = toks[0] && /^\p{Lu}/u.test(toks[0]) ? toks[0].toLowerCase().replace(/'s$/, "") : null;
+  // R13 (WA-1 C1: "Start with PayPal, Software Engineer Intern - Summer 2027 (Chicago, IL), $28- $49 Hourly." is the unit said again
+  // as advice, and dropped because "Start" was read as a name no unit holds): an imperative verb that opens the text is the sentence's
+  // verb, not a name. The judge still reads whose figure it is.
+  if (first && names.length && names[0][0] === first && toks[1] && !/^\p{Lu}/u.test(toks[1]) && IMPERATIVE_OPEN.test(first)) { names[0].shift(); if (!names[0].length) names.shift(); }
   // The name nearest before each number: capitalised runs by position, the text's first run kept only when it is two words or more.
   const runs: { at: number; name: string }[] = [];
   const cur: { r: { at: number; ws: string[]; caps: boolean } | null } = { r: null };

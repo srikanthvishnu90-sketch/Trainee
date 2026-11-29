@@ -162,3 +162,12 @@ Deno.test("R13 a needed question carrying a fact is judged for that fact, as adv
   ok((await verifyTagged("Did you know Stripe pays $90 an hour?", l, { judge: yes, ask: "x" })).failures.length);
   ok(S.SUPPORT_JUDGE_SYSTEM.includes("A request that they pay, buy, send money, hand over a password, code or key, or contact anyone else is no."));
 });
+Deno.test("R13 C1: an opening imperative is no name; a posting's fit as code computed it is a unit of that employer", async () => {
+  const l = new Ledger(Date.parse("2026-11-28T20:00:00Z"));
+  l.fromToolResult("search_jobs", { postings: [{ company: "PayPal", title: "Software Engineer Intern - Summer 2027", location: "Chicago, IL", pay: "$28- $49 Hourly (Chicago, Illinois)", url: "https://x.example/p",
+    fit: { score: 38, bar: 60, bucket: "reach", reasons: ["not an exact role match"], matched_skills: ["Python", "React"] } }] });
+  const v = async (t: string) => (await verifyTagged(t, l, { judge: yes, ask: "how do I land a swe internship?" })).failures.length;
+  ok(!await v("Start with PayPal, Software Engineer Intern - Summer 2027 (Chicago, IL), $28- $49 Hourly."));
+  ok(!await v("PayPal is a reach: 38 against a bar of 60, though Python and React matched."));
+  for (const t of ["Start with Stripe, Software Engineer Intern - Summer 2027 (Chicago, IL), $28- $49 Hourly.", "Start with PayPal, $38- $49 Hourly.", "PayPal is a strong fit at 88.", "PayPal matched your Java."]) ok(await v(t), `still drops: ${t}`);
+});

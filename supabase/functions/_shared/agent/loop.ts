@@ -74,6 +74,9 @@ export interface TurnResult {
   // support check keeps code's lines as they are and checks the model's sentences against the read lines too.
   codeLines?: string[];
   readLines?: string[];
+  // R13 (WA-1 C10): what a document tool made this turn, in code's own words (tailor_resume's gaps summary and preview): a source the
+  // reply's sentences about that document may stand on, as a File's text is.
+  madeLines?: string[];
   // Gap #5 (D-024): the calls refused for a missing input that never ran this turn, by label (never a tool name), for the meta.
   not_run?: { label: string; failed: boolean }[];
   notRunText?: string; // the not-run lines code put at the head of the reply (and of a shown text), for a pass that rebuilds that text
@@ -321,14 +324,14 @@ export async function runAgentTurn(o: Parameters<typeof runAgentTurnInner>[0]): 
   const seen = o.ctx.turn?.seen ?? [];
   const typed = [o.said ?? o.message, ...o.history.filter((m: any) => m && m.role === "user").map((m: any) => typeof m.content === "string" ? m.content : JSON.stringify(m.content ?? ""))].join("\n");
   const fileLinks = o.ctx.turn?.fileLinks ?? [], paySources = o.ctx.turn?.paySources ?? [];
-  const { codeLines: lines0, readLines } = turnLines(seen);
+  const { codeLines: lines0, readLines, madeLines } = turnLines(seen);
   const fileTexts = ((o.ctx.turn as any)?.fileTexts ?? []) as string[];
   const codeLines = [...notRunLines, ...lines0];
-  return { ...r, ...(attachments.length ? { attachments } : {}), ...(fileLinks.length ? { fileLinks } : {}), ...(paySources.length ? { paySources } : {}), ...(codeLines.length ? { codeLines } : {}), ...(readLines.length ? { readLines } : {}), ...(fileTexts.length ? { fileTexts } : {}), linksSeen: urlsIn(`${typed}\n${seen.join("\n")}`) };
+  return { ...r, ...(attachments.length ? { attachments } : {}), ...(fileLinks.length ? { fileLinks } : {}), ...(paySources.length ? { paySources } : {}), ...(codeLines.length ? { codeLines } : {}), ...(readLines.length ? { readLines } : {}), ...(madeLines.length ? { madeLines } : {}), ...(fileTexts.length ? { fileTexts } : {}), linksSeen: urlsIn(`${typed}\n${seen.join("\n")}`) };
 }
 // The closed-posting notes code would write for this turn's results, and the posting lines a tool read (see TurnResult.codeLines).
-export function turnLines(seen: string[]): { codeLines: string[]; readLines: string[] } {
-  const codeLines: string[] = [], readLines: string[] = [];
+export function turnLines(seen: string[]): { codeLines: string[]; readLines: string[]; madeLines: string[] } {
+  const codeLines: string[] = [], readLines: string[] = [], madeLines: string[] = [];
   for (const t of seen) {
     let v: any = null;
     try { v = JSON.parse(t); } catch { continue; }
@@ -340,6 +343,8 @@ export function turnLines(seen: string[]): { codeLines: string[]; readLines: str
       if (typeof p.boundary === "string" && p.boundary.trim()) { readLines.push(p.boundary.trim()); codeLines.push(p.boundary.trim()); }
       const co = typeof p.posting?.company === "string" ? p.posting.company : typeof p.company === "string" ? p.company : "the employer";
       if (p.sign_in_required === true) readLines.push(`To apply, the person signs in to, or creates, their own account on ${co}'s ${typeof p.board === "string" ? `${p.board} ` : ""}careers site themselves; ${co}'s own application questions are behind that sign-in, so they were not read.`);
+      // (R13: a document a tool made, a resume with its attachment names: code's summary of what it holds and leaves out)
+      if (Array.isArray(p.attached) && p.attached.length) for (const x of [p.gaps?.summary, p.preview, p.summary]) if (typeof x === "string" && x.trim()) madeLines.push(...x.split("\n").map((y: string) => y.trim()).filter(Boolean));
       // Live-11 C11: what the tool read of the posting itself (open or closed, its deadline) is a source too.
       if (p.posting && typeof p.posting === "object") {
         const st = typeof p.posting.state === "string" ? p.posting.state : typeof p.status === "string" ? p.status : "";
@@ -348,7 +353,7 @@ export function turnLines(seen: string[]): { codeLines: string[]; readLines: str
       }
     }
   }
-  return { codeLines: [...new Set(codeLines)], readLines: [...new Set(readLines)] };
+  return { codeLines: [...new Set(codeLines)], readLines: [...new Set(readLines)], madeLines: [...new Set(madeLines)] };
 }
 const COMPLETENESS_REPAIR = "The previous draft did not contain an answer body after output validation. Answer the person's original request using only the conversation and successful tool results already available. Give the requested content, or ask a concrete question for missing information. A generic acknowledgement, action receipt, closing confirmation or unresolved fill-in field is not the requested answer. Keep placeholders only in a draft or template the person requested. Do not invent personal facts or claim actions. Tools are disabled for this single repair; do not repeat any action.";
 

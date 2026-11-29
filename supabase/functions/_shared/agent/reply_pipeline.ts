@@ -290,6 +290,7 @@ const FUNCTION_OPENER = (w: string) => { const x = w.replace(/['’]s$/, ""); re
 const INDEFINITE = /^(?:nothing|nobody|none|noone|no-one|neither|either|everything|everyone|everybody|something|someone|somebody|anything|anyone|anybody|nowhere|everywhere|somewhere|anywhere)$/i;
 // (round 9: an imperative opener, never a quantifier, an auxiliary or a discourse word: "Apply early" is advice; "Most interns…",
 // "Also, interns…" are not)
+const ADVICE_FRAME = /^(?:i['’]d|i\s+would|i['’]d\s+(?:suggest|recommend)(?:\s+you)?|i\s+(?:suggest|recommend)(?:\s+you)?|my\s+(?:advice|suggestion|recommendation)(?:\s+is)?\s*(?::|to)?|if\s+i\s+were\s+you,?\s+i['’]d)\s+(?=\p{L})/iu;
 const DIRECTIVE = /^(?:apply|send|ask|check|look|focus|use|keep|try|start|let|let's|remember|please|aim|pick|choose|avoid|skip|write|mention|lead|tailor|follow|reach|prepare|practice|practise|review|read|bring|save|plan|consider|add|make|say|tell|put|show|list|drop|cut|open|be|do|don't|never|always)$/i;
 export function missingSpecifics(clause: string, units: EvidenceUnit[], strict = false): string[] {
   const all = units.map((u) => u.text).join(" \n ").toLowerCase(), h = hardParts(clause);
@@ -545,10 +546,14 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
   const known = [allowed, ...postingOwners, ...ledger.units.filter((u) => u.kind === "absent").map((u) => u.text)].join("\n");
   // (advice only: an imperative, "Keep it short", "Mention the team"; a statement in the third person with no figure or name, "Its
   // analysts sit on the credit desk", is a claim about the world and is checked)
-  const plain = (t: string) => {
+  const plain0 = (t: string) => {
     const b = t.trim(), w = /^[\p{L}']+/u.exec(b)?.[0] ?? "";
     return DIRECTIVE.test(w) && plainTalk(`${w.toLowerCase()}${b.slice(w.length)}`, allowed);
   };
+  // (R13, WA-1 C9/C15/C23, SUPPORT-DROPS f4: advice in the first person, "I'd keep practicing Python out loud", "I would start with
+  // the PayPal posting", "My advice: lead with Pixelforge", is the imperative it frames; it relaxes only what evidence it needs, and
+  // the judge still reads every fact inside it, as for any advice)
+  const plain = (t: string) => plain0(t) || ((m) => !!m && plain0(t.trim().slice(m[0].length).replace(/^\p{Ll}/u, (c) => c.toUpperCase())))(ADVICE_FRAME.exec(t.trim()));
   // (R13: an offer after a clause about a time still to come, "Once you've applied, I can track it for you.", is the offer it is; the
   // judge still reads the whole sentence)
   const free = (t: string) => plain(t) || ownAction(t, known) || ((u) => u !== t.trim() && /\p{L}/u.test(u) && (plain(u) || ownAction(u, known)))(notYet(t).replace(/^[\s,;]+/, "").trim());

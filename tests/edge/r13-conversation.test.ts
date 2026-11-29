@@ -117,3 +117,39 @@ async function* walk(dir: string): AsyncGenerator<string> {
     if (e.isDirectory) yield* walk(p); else if (/\.(?:ts|js)$/.test(e.name)) yield p;
   }
 }
+
+// ------------------------------------------------------------------------------------------------ layer A (SUPPORT-DROPS f2)
+import { hardParts } from "../../supabase/functions/_shared/agent/research/support.ts";
+import { runReplyPipeline } from "../../supabase/functions/_shared/agent/reply_pipeline.ts";
+import { turnLines } from "../../supabase/functions/_shared/agent/loop.ts";
+Deno.test("R13 layer A: a pronoun \"one\" is no figure, a count still is; a word for the figure itself is no noun of it, another noun still is", async () => {
+  ok(!hardParts("my job search returned 1 posting, the PayPal one in Chicago").numbers.some((n) => n.split("|")[4] === "1" && !n.endsWith("posting")));
+  for (const t of ["I found only one in Chicago", "one posting", "one of them pays more"]) ok(hardParts(t).numbers.length, t);
+  ok(JSON.stringify(hardParts("the posted $28-$49 hourly range").numbers) === JSON.stringify(hardParts("$28- $49 Hourly").numbers));
+  ok(hardParts("$3,000 monthly housing stipend").numbers[0].endsWith("housing stipend"));
+  const l = new Ledger(Date.parse("2026-11-28T20:00:00Z"));
+  const [e1] = l.fromToolResult("search_jobs", { postings: [{ company: "PayPal", title: "Software Engineer Intern - Summer 2027", location: "Chicago, IL", pay: "$28- $49 Hourly (Chicago, Illinois)", url: "https://x.example/p" }] });
+  const kept = await verifyTagged(`For this PayPal internship, I'd work from the posted $28-$49 hourly range [${e1}].`, l, { judge: yes, ask: "chicago swe intern pay?" });
+  ok(!kept.failures.length, JSON.stringify(kept.failures));
+  const wrong = await verifyTagged(`For this PayPal internship, I'd work from the posted $28-$59 hourly range [${e1}].`, l, { judge: yes, ask: "chicago swe intern pay?" });
+  ok(wrong.failures.length, "another figure still drops");
+});
+Deno.test("R13 repair: an unpunctuated repair line is verified as its own piece, never joined to the next", async () => {
+  const l = new Ledger();
+  l.add("record", "Sam Rivera; Lakeshore University, BS Computer Science and Finance, Expected June 2029");
+  const r = await runReplyPipeline("Start with Sam Rivera and Lakeshore University today, PayPal pays $90.", l, { judge: yes, ask: "how do I start my resume?",
+    repair: async () => "Start with your name, Sam Rivera\nThen Education: Lakeshore University, BS Computer Science and Finance, Expected June 2029" });
+  ok(!r.dropped.some((d) => /Sam Rivera Then/.test(d.sentence)), JSON.stringify(r.dropped));
+  ok(!/\$90/.test(r.text), r.text);
+});
+Deno.test("R13 advice in the first person is the imperative it frames, judged for the facts inside it", async () => {
+  const l = new Ledger(); l.add("chat", "PayPal, Software Engineer Intern (Chicago, IL): open", { owner: "PayPal" });
+  const no = async (cs: unknown[]) => cs.map(() => "no" as const);
+  ok(!(await verifyTagged("My advice: lead with your strongest project.", l, { judge: yes, ask: "x" })).failures.length);
+  ok((await verifyTagged("My advice: lead with your strongest project.", l, { judge: no, ask: "x" })).failures.length, "a judge no still drops it");
+  ok((await verifyTagged("I'd tell them PayPal pays $90 an hour.", l, { judge: yes, ask: "x" })).failures.length, "a figure is never advice");
+});
+Deno.test("R13 C10: what a document tool made this turn is a source line; nothing else of a tool result is", () => {
+  const made = turnLines([JSON.stringify({ attached: ["Sam_Rivera_Resume.pdf"], gaps: { summary: "Leads with Elmstead.\nNot shown on your record: Java." }, preview: "Skills: Python, React" }), JSON.stringify({ gaps: { summary: "not a document" } })]).madeLines;
+  ok(JSON.stringify(made) === JSON.stringify(["Leads with Elmstead.", "Not shown on your record: Java.", "Skills: Python, React"]), JSON.stringify(made));
+});

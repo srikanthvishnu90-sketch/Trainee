@@ -1,0 +1,119 @@
+// R13 conversational intelligence (2026-11-29): the support and guard false positives found in WA-1 sub-1 (SUPPORT-DROPS.md) and the
+// two items deferred from review 3 and 4 of #884 (H022's first-person check, the hold-turn question allowlist). Each fix keeps what the
+// evidence supports and still refuses what it does not; every case below is paired with the refusal it must keep.
+import { runAgentTurn, type ModelFn, type ToolSpec } from "../../supabase/functions/_shared/agent/loop.ts";
+import { untracedFacts } from "../../supabase/functions/_shared/agent/reply_guards.ts";
+import { firstPersonFact, Ledger, ownStatements, verifyTagged } from "../../supabase/functions/_shared/agent/reply_pipeline.ts";
+import { holdQuestion, holdSaid } from "../../supabase/functions/_shared/agent/hold_line.ts";
+import { boundaryOf } from "../../supabase/functions/_shared/agent/turn_notes.ts";
+import * as S from "../../supabase/functions/_shared/agent/research/support.ts";
+
+function ok(v: unknown, m = "assertion failed"): asserts v { if (!v) throw new Error(m); }
+const yes = async (cs: unknown[]) => cs.map(() => "yes" as const);
+
+// ------------------------------------------------------------------------------------------------ C1: the generic degree noun
+const PERSONA = ["Sam Rivera. Lakeshore University, BS Computer Science and Finance, Expected June 2029. Python, React.", "Yes, that's my resume"];
+Deno.test("R13 C1: \"degree\" names the degree they stated; any other degree is still refused", () => {
+  for (const t of ["Your degree: BS Computer Science and Finance, Lakeshore University, expected June 2029", "Your bachelor's degree is expected June 2029",
+    "Your BS Computer Science and Finance degree is expected June 2029"]) ok(!untracedFacts(t, PERSONA).length, `${t}: ${JSON.stringify(untracedFacts(t, PERSONA))}`);
+  for (const [src, t] of [
+    [PERSONA, "Your master's degree helps here"], [PERSONA, "Your PhD helps here"], [PERSONA, "Your MBA helps here"],
+    [["I live in Boston, MA and work at a shop"], "Your degree is in Finance"], [["I studied at MS 39201"], "Your degree is done"],
+    [["I'm a junior, no classes yet"], "Your degree is in Physics"],
+  ] as [string[], string][]) ok(untracedFacts(t, src).length, `still refused: ${t} <= ${src}`);
+});
+
+// ------------------------------------------------------------------------------------------------ C1: a step kept for the reply
+const ctx = () => ({ userId: "u1", threadId: "t1", now: Date.UTC(2026, 10, 28, 15), state: {} as Record<string, unknown> });
+const call = (id: string, name: string, input: unknown) => ({ content: [{ type: "tool_use", id, name, input }], stop_reason: "tool_use" });
+const text = (t: string) => ({ content: [{ type: "text", text: t }], stop_reason: "end_turn" });
+function scripted(rs: any[]): ModelFn & { payloads: any[] } {
+  const payloads: any[] = [];
+  const fn = (async (p: any) => { payloads.push(JSON.parse(JSON.stringify(p))); const r = rs.shift(); if (!r) throw new Error("ran out"); return r; }) as ModelFn & { payloads: any[] };
+  fn.payloads = payloads; return fn;
+}
+let made = 0;
+const read: ToolSpec = { name: "get_profile", description: "Read.", effect: "read", input_schema: { type: "object", properties: {}, required: [] }, run: async () => ({ name: "Sam" }) };
+const file: ToolSpec = { name: "create_file", description: "Make a File.", effect: "write_own", input_schema: { type: "object", properties: { label: { type: "string" } }, required: ["label"] },
+  run: async (i: any) => { if (made++ === 0) throw new Error("not made: the file states things the person did not say: degree"); return { ok: true, label: i.label }; } };
+Deno.test("R13 C1: after a refused tool call, the turn keeps one text-only step for the reply", async () => {
+  made = 0;
+  const m = scripted([call("a", "get_profile", {}), call("b", "get_profile", {}), call("c", "get_profile", {}), call("d", "get_profile", {}),
+    call("e", "create_file", { label: "plan" }), call("f", "create_file", { label: "plan" }), text("Your plan File is made: start with the search below.")]);
+  const r = await runAgentTurn({ system: "S", history: [], message: "make me a plan", tools: [read, file], model: m, ctx: ctx() });
+  ok(r.stopped === "final" && /plan File is made/.test(r.reply), JSON.stringify(r));
+  ok(m.payloads.length === 7 && m.payloads[6].tool_choice?.type === "none", "the seventh call is text only");
+  // (no refusal: the limit is the limit)
+  const n = scripted(Array.from({ length: 10 }, (_, i) => call(`x${i}`, "get_profile", {})));
+  const r2 = await runAgentTurn({ system: "S", history: [], message: "hi", tools: [read, file], model: n, ctx: ctx() });
+  ok(r2.stopped === "max_steps" && n.payloads.length === 6, JSON.stringify(r2));
+  // (a tool call on the reserved step runs nothing: the turn ends incomplete)
+  made = 0;
+  const q = scripted([call("a", "get_profile", {}), call("b", "get_profile", {}), call("c", "get_profile", {}), call("d", "get_profile", {}),
+    call("e", "create_file", { label: "plan" }), call("f", "create_file", { label: "plan" }), call("g", "create_file", { label: "again" })]);
+  const r3 = await runAgentTurn({ system: "S", history: [], message: "make me a plan", tools: [read, file], model: q, ctx: ctx() });
+  ok(r3.stopped === "incomplete_reply" && made === 2, JSON.stringify(r3));
+});
+
+// ------------------------------------------------------------------------------------------------ H022: first person only
+Deno.test("R13 H022 review 3: only what they say of themselves is theirs", () => {
+  const credit = (m: string) => ownStatements([m]).join(" | ");
+  ok(credit("I know SQL, Excel and Tableau and did 2 years of reporting") === "I know SQL, Excel and Tableau and did 2 years of reporting");
+  for (const [m, want] of [["Sam knows Tableau and I know SQL", "I know SQL"], ["Sam on my team knows Tableau, I know SQL", "I know SQL"]]) ok(credit(m) === want, `${m} => ${credit(m)}`);
+  for (const m of ["I hate Tableau", "I'm wondering whether to learn Tableau", "if I learned Python I could switch fields", "my team uses Tableau", "I want to learn Tableau",
+    "I'd love to use Tableau", "I'm learning Tableau", "I'm thinking about Tableau"]) ok(!credit(m), `${m} => ${credit(m)}`);
+  for (const m of ["I used Tableau at my last job", "My skills are SQL and Excel", "I've done 2 years of reporting", "I can code in Python", "I'm a junior at Lakeshore"]) ok(firstPersonFact(m), m);
+});
+Deno.test("R13 H022 review 3: a reply crediting a skill from someone else's or a wished sentence drops", async () => {
+  for (const said of [["Sam knows Tableau and I know SQL"], ["Sam on my team knows Tableau, I know SQL"], ["I hate Tableau"], ["I'm wondering whether to learn Tableau"]]) {
+    const v = await verifyTagged("Your Tableau is the core tool of data analyst work.", new Ledger(), { ask: "which of my skills match a data analyst role?", judge: yes, said });
+    ok(v.failures.length && !v.text.includes("Tableau"), `${said[0]}: ${JSON.stringify(v.text)}`);
+  }
+  const v = await verifyTagged("Your Python would let you switch fields.", new Ledger(), { ask: "x", judge: yes, said: ["if I learned Python I could switch fields"] });
+  ok(v.failures.length && !v.text.includes("Python"), v.text);
+});
+
+// ------------------------------------------------------------------------------------------------ hold turns: an allowlist of shapes
+const HM = "hold off, don't submit the Ramp application yet";
+Deno.test("R13 hold turn: a question stands only as an offer or an ask, from its first word, with no claim", () => {
+  const b = boundaryOf(HM);
+  for (const q of ["Ramp is frozen for now, ok?", "Ramp is on standby, right?", "You landed the Ramp job, right?", "Congrats on the Ramp job, want me to log it?", "Ramp ⏸ ok?",
+    "Want me to keep Ramp frozen?", "Should I log the Ramp offer?", "Want me to keep Ramp parked, since nothing goes without your yes?"]) {
+    ok(!holdQuestion(q), q);
+    ok(!holdSaid(`Okay. ${q}`, HM, b, null).includes(q), q);
+  }
+  for (const q of ["Want me to look at Stripe instead?", "Which city should I look in next?", "Should I keep searching for data roles in Denver?"]) {
+    ok(holdQuestion(q), q);
+    ok(holdSaid(`Okay. ${q}`, HM, b, null).includes(q), q);
+  }
+});
+
+// ------------------------------------------------------------------------------------------------ OUTCOME_THEM: a time still to come
+Deno.test("R13 an outcome in a clause about a time still to come is no outcome; a past or causal one still is", async () => {
+  const L = () => { const l = new Ledger(); l.add("chat", "Stripe, Data Analyst (Denver, CO): open, closes Dec 6", { owner: "Stripe" }); return l; };
+  for (const t of ["Once you've applied, I can track it for you.", "If you get the offer, I can help you compare."]) {
+    const v = await verifyTagged(t, L(), { ask: "x", judge: yes });
+    ok(!v.failures.length, `${t}: ${JSON.stringify(v.failures)}`);
+  }
+  for (const t of ["After you applied to Ramp, they called you.", "Since you've applied, I can track it for you.", "You've already applied to Ramp.", "Once you've applied to Ramp, they called you back."]) {
+    const v = await verifyTagged(t, L(), { ask: "x", judge: yes });
+    ok(v.failures.length, `still refused: ${t}`);
+  }
+});
+
+// ------------------------------------------------------------------------------------------------ the judge's clock
+Deno.test("R13 the support judge clock: the product's is 8 s and 15 s; only an eval's subscription mode sets another, never a shorter one", async () => {
+  ok(S.PRODUCT_JUDGE_CLOCK.callMs === 8000 && S.PRODUCT_JUDGE_CLOCK.budgetMs === 15000);
+  let threw = false;
+  try { S.setJudgeClockForSubscription(1000, 15000); } catch { threw = true; }
+  ok(threw, "never shortened");
+  const hits: string[] = [];
+  for await (const f of walk(new URL("../../supabase/functions/", import.meta.url).pathname)) if (/setJudgeClockForSubscription\s*\(/.test(Deno.readTextFileSync(f)) && !f.endsWith("research/support.ts")) hits.push(f);
+  ok(!hits.length, `product code never sets the judge clock: ${hits.join(", ")}`);
+});
+async function* walk(dir: string): AsyncGenerator<string> {
+  for await (const e of Deno.readDir(dir)) {
+    const p = `${dir.replace(/\/$/, "")}/${e.name}`;
+    if (e.isDirectory) yield* walk(p); else if (/\.(?:ts|js)$/.test(e.name)) yield p;
+  }
+}

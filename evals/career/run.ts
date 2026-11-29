@@ -324,6 +324,10 @@ if (import.meta.main) {
     await cli.preflight();
     cliStats = cli.stats;
     enterSubscriptionEnv(Deno.env);
+    // R13: the support judge's clock matched to the CLI (support.ts setJudgeClockForSubscription); a timeout is still "no"
+    const S = await import("../../supabase/functions/_shared/agent/research/support.ts");
+    S.setJudgeClockForSubscription(cli.SUB_JUDGE_CALL_MS, cli.SUB_JUDGE_BUDGET_MS);
+    console.log(`support judge clock (subscription): ${S.SUPPORT_JUDGE_TIMEOUT_MS} ms a call, ${S.SUPPORT_JUDGE_BUDGET_MS} ms a turn`);
     globalThis.fetch = subscriptionFetch(cli.cliFetch, cli.isMessagesUrl, globalThis.fetch);
     console.log("subscription mode (D-089): model calls go to the claude CLI on the subscription; apiKeySource none checked");
   }

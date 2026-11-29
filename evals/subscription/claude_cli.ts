@@ -25,6 +25,10 @@
 
 // apiKeySource: "none" while every call's init event reported "none"; otherwise the first other value seen (that call was
 // refused). S3 evidence carries it (D-091).
+// R13: the support judge's clock on a subscription run (the product's is 8 s a call, 15 s a turn, for the API). Bridge calls take
+// 7.8 to 11 s on average (sub-1), with a long tail; 60 s a call and 120 s a turn leave the judge's verdict, not the CLI's start-up,
+// to decide. A timeout is still "no".
+export const SUB_JUDGE_CALL_MS = 60000, SUB_JUDGE_BUDGET_MS = 120000;
 export interface CliStats { calls: number; failed: number; serverToolsDropped: number; webSearches: number; ms: number; apiKeySource: string | null }
 export const stats: CliStats = { calls: 0, failed: 0, serverToolsDropped: 0, webSearches: 0, ms: 0, apiKeySource: null };
 

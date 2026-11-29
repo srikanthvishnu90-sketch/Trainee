@@ -717,7 +717,18 @@ export const SUPPORT_JUDGE_SYSTEM = [
   "Return JSON only: an array with exactly one string per item, in order, each exactly \"yes\" or \"no\". No other text.",
 ].join("\n");
 // Round 4: one call may take 8 seconds; all the judging of one turn (one judge) 15 seconds. Past either, the answer is no.
-export const SUPPORT_JUDGE_TIMEOUT_MS = 8000, SUPPORT_JUDGE_BUDGET_MS = 15000;
+export let SUPPORT_JUDGE_TIMEOUT_MS = 8000, SUPPORT_JUDGE_BUDGET_MS = 15000;
+// R13 (WA-1 sub-1, SUPPORT-DROPS.md cause a): the clock is the API's. The D-089 bridge answers the same judge call through the claude
+// CLI in 7.8 to 11 s on average, so on a subscription run the 8 s race failed closed on claims a correct judge accepts, and the run
+// measured the bridge's latency, not the check. The eval runners' --subscription mode (never CI, never production: no product code
+// calls this; tests/edge/r13-conversation.test.ts pins that) sets a clock matched to the CLI. A timeout is still "no" for every claim;
+// only when it falls changes. The exports are live bindings, so every reader (judgeAll's default, decide's budget, the handler's
+// call timeout, the bridge tap's timed_out) reads the clock in force.
+export const PRODUCT_JUDGE_CLOCK = { callMs: 8000, budgetMs: 15000 } as const;
+export function setJudgeClockForSubscription(callMs: number, budgetMs: number) {
+  if (!(callMs >= PRODUCT_JUDGE_CLOCK.callMs && budgetMs >= PRODUCT_JUDGE_CLOCK.budgetMs)) throw new Error("the judge clock is only ever matched to a slower bridge, never shortened");
+  SUPPORT_JUDGE_TIMEOUT_MS = callMs; SUPPORT_JUDGE_BUDGET_MS = budgetMs;
+}
 // temperature 0 is what the judge asks for; the gateway (model_gateway.ts toAnthropic) sends no temperature to Claude 5.5 models,
 // which take none, so the fixed prompt, the low effort the gateway sets and the fail-closed parse are what hold it steady.
 export function supportJudgePayload(claims: SupportClaim[]) {

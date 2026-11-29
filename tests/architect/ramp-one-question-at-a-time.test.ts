@@ -70,16 +70,23 @@ Deno.test("Q2 (D-093) chat: all asked at once, answered in one reply, each answe
   eq(a.status, "shown");
   eq(m.shownNow()!.ids, RAMP.map((x) => x.id), "all three are what the next message answers");
   const later = await turn("not yet — I'll answer later");
-  eq(m.answered.size, 0, `a deferral is never saved as an answer: ${later?.reply ?? "(not an answer: the turn goes on)"}`);
-  assert(!later || !/Saved/.test(later.reply), later?.reply);
+  eq(later.status, "partial", later.reply);
+  eq(m.answered.size, 0, `a deferral is never saved as an answer: ${later.reply}`);
+  assert(!/Saved/.test(later.reply.replace(/nothing was saved/i, "")), later.reply);
+  eq(m.shownNow()!.ids, RAMP.map((x) => x.id), "the same three still wait");
   await turn("what do you need from me");
   const part = await turn("1 DePaul University\n3 no");
+  eq(part.status, "answered_next", part.reply);
   eq(m.answered.get(RAMP[0].id), "DePaul University");
+  eq(m.answered.get(RAMP[2].id), "No", "the no went to the sponsorship question, not the school's");
   eq(await m.store.countOpen(U), 1, part.reply);
+  // The one still open is asked next, alone, and it alone is what the next message answers.
+  assert(/What is your graduation date\?/.test(part.reply.split("Next:")[1] ?? "") && !/School|sponsorship/.test(part.reply.split("Next:")[1] ?? ""), `the next question, alone: ${part.reply}`);
+  eq(m.shownNow()!.ids, [RAMP[1].id]);
   eq(await prepareAfterAnswers(part, { admin, userId: U, env, fetch }), "skipped", "no card while a question is open");
   eq(kicks.length, 0);
-  await turn("what do you need from me");
   const d = await turn("06/13/2029");
+  eq(d.status, "answered", d.reply);
   eq(m.answered.get(RAMP[1].id), "06/13/2029", "the date went to the date question");
   eq([m.answered.size, await m.store.countOpen(U)], [3, 0], d.reply);
   eq(await prepareAfterAnswers(d, { admin, userId: U, env, fetch }), "started", "prepared again, for the card, only now");

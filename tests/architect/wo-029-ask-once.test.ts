@@ -130,6 +130,9 @@ Deno.test("WO-029/4 'what do you need from me' asks them, numbered, with the cho
   assert(r!.reply.includes("2. Why do you want to work at Ramp? For Ramp. (in your own words"), r!.reply);
   assert(/^2 questions only you can answer/.test(r!.reply), `counts what it will ask, never the passport: ${r!.reply}`);
   assert(!/passport/i.test(r!.reply), "an identity number is never asked by text");
+  // The ask-once promise, as the one message now words it (the old "Answer it once and I won't ask again"), and the reply
+  // example is still a template, never words to copy.
+  assert(/Answer them all in one message/.test(r!.reply) && /each answer is reused on every application that asks it/.test(r!.reply) && !/"1 no 2 3 years"/.test(r!.reply), r!.reply);
   eq((await store.shown("u"))!.ids, ["a", "b"]);
   store.setIntent(QUESTIONS_INTENT);
   const next = await questionsTurn({ message: "1 no\n2 I want to build card issuing", userId: "u", threadId: "t", now: T, store });

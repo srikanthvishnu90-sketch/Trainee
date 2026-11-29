@@ -7,7 +7,7 @@
 // The question rows are what the database keeps: one row per question key across the batch, holding every posting that asks
 // it (career_apply_questions_put: the key decides how far an answer may go, question_map.ts answerKey).
 import { answerKey } from "../../supabase/functions/_shared/question_map.ts";
-import { type OpenQuestion, type QuestionStore, QUESTIONS_INTENT, questionsTurn, TEXT_LIMIT } from "../../supabase/functions/_shared/career_apply_questions.ts";
+import { type OpenQuestion, type QuestionStore, QUESTIONS_INTENT, questionsText, questionsTurn, TEXT_LIMIT } from "../../supabase/functions/_shared/career_apply_questions.ts";
 import { planBatch } from "../../supabase/functions/_shared/career_apply.ts";
 import { factsWithTextAnswers, questionsToStore } from "../../workers/career-browser/approve-first.ts";
 
@@ -175,4 +175,58 @@ Deno.test("ruling (a): numbers mean the newest numbered list; 'skip N' and 'use 
   const sit = { next: [{ who: "person", what: "Plaid: enter the code they emailed you", say: "show my applications" }, { who: "person", what: "Figma: prepared, waiting for a yes or no" }] } as any;
   eq(needsText(sit, { questionsShown: true }), 'Also waiting on you:\n- Plaid: enter the code they emailed you (text "show my applications")\n- Figma: prepared, waiting for a yes or no');
   eq(needsText(sit), 'Waiting on you:\n1. Plaid: enter the code they emailed you (text "show my applications")\n2. Figma: prepared, waiting for a yes or no', "alone, it keeps its numbers");
+});
+
+// Review of #898 (architect ruling on (b), tightened): only an unambiguous single fit is saved; a yes/no question takes only a
+// whole yes/no; free text never takes a bare yes/no, a lone date or number that is another question's shape, a reply led by
+// a yes/no word, or another question's own choice. Every reviewer input.
+const SCHOOL = row("s", "School"), GRADD = row("gd", "What is your graduation date?", { key: "fact:graduation_date", kind: "fact" });
+const SPON = row("sp", "Requesting visa sponsorship?", { options: ["Yes", "No"] });
+const RELO = row("r", "Are you willing to relocate?", { type: "checkbox", options: ["Yes", "No"] });
+const DEGREE = row("dg", "Highest degree", { options: ["High school", "Associate's", "Bachelor's", "Master's", "PhD"] });
+const fresh = (...qs: OpenQuestion[]) => qs.map((x) => ({ ...x }));
+async function one(qs: OpenQuestion[], said: string) {
+  const w = await shownWith(fresh(...qs));
+  const r = (await w.turn(said))!;
+  return { saved: w.s.answers, r };
+}
+const ASKS = /^Nothing was saved(?::[^.]*)?\. Which question is it for\?/;
+Deno.test("review of #898: the RAMP fixture (School, graduation date, sponsorship)", async () => {
+  const RAMP3 = [SCHOOL, GRADD, SPON];
+  { const x = await one(RAMP3, "no"); eq(x.saved, [["sp", "No"]], `a bare no is the yes/no question's, never School's: ${x.r.reply}`); }
+  eq((await one(RAMP3, "nope, not needed")).saved, [["sp", "No"]]);
+  eq((await one(RAMP3, "June 13, 2027")).saved.map(([id]) => id), ["gd"], "a lone date is the date question's, never School's");
+  eq((await one(RAMP3, "June 2027")).saved, [], "not a full date: the date question's own check refuses it, and School never takes a lone date");
+  eq((await one(RAMP3, "DePaul University")).saved, [["s", "DePaul University"]]);
+  for (const said of ["No degree yet, self taught", "Not in school, self taught", "Never attended college"]) {
+    const x = await one(RAMP3, said);
+    eq(x.saved, [], said);
+    assert(ASKS.test(x.r.reply), `${said}: ${x.r.reply}`);
+  }
+});
+Deno.test("review of #898: sponsorship with an essay, School, relocation, and Highest degree", async () => {
+  // Sponsorship + essay.
+  for (const said of ["No doubt about it, I want to build the finance tools I wished I had", "No degree yet, self taught"]) eq((await one([SPON, WHY], said)).saved, [], said);
+  eq((await one([SPON, WHY], "nope, not needed")).saved, [["sp", "No"]]);
+  eq((await one([SPON, WHY], "I want to build the finance tools I wished I had as a controller")).saved.map(([id]) => id), ["w"]);
+  // Sponsorship + School.
+  eq((await one([SPON, SCHOOL], "yes")).saved, [["sp", "Yes"]], "yes goes to the choice question, never to School");
+  for (const said of ["Not in school, self taught", "June 2027", "No degree yet, self taught"]) eq((await one([SPON, SCHOOL], said)).saved, [], `${said}: no date question is shown and School never takes it`);
+  // Relocation + School.
+  eq((await one([RELO, SCHOOL], "yes I am")).saved, [["r", "Yes"]]);
+  eq((await one([RELO, SCHOOL], "Never attended college")).saved, []);
+  // Highest degree + School.
+  eq((await one([DEGREE, SCHOOL], "Bachelor's")).saved, [["dg", "Bachelor's"]], "a choice said whole is that question's");
+  for (const said of ["Never attended college", "no", "I have a bachelor's from DePaul"]) eq((await one([DEGREE, SCHOOL], said)).saved.filter(([id]) => id === "dg"), [], said);
+  eq((await one([DEGREE, SCHOOL], "DePaul University")).saved, [["s", "DePaul University"]]);
+  // Two yes/no questions: a bare no fits both, so it asks.
+  const both = await one([SPON, RELO], "no");
+  eq(both.saved, []);
+  assert(ASKS.test(both.r.reply), both.r.reply);
+});
+Deno.test("review of #898: a first question too long to share a text is asked alone, never '1 questions'", () => {
+  const long = row("l", `${"A very long question about your background ".repeat(40)}?`), short = row("x", "GPA");
+  const t = questionsText([long, short], 2)!;
+  eq(t.take.map((x) => x.id), ["l"]);
+  assert(/^Question 1 of 2 only you can answer/.test(t.text) && !/\b1 questions\b/.test(t.text), t.text);
 });

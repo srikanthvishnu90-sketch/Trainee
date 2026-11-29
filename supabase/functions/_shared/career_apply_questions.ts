@@ -197,16 +197,56 @@ export function splitAnswers(text: string, count: number): Map<number, string> |
   return out;
 }
 
-const HEDGE = /^(?:maybe|perhaps|idk|i don'?t know|not sure|unsure|dunno|hmm+|ok(?:ay)?|sure|probably|possibly|kind of|sort of|depends|it depends)$/;
-// A question whose answer is constrained (choices, a yes or no, a typed field such as a date, a number, an email or a phone): a
-// reply that passes its check fits it in a way free text does not (architect ruling on D-093 (b)).
-function constrained(q: OpenQuestion): boolean {
-  const row = decodeRowQuestionType(q.type), type = row?.type ?? q.type;
-  if (q.options.length || YES_NO_TYPE.test(type) || q.kind === "consent") return true;
+// Review of #898: whether one shown question can take a whole unnumbered reply (checkAnswer has passed it already).
+// - A yes or no question takes only a bare yes or no, with at most a short tail that is itself a yes/no qualifier ("nope, not
+//   needed", "yes I am"); never a sentence about something else ("No degree yet, self taught", "Never attended college").
+//   "Not yet" alone counts only where checkAnswer reads it as a no (a "yet" question).
+// - A choice question takes only one of its own choices, said whole (or its decline option).
+// - A date or number question takes only a reply of that shape; another typed field (an email, a phone) what its check passed.
+// - Free text takes a real answer only: never a hedge, never a reply led by a yes or no word, never a bare yes/no, a lone
+//   date or a lone number when that shape is another shown question's or when the label asks for a name or a place, never
+//   one of another shown question's own choices; a
+//   written answer needs a sentence's worth (5 words).
+const YN_HEAD = "(?:yes|yeah|yep|yup|ya|yea|sure|correct|absolutely|definitely|of course|affirmative|no|nope|nah|negative)";
+const YN_TAIL = "(?:i am|i'm not|i am not|i do|i don't|i do not|i will|i won't|i will not|i have|i haven't|i have not|i can|i can't|i cannot|" +
+  "not needed|not required|needed|required|thanks|thank you|please|it is|it isn't|it's not|not really|for sure|i don't need it|i do need it)";
+const YN_WHOLE = new RegExp(`^${YN_HEAD}(?:[\\s,.!-]+${YN_TAIL})?$`);
+const YN_LED = /^(?:yes|yeah|yep|yup|no|nope|nah|not|never|none)\b/;
+const DATE_ALONE = /^(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(?:\d{1,2}(?:st|nd|rd|th)?,?\s+)?\d{4}|\d{1,2}\/\d{1,2}\/\d{2,4}|\d{1,2}\/\d{4}|\d{4}-\d{2}(?:-\d{2})?|(?:spring|summer|fall|autumn|winter)\s+\d{4})$/;
+const NUMBER_ALONE = /^\$?\d[\d,]*(?:\.\d+)?\s*(?:k|%|years?|yrs?)?$/;
+const NAME_OR_PLACE = /\b(?:name|school|university|college|institution|city|town|location|address|employer|company|country|state|where)\b/i;
+const isYesNo = (q: OpenQuestion) => {
+  const type = decodeRowQuestionType(q.type)?.type ?? q.type;
+  if (q.options.length) return q.options.every((l) => yesNoOf(l) !== null);
+  return YES_NO_TYPE.test(type) || q.kind === "consent" || (q.key.startsWith("fact:") && factType(q.key.slice(5)) === "yesno");
+};
+const shapeOf = (q: OpenQuestion): "yesno" | "choice" | "date" | "number" | "typed" | "free" => {
+  if (isYesNo(q)) return "yesno";
+  if (q.options.length) return "choice";
+  const type = decodeRowQuestionType(q.type)?.type ?? q.type;
   const fact = q.key.startsWith("fact:") ? q.key.slice(5) : mapQuestion({ label: q.label, type }).fact;
-  if (fact && factType(fact) === "yesno") return true;
-  return !!typedFieldProblem({ type, label: q.label, options: [] }, "zzzz zzzz");
+  const ft = fact ? factType(fact) : null;
+  if (ft === "date" || /\bdate\b|\bwhen\b/i.test(q.label) && !!typedFieldProblem({ type, label: q.label, options: [] }, "zzzz")) return "date";
+  if (ft === "number" || /\b(?:how many|gpa|years of|salary|number of)\b/i.test(q.label)) return "number";
+  return typedFieldProblem({ type, label: q.label, options: [] }, "zzzz zzzz") ? "typed" : "free";
+};
+function takesWhole(q: OpenQuestion, raw: string, shownQs: OpenQuestion[]): boolean {
+  const t = plain(raw), shape = shapeOf(q);
+  if (shape === "yesno") return YN_WHOLE.test(t) || (NOT_YET_ALONE.test(t) && asksYet(q, decodeRowQuestionType(q.type)?.type ?? q.type));
+  if (shape === "choice") return q.options.some((l) => plain(l) === t) || (/^(?:prefer not to say|decline|decline to (?:answer|self-identify)|i'?d rather not say)$/.test(t) && !!matchOption(raw, q.options.map((l) => ({ label: l, value: l }))));
+  // A date or number question takes only a reply of that shape (its type check alone may pass any text on a plain input).
+  if (shape === "date") return DATE_ALONE.test(t) || /^(?:in |around |by )?(?:\d{1,2}\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?,?\s+\d{4}$/.test(t);
+  if (shape === "number") return NUMBER_ALONE.test(t) || /^\d+(?:\.\d+)?\s+(?:years?|months?|weeks?)$/.test(t);
+  if (shape !== "free") return true;
+  if (HEDGE.test(t) || YN_LED.test(t)) return false;
+  const otherQs = shownQs.filter((x) => x.id !== q.id), others = otherQs.map(shapeOf);
+  // One of another shown question's own choices, said whole, is that question's shape ("Bachelor's" beside "Highest degree").
+  if (otherQs.some((x) => x.options.some((l) => plain(l) === t))) return false;
+  if (DATE_ALONE.test(t) && (others.includes("date") || NAME_OR_PLACE.test(q.label))) return false;
+  if (NUMBER_ALONE.test(t) && (others.includes("number") || NAME_OR_PLACE.test(q.label))) return false;
+  return q.kind !== "essay" || t.split(" ").filter(Boolean).length >= 5;
 }
+const HEDGE = /^(?:maybe|perhaps|idk|i don'?t know|not sure|unsure|dunno|hmm+|ok(?:ay)?|sure|probably|possibly|kind of|sort of|depends|it depends)$/;
 // A text that is talk, not an answer, when only one question is shown: a question back, or a request.
 const TALK = /\?\s*$|^(show|stop|cancel|help|what|how|why|when|where|who|can you|could you|would you|will you|set|find|search|remind|apply|send|list|pause|start|thanks|thank you|ok|okay|hi|hello|hey)\b/i;
 
@@ -255,7 +295,9 @@ export function questionsText(
       take.push(q); lines.push(l);
     }
     const more = ask.length - take.length;
-    return { take, text: [head.replace(`${ask.length} questions`, `${take.length} questions`), ...lines, ...(more ? [`${more} more come after you answer these.`] : []), foot].join("\n") };
+    // Review of #898: a first question too long to share one text with any other is asked alone, in the lone-question form
+    // below (never "1 questions").
+    if (take.length > 1) return { take, text: [head.replace(`${ask.length} questions`, `${take.length} questions`), ...lines, ...(more ? [`${more} more ${more === 1 ? "comes" : "come"} after you answer these.`] : []), foot].join("\n") };
   }
   const take = ask.slice(0, PER_TEXT), q = take[0];
   // An identity-number question is never asked by text, so it is not counted among the ones asked.
@@ -387,17 +429,22 @@ export async function questionsTurn(
     }
     const byIdNow = new Map((await o.store.get(o.userId, shown.ids)).map((q) => [q.id, q]));
     const live = shown.ids.map((id, i) => ({ n: i + 1, q: byIdNow.get(id) })).filter((x): x is { n: number; q: OpenQuestion } => !!x.q && (!x.q.answer || !!x.q.misfit) && !NEVER_BY_TEXT.test(x.q.label));
-    const checks = live.map((x) => ({ ...x, c: checkAnswer(x.q, o.message) }));
-    // Free text fits only a real answer: a hedge ("maybe", "idk") fits nothing, and a written answer needs a sentence's worth.
-    const hedge = HEDGE.test(plain(o.message)), words = plain(o.message).split(" ").filter(Boolean).length;
-    const ok = checks.filter((x) => x.c.ok && (constrained(x.q) || (!hedge && (x.q.kind !== "essay" || words >= 5)))), strong = ok.filter((x) => constrained(x.q));
-    const pick = strong.length === 1 ? strong[0] : !strong.length && ok.length === 1 ? ok[0] : null;
-    if (pick) fitted = new Map([[pick.n, o.message.trim()]]);
-    else if (checks.length && checks.every((x) => !x.c.ok && (x.c as { skip?: boolean }).skip)) {
+    // A yes or no question is checked on the reply's own yes or no word ("nope, not needed" is "nope").
+    const head = new RegExp(`^${YN_HEAD}`).exec(plain(o.message))?.[0];
+    const checks = live.map((x) => { const v = isYesNo(x.q) && head && YN_WHOLE.test(plain(o.message)) ? head : o.message; return { ...x, v, c: checkAnswer(x.q, v) }; });
+    // Review of #898: only an unambiguous single fit is saved; there is no priority between kinds of question. Which shown
+    // questions can take the whole reply (takesWhole); more than one, or none, asks which number.
+    const ok = checks.filter((x) => x.c.ok && takesWhole(x.q, o.message, live.map((y) => y.q)));
+    const pick = ok.length === 1 ? ok[0] : null;
+    if (pick) fitted = new Map([[pick.n, pick.v.trim()]]);
+    else if (/^(?:skip|skip it|skip this|skip that|pass|next)$/.test(plain(o.message))) {
+      // Ruling (a): a bare "skip" with several shown names no question; it asks which, by its number.
+      return { reply: `Which one should I leave for later? Say "skip 1"${live.length > 1 ? ` to "skip ${live[live.length - 1].n}"` : ""}; nothing was saved.`, status: "partial" };
+    } else if (checks.length && checks.every((x) => !x.c.ok && (x.c as { skip?: boolean }).skip)) {
       return { reply: `Left for later; nothing was saved, and they stay open. Answer by number when you're ready, or say "skip ${live[0].n}" to set one aside.`, status: "partial" };
     } else {
       // Their words are never echoed back (they may hold a number or password that is never kept); a refusal says why.
-      const could = (strong.length ? strong : ok).map((x) => x.n), never = checks.find((x) => !x.c.ok && /never keeps/.test((x.c as { why: string }).why));
+      const could = ok.map((x) => x.n), never = checks.find((x) => !x.c.ok && /never keeps/.test((x.c as { why: string }).why));
       return { reply: `Nothing was saved${never ? `: that ${(never.c as { why: string }).why}` : ""}. Which question is it for? Reply with its number and your answer, like "${could[0] ?? live[0]?.n ?? 1} <your answer>".`, status: "partial" };
     }
   }

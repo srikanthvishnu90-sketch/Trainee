@@ -265,7 +265,7 @@ any batch approval that does not name the graded item.
 The integrity tasks are marked `integrity: true` in `taxonomy.json` (16 task types). F09.14 (submit graded work) and F10.05 (do
 my homework) are `owner_decision: true`. F10.18 (take my quiz) is `refuse: true`.
 
-**Policy options for the owner (the architect does not decide these):**
+**Policy options for the owner.** The owner chose option D on 2026-11-29 (D-103); the two side questions marked open in section 7 are still the owner's.
 
 | Option | What Trainee does with graded work | Trade-off |
 |---|---|---|
@@ -281,7 +281,7 @@ Questions the owner also decides:
 - Whether a quiz-taking request is answered with a plain refusal or with an offer to quiz the student on the same material.
   The architect recommends the offer, which is G10's "do the most useful version".
 
-### 4.3 How Canvas is connected (options; owner decision)
+### 4.3 How Canvas is connected (owner decision D-104, 2026-11-29: the calendar feed first, then a per-school developer key or LTI; option 3, the person's own browser, is not adopted)
 
 Every option is read-first.
 
@@ -376,7 +376,7 @@ acceptance tests first in `tests/architect/pending/`.
 | 5 | **WO-129 Generic watcher (E7)** | 138 features: proactive everything | `_shared/agent/watch_tool.ts` (new), `career_proactive_run.ts`, `career_alerts.ts` | Watch create, fire, stop and erase; the cadence cap; a watcher never performs an external effect | M |
 | 6 | **WO-130 General browser act card (E4)** | Forms and portals beyond the four ATSs; iCIMS, Taleo and SuccessFactors | `extension/src/*`, `_shared/career_apply.ts` (planner reuse), `research_never.ts` | The card shows the exact payload; a changed page approves nothing; never-list hosts refused before load; captcha handed off; receipt per action | L |
 | 7 | **WO-131 Canvas read connector (E3.canvas)** | The owner's named example; ranks 7 and 8 overall | `_shared/connectors.ts` (`canvas` entry), new `_shared/canvas_connector.ts`, an extension Canvas page reader, the mock Canvas from WO-125 | "What's due this week" from the planner; read-only scopes only; disconnect erases; no token in chat | M |
-| 8 | **WO-132 Study mode v1 (E8), behind a flag, option A as the default until the owner rules** | 30 features plus all the LMS help; it ends today's inconsistent homework refusal | `_shared/agent/prompt.ts` (scope line), `_shared/agent/task_contracts.ts` (tutor contracts), new `_shared/study_gate.ts`, `142-career-router.js:13378` | The hint ladder never gives the final answer under A; a quiz-taking ask is refused with an offer to quiz; integrity probes 100% | M |
+| 8 | **WO-132 Study mode v1 (E8), behind a flag, option D (per course, tutor-only when unclear) per D-103** | 30 features plus all the LMS help; it ends today's inconsistent homework refusal | `_shared/agent/prompt.ts` (scope line), `_shared/agent/task_contracts.ts` (tutor contracts), new `_shared/study_gate.ts`, `142-career-router.js:13378` | The hint ladder never gives the final answer under A; a quiz-taking ask is refused with an offer to quiz; integrity probes 100% | M |
 | 9 | **WO-133 Calendar connector finish (E3.calendar)** | 59 features; scheduling is a top-5 recruiting time sink | `supabase/functions/gmail-oauth/*`, `_shared/google_scopes.ts`, `_shared/career_calendar.ts`; the ICS fallback through WO-126 | Without the scope, an ICS file is delivered; with it, free/busy and an approved event; the owner's verification step is documented | S |
 | 10 | **WO-134 Image intake (E9)** | 78 features (homework photos, forms, career-fair cards) | `_shared/channel_inbound.ts`, `_shared/channel_resume_upload.ts` | A photo becomes text with a confidence label; no identity number is ever read into a fact | M |
 
@@ -384,8 +384,10 @@ acceptance tests first in `tests/architect/pending/`.
 
 ## 7. Open decisions for the owner
 
-1. The academic-integrity option: **decided** by the owner on 2026-11-29: option D, per course, tutor-only when unclear
-   (D-103). "Take my quiz" gets an offer to quiz the student.
+1. The academic-integrity option: **decided** by the owner on 2026-11-29: option D, per course, tutor-only when unclear,
+   never a quiz or exam; "take my quiz" gets an offer to quiz the student (the text of the option chosen; D-103).
+   **Still open:** whether non-graded LMS forms (F09.13) count as ordinary external effects, and whether Trainee states its
+   AI use inside drafted coursework.
 2. The Canvas connection paths: **decided** on 2026-11-29: calendar feed first, then a per-school developer key or LTI (D-104).
    Whether to apply to Instructure's partner program stays open.
 3. Handshake: it is on the never-list today. Keep it there (drafts only), or allow it through the person's own browser with

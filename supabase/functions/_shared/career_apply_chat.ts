@@ -788,7 +788,8 @@ export function messyAskFor(o: { message: string; shortlist?: ShortlistEntry[] |
   if (r.list) return threadList.length && compound(r) ? r : null;
   // A clause the clean reader read as unread ("above 150k in chicago") is said back in its words, never searched for.
   const cu: string | undefined = clean?.search?.unread ?? clean?.what?.unread;
-  if (cu && !r.qualify && !r.kinds.length && !exclusionsOf(r).length) {
+  // Only for a plainly typed ask: on slop the clean reader's "unread" is the slop itself ("in chicgo", "that sponser").
+  if (cu && typedPlain && !r.qualify && !r.kinds.length && !exclusionsOf(r).length) {
     r.unread = r.unread.length ? r.unread.map((u) => lower(cu).includes(lower(u)) ? cu : u) : [cu];
     // Never searched for: the clause leaves the role words ("swe jobs that i'd get" is "swe jobs").
     const at = lower(r.role).indexOf(lower(cu).replace(/\s+in\s+.*$/, ""));
@@ -923,7 +924,8 @@ export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<App
   }
   const also = r.also.length ? ` You also asked: "${r.also.join("; ")}". ${r.also.some((a) => /\btailor/.test(a)) ? "Each application gets a resume tailored to it when it's prepared; " : ""}${r.also.some((a) => !/\btailor/.test(a)) ? "the rest I haven't done in this message, so send it on its own and I'll do it." : ""}` : "";
   const res = (await applyManyTurn(o, { list: cands, missing: [], note: `${said} ${found} ${leftOut ? `${leftOut} ` : ""}`, ...(r.n ? { n: r.n } : {}) }))!;
-  return { ...res, reply: `${res.reply}${also}`.trim() };
+  // A turn that stops before the queue (no resume on file, the pace unread) still says its reading first.
+  return { ...res, reply: `${res.reply.startsWith(said) ? "" : `${said} `}${res.reply}${also}`.trim() };
 }
 export async function applyManyTurn(o: ApplyChatDeps, given?: { list: ShortlistEntry[]; missing: Missing[]; note: string; n?: number }): Promise<ApplyChatResult | null> {
   let ask: ManyAsk | null = given ? { kind: "all" } : applyManyAsk(o.message);

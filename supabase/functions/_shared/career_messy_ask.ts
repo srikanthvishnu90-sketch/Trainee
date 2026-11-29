@@ -276,7 +276,7 @@ export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}
   }
   rest = rest.replace(/\b(?:or|and)\s*$/, "").replace(/^\s*(?:or|and)\b/, "").replace(/\s+(?:or|and)\s+(?=(?:jobs?|roles?|positions?|internships?)\b)/, " ");
   // The role: what is left, the short forms people type said as the clean ask says them.
-  let role = rest.replace(/\b(?:of|for|me|my|the|some|any|new\s+ones|open|available|cool|good|decent|real|legit|please|asap)\b/g, " ").replace(/[,.]/g, " ").replace(/\s+/g, " ").trim();
+  let role = rest.replace(/\b(?:of|for|me|my|the|some|any|new\s+ones|open|available|cool|good|decent|real|legit|please|pls|plz|asap|rn|thx|thanks|ty|lol|fr|now|today|quickly)\b/g, " ").replace(/[,.]/g, " ").replace(/\s+/g, " ").trim();
   role = role.replace(/\bda\b(?=\s+(?:jobs?|roles?|positions?|postings?|openings?|gigs?|internships?|interns?|$))/, "data analyst").replace(/^da$/, "data analyst")
     .replace(/\bops\b/, "operations").replace(/\bmktg\b/, "marketing").replace(/\bsw\s+eng(?:ineering)?\b/, "software engineering").replace(/\bfront\s+end\b/, "frontend").replace(/\bback\s+end\b/, "backend")
     .replace(/\b(analyst|engineer|scientist|developer|designer|manager|coordinator|associate|consultant)s\b/g, "$1").replace(/\b(?:gigs?|spots?|opps|opportunities|listings?)\b/, "roles")

@@ -307,6 +307,14 @@ const FUNCTION_OPENER = (w: string) => { const x = w.replace(/['’]s$/, ""); re
 const INDEFINITE = /^(?:nothing|nobody|none|noone|no-one|neither|either|everything|everyone|everybody|something|someone|somebody|anything|anyone|anybody|nowhere|everywhere|somewhere|anywhere)$/i;
 // (round 9: an imperative opener, never a quantifier, an auxiliary or a discourse word: "Apply early" is advice; "Most interns…",
 // "Also, interns…" are not)
+const LIST_LEAD = /^(?:(?:next|then|first|second|third|after\s+that|finally|also|and|last)[,:]?\s+)+/iu;
+export const instructionShape = (t: string) => {
+  const b = bare(t).trim(), x = b.replace(LIST_LEAD, "").trim(), w = /^[\p{L}']+/u.exec(x)?.[0] ?? "";
+  // (an outline item of a resume or an answer, "Next, Education: …", "Languages: Python", "Experience, starting with …": a section
+  // label leading what goes there)
+  return DIRECTIVE.test(w) || ADVICE_FRAME.test(x) || (x !== b && /^[\p{L}][\p{L} /&-]{1,30}:\s/u.test(x)) || OUTLINE_LABEL.test(x);
+};
+const OUTLINE_LABEL = /^(?:education|experience|skills|technical\s+skills|languages|frameworks|tools|projects|contact|header|summary|certifications|awards|leadership|activities|coursework)(?:\s*:\s|,\s+(?:starting|beginning|leading)\s+with\s)/iu;
 const ADVICE_FRAME = /^(?:i['’]d|i\s+would|i['’]d\s+(?:suggest|recommend)(?:\s+you)?|i\s+(?:suggest|recommend)(?:\s+you)?|my\s+(?:advice|suggestion|recommendation)(?:\s+is)?\s*(?::|to)?|if\s+i\s+were\s+you,?\s+i['’]d)\s+(?=\p{L})/iu;
 const DIRECTIVE = /^(?:apply|send|ask|check|look|focus|use|keep|try|start|let|let's|remember|please|aim|pick|choose|avoid|skip|write|mention|lead|tailor|follow|reach|prepare|practice|practise|review|read|bring|save|plan|consider|add|make|say|tell|put|show|list|drop|cut|open|be|do|don't|never|always)$/i;
 export function missingSpecifics(clause: string, units: EvidenceUnit[], strict = false): string[] {
@@ -667,6 +675,12 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
   const indexOf = (us: EvidenceUnit[]) => indexPages(us.map((u) => ({ text: u.posting ? u.text.replace(/; it closes /, " and closes ") : u.text, title: u.kind === "page" ? `Page${u.host ? ` (${u.host})` : ""}` : u.kind === "chat" ? "This chat's tool result" : u.kind === "suggestion" ? "General career knowledge" : u.kind === "said" ? "What the person said in this chat:" : "The person's confirmed record:", places: u.places ?? [], named: u.named ?? [], lend: u.kind === "chat" && u.owner && u.source !== "an earlier reply in this chat" ? u.owner : null, ...(u.kind === "record" || u.kind === "absent" || u.kind === "said" ? { one: true } : {}) })));
   // Round 8 of #849: the judge always reads a clause with its subject, named or carried ("PayPal: It requires a clearance").
   const withSubject = (c: { clause: string; subject?: string | null }) => `${c.subject && !nameFoundIn(c.subject, c.clause) ? `${c.subject}: ` : ""}${c.clause}`;
+  // R13 (WA-1 C4, C1): an instruction whose names and figures layer A found in one unit, "Put the name first: Sam Rivera.", "Next,
+  // Education: Lakeshore University, BS Computer Science and Finance, Expected June 2029.", "I'd open Experience with Pixelforge's 70+
+  // React sites", was put to the judge as a claim the passage states, and the passage never states an instruction, so every resume
+  // outline built from the record dropped. Layer A is unchanged; the judge is asked what it is asked of advice: whether every fact
+  // inside the instruction is stated by that unit.
+  const judgedAs = (c: { clause: string; subject?: string | null }) => instructionShape(c.clause) ? adviceClaim(c.clause, c.subject ?? null) : withSubject(c);
   checks.forEach((c, k) => {
     if (bad.has(`${c.a}:${c.b}`)) return;
     if (c.advice) { asks.push({ k, claim: adviceClaim(c.clause, c.subject ?? null), source: (c.units.length ? c.units.map((u) => `- ${u.text}`).join("\n") : "(no evidence was read this turn)").slice(0, 2400) }); return; }
@@ -742,7 +756,7 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
       // (CodeRabbit on #849: no clause spans two units: each unit that alone holds every name of it is asked on its own, at most
       // three, and one yes is enough)
       const one = pool.filter((u) => !missingSpecifics(c.clause, [u], true).length).slice(0, 3);
-      if (one.length) { for (const u of one) asks.push({ k, claim: withSubject(c), source: u.text.slice(0, 2400) }); return; }
+      if (one.length) { for (const u of one) asks.push({ k, claim: judgedAs(c), source: u.text.slice(0, 2400) }); return; }
     }
     if (paired) return;
     if (!f) { const miss = missingSpecifics(c.clause, c.units); failures.push({ sentence: c.claim, reason: c.untagged ? "it states a fact and cites no evidence unit, and no unit holds it" : miss.length ? miss.map((m) => `'${m}' is in no cited unit`).join("; ") : `no single cited unit holds "${c.clause}"`, subject: c.subject ?? null }); bad.add(`${c.a}:${c.b}`); return; }
@@ -755,7 +769,7 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
     if (c.subject && (unitOwner ? unitOwner !== c.subject : !c.soft && !nameFoundIn(c.subject, f.unit.passage))) { failures.push({ sentence: c.claim, reason: `the unit that holds "${c.clause}" is not about ${c.subject}`, subject: c.subject }); bad.add(`${c.a}:${c.b}`); return; }
     // (an untagged sentence a unit supports keeps that unit's source link, as a tagged one does)
     if (c.untagged && held) citeAt.set(`${c.a}:${c.b}`, [...new Set([...(citeAt.get(`${c.a}:${c.b}`) ?? []), held.id])]);
-    asks.push({ k, claim: withSubject(c), source: f.unit.passage }, ...(held && (held.kind === "said" || held.kind === "record") ? pairAsks : []));
+    asks.push({ k, claim: judgedAs(c), source: f.unit.passage }, ...(held && (held.kind === "said" || held.kind === "record") ? pairAsks : []));
   });
   const got = await judgeAll(o.judge, asks.map((x) => ({ claim: x.claim, source: x.source })));
   const yesAt = new Set(asks.flatMap((x, j) => got[j] ? [x.k] : []));

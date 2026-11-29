@@ -171,3 +171,18 @@ Deno.test("R13 C1: an opening imperative is no name; a posting's fit as code com
   ok(!await v("PayPal is a reach: 38 against a bar of 60, though Python and React matched."));
   for (const t of ["Start with Stripe, Software Engineer Intern - Summer 2027 (Chicago, IL), $28- $49 Hourly.", "Start with PayPal, $38- $49 Hourly.", "PayPal is a strong fit at 88.", "PayPal matched your Java."]) ok(await v(t), `still drops: ${t}`);
 });
+Deno.test("R13 C4: an instruction layer A places in one unit is judged as advice, for the facts inside it; its figures and names still must be in that unit", async () => {
+  const l = new Ledger();
+  l.add("record", "contact: name Sam Rivera"); l.add("record", "education: Lakeshore University, BS Computer Science and Finance, Expected June 2029");
+  l.add("record", "experience: Pixelforge, Founder (2023-2025): hand-coded 70+ React websites for clients.");
+  const claims: string[] = [];
+  const j = async (cs: { claim: string }[]) => { claims.push(...cs.map((c) => c.claim)); return cs.map(() => "yes" as const); };
+  for (const t of ["Put the name first: Sam Rivera.", "Next, Education: Lakeshore University, BS Computer Science and Finance, Expected June 2029.", "I'd open Experience with Pixelforge's 70+ React sites."]) {
+    claims.length = 0;
+    ok(!(await verifyTagged(t, l, { judge: j, ask: "what goes at the top of my resume?" })).failures.length, t);
+    ok(claims.length && claims.every((c) => c.startsWith(S.ADVICE_CLAIM)), JSON.stringify(claims));
+  }
+  for (const t of ["Put Java first: you know Java.", "Lead with Pixelforge's 90+ sites.", "Next, Education: Lakeshore University, MS Finance, Expected June 2027."]) ok((await verifyTagged(t, l, { judge: j, ask: "x" })).failures.length, `still drops: ${t}`);
+  const no = async (cs: unknown[]) => cs.map(() => "no" as const);
+  ok((await verifyTagged("Put the name first: Sam Rivera.", l, { judge: no, ask: "x" })).failures.length, "a judge no still drops it");
+});

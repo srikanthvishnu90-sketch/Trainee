@@ -219,9 +219,40 @@ function clauseClaims(clause: string, sources: string[], personal: string[] = so
       const whole = at === null ? c.word : (plain.slice(at.length).match(/^\d[\d,]*(?:\.\d+)?/) ?? [c.word])[0].replace(/,/g, "");
       if (nums.has(whole)) continue;
     }
+    // R13 (WA-1 C1): a generic degree noun names the degree the person stated, never a new one: "Your degree: BS Computer Science"
+    // after they said "BS Computer Science and Finance" was refused because they never typed the word "degree".
+    if (c?.kind === "degree" && degreeStated(c.word, personal, plain)) continue;
     if (c && !out.some((x) => norm(x.word) === norm(c.word) || (c.kind === "number" && x.kind === "number" && x.word.split(/[.,]/)[0] === c.word))) out.push(c);
   }
   return out;
+}
+// R13 (WA-1 C1): which generic degree words the person's own words and facts already stand for. "degree", "degrees" and "diploma"
+// stand for any degree they named; "bachelor('s)" only for a bachelor's they named (BS, BA, B.S., BSc, BBA, BEng, "bachelor"),
+// "master('s)" only for a master's (MS, MA, M.S., MSc, MEng, MBA, "master"). Every other degree word (PhD, MBA, cum laude, dean's
+// list) is checked as before: it is a degree of its own, and must be in their words.
+// (an abbreviation counts only as a degree is written, "BS Computer Science", "M.S. in Finance": never "Boston, MA" or "MS 39201";
+// a state code followed by a capitalised word, "Boston, MA Lakeshore", is rare enough and only clears the generic noun)
+const ABBR_DEGREE = (abbr: string) => new RegExp(`(?<![\\p{L}.])(?:${abbr})(?=\\s+(?:in|of)\\s|\\s+\\p{Lu}\\p{Ll})`, "u");
+const BACHELOR_STATED = new RegExp(`${ABBR_DEGREE("B\\.?\\s?[SA]\\.?|BSE|BFA|BBA|B\\.?\\s?Eng").source}|(?<![\\p{L}])(?:BSc|B\\.Sc\\.?|BBA)(?![\\p{L}])`, "u");
+const MASTER_STATED = new RegExp(`${ABBR_DEGREE("M\\.?\\s?[SA]\\.?|MFA|MPH|M\\.?\\s?Eng").source}|(?<![\\p{L}])(?:MSc|M\\.Sc\\.?|MBA)(?![\\p{L}])`, "u");
+const BACHELOR_CI = /(?<![\p{L}])bachelor/i, MASTER_CI = /(?<![\p{L}])master['’]?s?\s+(?:of|in|degree)/i;
+function degreeStated(word: string, personal: string[], clause: string): boolean {
+  const t = personal.join("\n"), w = norm(word).replace(/s$/, "");
+  const level = {
+    bachelor: BACHELOR_STATED.test(t) || BACHELOR_CI.test(t),
+    master: MASTER_STATED.test(t) || MASTER_CI.test(t),
+    doctor: /(?<![\p{L}])(?:Ph\.?\s?D\.?|doctorate|doctoral)(?![\p{L}])/iu.test(t),
+    associate: /(?<![\p{L}])associate['’]?s?\s+(?:degree|of|in)(?![\p{L}])/iu.test(t),
+  };
+  // (the clause's own level words must each be one they named: "your master's degree" for a person who named a BA is still refused,
+  // whether or not the level word itself is read as a claim)
+  const named: [keyof typeof level, RegExp][] = [["bachelor", /(?<![\p{L}])(?:bachelor|B\.?[SA]\.?(?![\p{L}])|BSc|BBA)/u], ["master", /(?<![\p{L}])(?:master|M\.?[SA]\.?(?![\p{L}])|MSc|MBA)/iu],
+    ["doctor", /(?<![\p{L}])(?:ph\.?\s?d|doctor)/iu], ["associate", /(?<![\p{L}])associate/iu]];
+  if (named.some(([k, re]) => re.test(clause) && !level[k])) return false;
+  if (w === "degree" || w === "diploma") return Object.values(level).some(Boolean);
+  if (w === "bachelor") return level.bachelor;
+  if (w === "master") return level.master;
+  return false;
 }
 const isQuestion = (s: string) => /\?["”')\]]*\s*$/.test(s.trim());
 // Every untraced claim about the person in the reply, sentence by sentence.

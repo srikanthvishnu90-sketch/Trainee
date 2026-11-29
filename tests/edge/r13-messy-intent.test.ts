@@ -40,7 +40,9 @@ Deno.test("slop is read as the clean ask: typos, short forms, no punctuation, fi
   eq([b.n, b.places.map((p) => p.key), b.qualify], [null, ["chicago", "remote"], true]);
   // Not an ask to act: a question, a hedge, a "don't", a hypothetical, one named role, a reply.
   for (const m of ["how do i apply to 50 jobs", "i wouldnt apply to 50 jobs in chicago", "dont apply to any da jobs in chi", "what if i applied to 20 swe roles in nyc",
-    "apply to the Data Analyst role at Lumen", "yes", "yes except 2 and 5", "apply to 20 more like those"]) eq(readMassAsk(m), null, m);
+    "apply to the Data Analyst role at Lumen", "yes", "yes except 2 and 5", "apply to 20 more like those",
+    // A question with more after it, or a boundary the person set (G6): answered, never acted on.
+    "cn u apply to like 40 swe roles by tmrw? how long would that take", "apply to 20 da jobs in chi, hypothetically", "apply to 30 roles in nyc but dont actually do it yet"]) eq(readMassAsk(m), null, m);
 });
 
 Deno.test("the restatement names every exclusion it applied", () => {

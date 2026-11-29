@@ -31,7 +31,7 @@ const FIX: Record<string, string> = {
   u: "you", ur: "your", pls: "please", plz: "please", pleas: "please", plese: "please",
   dont: "don't", cant: "can't", wont: "won't", havent: "haven't", hvnt: "haven't", ive: "i've", im: "i'm", didnt: "didn't",
   alredy: "already", alrdy: "already", alr: "already", aready: "already", allready: "already",
-  aplied: "applied", appled: "applied", applyed: "applied", appied: "applied",
+  aplied: "applied", colud: "could", cuold: "could", wuld: "would", woudl: "would", explainign: "explaining", appled: "applied", applyed: "applied", appied: "applied",
   qualfy: "qualify", qaulify: "qualify", qualifiy: "qualify", quallify: "qualify", qualifed: "qualified", eligable: "eligible",
   sofware: "software", softwre: "software", sotware: "software", enginer: "engineer", engneer: "engineer", enigneer: "engineer", engieer: "engineer",
   fronted: "frontend", frontned: "frontend", backned: "backend", developr: "developer", scientst: "scientist", sciene: "science", scince: "science",
@@ -146,6 +146,7 @@ const OTHER_ASK = /\s*(?:,\s*)?\b(?:and\s+then|then|and\s+also|also|plus|after\s
 const UNREAD_TAIL = /\b(?:that|which|who|with|where)\s+(?:are\s+|is\s+|have\s+|has\s+|offer\s+|give\s+)?(?:pay(?:s|ing)?\s+(?:well|good|a lot|more)|good\s+(?:pay|benefits|culture|wlb|work life balance)|chill|great\s+\w+|high\s+pay(?:ing)?|nice\s+\w+|are\s+good|actually\s+\w+(?:\s+\w+)?)\b.*$|\b(?:high|well|good|best)[- ]paying\b|\b(?:above|over|more\s+than|at\s+least|min(?:imum)?)\s+\$?\d+(?:k|,000)?(?:\s*(?:\/yr|a year|per year|salary|base))?|\$\d+k?\+?/;
 const PLACE_PREP = /\b(?:in|near|around|based\s+in|within|out\s+of)\s+((?:the\s+)?[a-z][a-z .'-]*?(?:(?:\s*,\s*|\s+or\s+|\s+and\s+|\s*\/\s*)(?:[a-z][a-z .'-]*?))*)(?=\s*(?:,|\bthat\b|\bwhich\b|\bwith\b|\bbut\b|\bno\b|\bnot\b|\bskip|\bexcept|$))/;
 
+const BOUNDARY = /\b(?:don'?t|do\s+not|dont)\s+(?:do|actually|really)\b|\bjust\s+(?:explain\w*|asking|curious|wondering|thinking)\b|\brealistically\b|\bwhat\s+would\s+(?:that|it|this)\b|\bin\s+theory\b|\bhypothetical\w*\b|\bnot\s+yet\b|\bwait\b/;
 const QUESTIONISH = /^(?:how|what|where|when|why|which|should|is|are|am|do|does|did)\b/;
 const NOT_A_COMMAND = /\b(?:i|we)\s+(?:wouldn'?t|would\s+not|won'?t|shouldn'?t|don'?t|do\s+not|didn'?t|never)\s+(?:want\s+to\s+)?apply\b|\b(?:should|would)\s+(?:i|we)\b|\b(?:if|what\s+if|suppose|unless|whether|hypothetically)\b|\b(?:don'?t|do\s+not|never|stop)\s+(?:apply|applying|submit|send)\b/;
 
@@ -159,6 +160,9 @@ function listOf(s: string): string[] {
 export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}): MassRead | null {
   const raw = String(message ?? "");
   if (!raw.trim() || raw.length > 2000 || /https?:\/\//i.test(raw)) return null;
+  // A question with more after it ("could u apply to 75 internships in one night? what would that even take"), or the person
+  // setting a boundary ("don't do it", "just explaining", "realistically"), is a question to answer, never an ask to act (G6).
+  if (/\?\s*\S/.test(raw.trim()) || BOUNDARY.test(tidyWords(raw))) return null;
   let t = tidyWords(raw);
   // Lead and trail filler, and "can you" / "i want you to" as the ask itself.
   for (let i = 0; i < 4; i++) {

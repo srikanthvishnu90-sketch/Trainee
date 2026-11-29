@@ -1,0 +1,136 @@
+// deno-lint-ignore-file no-explicit-any require-await
+// R13 messy intent (owner, 2026-11-29): a mass-apply ask texted as slop is said back in ONE line and acted on; every exclusion
+// read is named in that line; a limit the postings can't show never queues; with a list on the thread an all/every ask filters
+// that list and never queues the whole list (review of #890). In memory: the production search's semantics
+// (career_ingest.ts memoryPostingsDb). No network, no database.
+import assertNode from "node:assert/strict";
+import { applyTurn } from "../../supabase/functions/_shared/career_apply_chat.ts";
+import { exclusionsOf, readMassAsk, restateOf, tidyWords } from "../../supabase/functions/_shared/career_messy_ask.ts";
+import { memoryWantStore } from "../../supabase/functions/_shared/career_apply_want.ts";
+import { memoryPostingsDb } from "../../supabase/functions/_shared/career_ingest.ts";
+
+const eq = (a: unknown, b: unknown, m?: string) => assertNode.deepStrictEqual(a, b, m);
+const assert = (v: unknown, m?: string) => assertNode.ok(v, m);
+const T = Date.parse("2026-11-29T18:00:00Z");
+let seq = 0;
+const posting = (title: string, location: string, company?: string, description = "Requirements: SQL, Python. Entry level.") => {
+  const i = ++seq;
+  return { job_id: `greenhouse:mi${i}:${5000 + i}`, provider: "greenhouse", board: `mi${i}`, company: company ?? `TEST Co ${i}`, title, location,
+    url: `https://boards.greenhouse.io/mi${i}/jobs/${5000 + i}`, description, first_seen_at: new Date(T - i * 60000).toISOString(),
+    last_seen_at: new Date(T).toISOString(), posted_at: null, closed_at: null } as any;
+};
+async function world(rows: any[], o: { shortlist?: any[] | null; applied?: any[] } = {}) {
+  const db = memoryPostingsDb();
+  await db.putMany(rows);
+  const wants = memoryWantStore();
+  const turn = (message: string) => applyTurn({ message, userId: "u1", now: T, wants, apps: async () => (o.applied ?? []) as any, facts: [], shortlist: o.shortlist ?? null,
+    postings: { search: async (w: string[], n: number) => await db.search(w, n) }, posting: async (id: string) => rows.find((p) => p.job_id === id) ?? null, resumeOnFile: async () => true });
+  return { turn, queued: async () => (await wants.list("u1")).map((w) => w.posting_key).sort() };
+}
+const keys = (ps: any[]) => ps.map((p) => p.job_id).sort();
+const listOf = (ps: any[]) => ps.map((p) => ({ id: p.job_id, title: p.title, company: p.company, location: p.location, url: p.url }));
+const LINE = /^I read that as: ([^\n]+?\.)(?:\s|$)/;
+
+Deno.test("slop is read as the clean ask: typos, short forms, no punctuation, filler", () => {
+  eq(tidyWords("aply to like 50 da jbos in chi that sponser visas"), "apply to like 50 da jobs in chi that sponsor visas");
+  const a = readMassAsk("aply to like 50 da jobs in chi that sponser visas but not amazon pls")!;
+  eq([a.n, a.role, a.places.map((p) => p.key), a.sponsor, a.skipEmployers], [50, "data analyst jobs", ["chicago"], true, ["Amazon"]]);
+  eq(restateOf(a), "50 data analyst jobs in Chicago that sponsor visas, skipping Amazon");
+  const b = readMassAsk("ok so apply to every swe itnernships in chi or remot that i qulify for thx")!;
+  eq([b.n, b.places.map((p) => p.key), b.qualify], [null, ["chicago", "remote"], true]);
+  // Not an ask to act: a question, a hedge, a "don't", a hypothetical, one named role, a reply.
+  for (const m of ["how do i apply to 50 jobs", "i wouldnt apply to 50 jobs in chicago", "dont apply to any da jobs in chi", "what if i applied to 20 swe roles in nyc",
+    "apply to the Data Analyst role at Lumen", "yes", "yes except 2 and 5", "apply to 20 more like those"]) eq(readMassAsk(m), null, m);
+});
+
+Deno.test("the restatement names every exclusion it applied", () => {
+  for (const [m, words] of [
+    ["apply to every da job in chicago no amazon and no google", ["Amazon", "Google"]],
+    ["apply to all swe roles in nyc but skip the ones i applied to", ["already applied"]],
+    ["apply to every data analyst role no senior or contract roles", ["senior", "contract"]],
+    ["apply to every data analyst role but not in nyc", ["New York"]],
+    ["dont include stripe, apply to every data analyst role", ["Stripe"]],
+    ["find swe new grad roles in sf or nyc and apply to all of them no startups and skip the ones i applied to", ["startups", "already applied"]],
+  ] as [string, string[]][]) {
+    const r = readMassAsk(m)!;
+    assert(r, m);
+    const line = restateOf(r);
+    for (const w of words) assert(line.includes(w), `${m}: "${line}" does not name ${w}`);
+    assert(exclusionsOf(r).length >= 1, m);
+  }
+});
+
+Deno.test("two places search both; exclusions leave out by name; the reply says it back first", async () => {
+  const chi = [posting("Data Analyst", "Chicago, IL"), posting("Data Analyst", "Chicago, IL", "Amazon")];
+  const rem = [posting("Data Analyst", "Remote - US"), posting("Data Analyst", "Remote - US")];
+  const w = await world([...chi, ...rem, posting("Data Analyst", "Austin, TX")]);
+  const r = await w.turn("aply to all da jobs in chi or remote no amazon pls");
+  eq(r?.status, "queued", r?.reply);
+  eq(await w.queued(), keys([chi[0], ...rem]));
+  const line = LINE.exec(r!.reply)?.[1] ?? "";
+  assert(/every data analyst job in Chicago or remote, skipping Amazon\./.test(line), r!.reply);
+  assert(/Left out 1 you said to skip \(Data Analyst at Amazon\)/.test(r!.reply), r!.reply);
+});
+
+Deno.test("'skip the ones I applied to' leaves those out by name", async () => {
+  const done = posting("Data Analyst", "Chicago, IL", "TEST Applied");
+  const fresh = [posting("Data Analyst", "Chicago, IL"), posting("Data Analyst", "Chicago, IL")];
+  const w = await world([done, ...fresh], { applied: [{ id: "a1", company: "TEST Applied", title: "Data Analyst", url: done.url, created_at: new Date(T - 86400000).toISOString(), state: "confirmed" }] });
+  const r = await w.turn("apply to every data analyst job in chicago but skip the ones i already applied to");
+  eq(await w.queued(), keys(fresh), r?.reply);
+  assert(/ones you already applied to/.test(LINE.exec(r!.reply)?.[1] ?? "") && /Left out 1 you already applied to/.test(r!.reply), r!.reply);
+});
+
+Deno.test("adversarial misreads never queue: a kind it can't tell, a criterion it can't read, a fit ask, a hedge", async () => {
+  const rows = [posting("Data Analyst", "Chicago, IL", "TEST Bank"), posting("Data Analyst", "Chicago, IL"), posting("Senior Software Engineer", "Chicago, IL")];
+  for (const m of [
+    "apply to every data analyst role in chicago, but skip the big banks", // a kind of employer the postings don't show
+    "apply to all da jobs in chicago that pay well", // a criterion it can't read
+    "apply to all senior swe jobs above 150k in chicago", // pay it can't read
+    "apply to every data analyst role in chicago that i qualify for", // a fit ask never queues on its own (MA01 ruling)
+    "apply to every data analyst role in chicago no startups",
+    "i wouldnt apply to every data analyst role in chicago",
+    "should i apply to every data analyst role in chicago",
+    "dont apply to every data analyst role in chicago",
+  ]) {
+    const w = await world(rows);
+    const r = await w.turn(m);
+    eq(await w.queued(), [], `${m}: ${r?.reply}`);
+    if (r) assert((r.reply.match(/\?(?=\s|$)/g) ?? []).length <= 1, `${m}: more than one question: ${r.reply}`);
+  }
+  // The fit ask shows the matches with what each posting asks for, and claims no eligibility.
+  const w = await world(rows);
+  const r = await w.turn("apply to every data analyst role in chicago that i qualify for");
+  assert(/needs: SQL, Python/.test(r!.reply) && /Nothing is queued on a fit ask/.test(r!.reply) && !/\byou qualify\b/i.test(r!.reply), r!.reply);
+});
+
+Deno.test("whatever is queued is shown: every queued posting is named in the reply, after the restatement", async () => {
+  const rows = Array.from({ length: 6 }, (_, i) => posting(i % 2 ? "Software Engineer" : "Data Analyst", i < 3 ? "Chicago, IL" : "New York, NY"));
+  for (const m of ["aply to every da job in chi", "apply to every swe job in nyc or chicago", "apply to 2 da jobs in chi or nyc", "yo apply to all the da roles in new york asap and tailor my resume for each"]) {
+    const w = await world(rows);
+    const r = await w.turn(m);
+    const q = await w.queued();
+    if (!q.length) continue;
+    assert(LINE.test(r!.reply), `${m}: no restatement: ${r!.reply}`);
+    for (const k of q) { const p = rows.find((x) => x.job_id === k)!; assert(r!.reply.includes(`${p.title} at ${p.company}`), `${m}: queued ${p.company} not shown: ${r!.reply}`); }
+  }
+});
+
+Deno.test("a list on the thread: all/every filters it by role, place, sponsorship and exclusions, never queues all of it", async () => {
+  const L = [posting("Data Analyst", "Chicago, IL", "Amazon"), posting("Data Analyst", "Chicago, IL", "Google"), posting("Data Analyst", "Chicago, IL"),
+    posting("Data Analyst", "Chicago, IL", undefined, "We are unable to sponsor visas for this role."), posting("Data Analyst", "New York, NY"),
+    posting("Marketing Coordinator", "Chicago, IL"), posting("Data Analyst", "Chicago, IL")];
+  const chi = L.filter((p) => p.title === "Data Analyst" && /Chicago/.test(p.location));
+  for (const [m, want] of [
+    ["apply to every data analyst role in Chicago", chi],
+    ["apply to every data analyst role in Chicago that sponsor", chi.filter((p) => !/unable/.test(p.description))],
+    ["apply to every data analyst role in Chicago but not amazon", chi.filter((p) => p.company !== "Amazon")],
+    ["apply to all of them except the ones at google", L.filter((p) => p.company !== "Google")],
+    ["apply to all senior SWE jobs above 150k in Chicago", []],
+  ] as [string, any[]][]) {
+    const w = await world([...L, posting("Data Analyst", "Chicago, IL", "TEST Not Listed")], { shortlist: listOf(L) });
+    const r = await w.turn(m);
+    eq(await w.queued(), keys(want), `${m}: ${r?.reply}`);
+    assert(LINE.test(r!.reply), `${m}: ${r!.reply}`);
+  }
+});

@@ -21,6 +21,7 @@ import { sameCompany, type TrackedApp } from "./career_mail.ts";
 import { fitOf, scoringProfileFor } from "./career_search.ts";
 import { refusesSponsorship, sameEmployerName } from "./posting_constraints.ts";
 import { US_CITIES } from "./posting_place.ts";
+import { type MassRead, readMassAsk, restateOf, tidyWords } from "./career_messy_ask.ts";
 // FEATURE 1 (2026-10-25): positions in the list, the listed postings checked on file, no resume on file, the server
 // prepare asked for the rows queued, and the coverage line (career_apply_from_chat.ts).
 import { contentOf, type GateResult, gateSummary } from "./career_apply_gate.ts";
@@ -224,7 +225,7 @@ const NOT_A_COMMAND = /\b(?:i|we)\s+(?:wouldn'?t|would\s+not|won'?t|will\s+not|s
 // The postings on file that are what the person named: every role word in the title, the place in the location (or
 // remote), passed to the search itself so a place is never cut by a nationwide newest-first limit. Ranked by fit from
 // their confirmed facts when it can be computed (career_search.ts fitOf), else newest first, and the reply says which.
-async function postingsFor(o: ApplyChatDeps, what: ManyWhat): Promise<{ list: ShortlistEntry[]; rankedBy: "fit" | "newest"; noSponsor: ShortlistEntry[]; skipped: ShortlistEntry[]; skipNone: string[]; silent: number }> {
+async function postingsFor(o: ApplyChatDeps, what: ManyWhat): Promise<{ list: ShortlistEntry[]; rankedBy: "fit" | "newest"; noSponsor: ShortlistEntry[]; skipped: ShortlistEntry[]; skipNone: string[]; silent: number; raw?: Map<string, any> }> {
   const place = what.place ? lower(what.place) : null;
   // "intern", "internship(s)", "co-op" are read against the title below (the alias table): the search's stemmer keeps
   // "internship" and "intern" apart, so they are not search words; the other role words and the place are.
@@ -273,7 +274,7 @@ async function postingsFor(o: ApplyChatDeps, what: ManyWhat): Promise<{ list: Sh
     }
   } catch { /* fit unknown: newest first, and said so */ }
   const silent = what.sponsor ? ordered.filter((p) => !SPONSOR_MENTION.test(String(p?.description ?? ""))).length : 0;
-  return { rankedBy, list: ordered.map(entry), noSponsor: noSponsor.map(entry), skipped: skippedP.map(entry), skipNone, silent };
+  return { rankedBy, list: ordered.map(entry), noSponsor: noSponsor.map(entry), skipped: skippedP.map(entry), skipNone, silent, raw: new Map(hits.map((p) => [String(p?.job_id ?? ""), p])) };
 }
 // "the top N ..." is the batch ask's even with "at <Company>" in it (a company filter, review of #366).
 const TOP_N = /\b(?:top|first|best)\s+(?:\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten)\b/i;
@@ -429,6 +430,8 @@ export function trackedFromRows(rows: AppRow[]): TrackedApp[] {
 
 export interface ApplyChatDeps {
   message: string; userId: string; now: number;
+  // R13 messy intent: the File of a fit ask's matches, each with what its posting asks for (code-built; absent, the chat lists them).
+  roleFile?: (title: string, rows: (ShortlistEntry & { needs: string })[]) => Promise<string | null>;
   postings: { search(words: string[], limit: number): Promise<any[]> };
   wants: WantStore;
   apps: () => Promise<AppRow[]>;
@@ -564,6 +567,10 @@ export async function applyTurn(o: ApplyChatDeps): Promise<ApplyChatResult | nul
   const named = namedAsks(o.message);
   if (named) return await namedApplyTurn(o, named);
   // The batch ask first: applyAsk's employer grammar is case-blind, so "apply to the top 2" would read as an employer.
+  // R13 messy intent (owner, 2026-11-29): a mass-apply ask as people text it, or with limits the clean reader can't take whole,
+  // is said back in one line and acted on (career_messy_ask.ts readMassAsk, messyManyTurn below).
+  const messy = messyAskFor(o);
+  if (messy) return await messyManyTurn(o, messy);
   if (applyManyAsk(o.message)) return applyManyTurn(o);
   // a-ask-to-queue (2026-11-10, RESPONSE-RULES E2): a bare "apply to 3" right after a numbered list is #3 of that list, as the
   // router reads it. It went to the router, which checks only this thread's resume facts, so a person whose confirmed resume
@@ -718,7 +725,158 @@ function unreadReply(clause: string, what: ManyWhat): string {
   const ask = `${what.role || "<role>"}${what.place ? ` in ${what.place.replace(/\b\w/g, (c) => c.toUpperCase())}` : ""}`;
   return `I can't read "${clause}" as a filter yet, so I haven't searched or queued anything. Say the ask without it ("apply to every ${ask}"), and I'll show you the batch on a card before anything is sent.`;
 }
-export async function applyManyTurn(o: ApplyChatDeps, given?: { list: ShortlistEntry[]; missing: Missing[]; note: string }): Promise<ApplyChatResult | null> {
+// ------------------------------------------------------------------------------------- R13 messy intent: restate, act, card
+// Owner (2026-11-29): "understand how you can maximize the persons goal ... rearrange the wording and do as much as you can."
+// A mass-apply ask as people text it is read whole (career_messy_ask.ts readMassAsk) and said back in ONE line before anything
+// else ("I read that as: 50 data analyst roles in Chicago that sponsor visas, skipping Amazon."). Then every safe step runs at
+// once: the search (each place named), the limits (each exclusion named with what it left out), the queue (each application
+// prepared with a resume tailored to it, and sent only on the person's yes to its exact payload, D-MS-1).
+// Never queued on what the postings can't show: a fit ask ("that I qualify for") lists the matches with their requirements
+// beside them, says "matches your confirmed facts" (never "you qualify", D-007) and queues nothing (MA01 ruling); a kind of
+// employer ("no startups") or a criterion ("that pay well", "above 150k") searches and shows, asks at most one question, and
+// queues nothing. With a list on the thread, the ask filters that list (role, place, sponsorship, exclusions) and never
+// queues the whole list because a limit was not read (review of #890).
+const placeOk = (e: { location?: string | null; title?: string | null }, place: string): boolean => {
+  const p = lower(place);
+  if (p === "remote") return /\bremote\b/i.test(`${e.location ?? ""} ${e.title ?? ""}`);
+  const pat = placePattern(p);
+  return pat ? pat.test(String(e.location ?? "")) : lower(e.location).includes(p);
+};
+const compound = (r: MassRead) => r.sponsor || r.qualify || r.skipApplied || r.places.length > 1 || r.unread.length > 0 || r.kinds.length > 0 ||
+  r.skipEmployers.length > 0 || r.skipTitles.length > 0 || r.skipPlaces.length > 0 || r.also.length > 0;
+// Whether the message, read plainly, is not already in the words the clean reader takes (a typo, a short form, no punctuation).
+const plainOf = (s: string) => String(s ?? "").toLowerCase().replace(/[’`]/g, "'").replace(/[^a-z0-9' ]+/g, " ").replace(/\s+/g, " ").trim();
+export function messyAskFor(o: { message: string; shortlist?: ShortlistEntry[] | null }): MassRead | null {
+  const threadList = (o.shortlist ?? []).filter((e) => e && (e.url || e.id));
+  // Never a command (review of #366): a hedge, a negation, a condition or a question about applying.
+  if (NOT_A_COMMAND.test(String(o.message ?? "")) || QUESTION.test(String(o.message ?? "").replace(/^\s*(?:can|could|would)\s+(?:you|u)\b/i, ""))) return null;
+  const r = readMassAsk(o.message, { listOnThread: threadList.length > 0 });
+  if (!r) return null;
+  // "apply to all of them" / "the top 3 from that list" with nothing more is the list ask as before; with a limit it is that
+  // list, filtered ("all of them except the ones at google").
+  if (r.list) return threadList.length && compound(r) ? r : null;
+  const clean = applyManyAsk(o.message) as any;
+  if (threadList.length) {
+    // A count names its own search, as before (mass-apply-ask "the search wins"); "all/every <role> ..." filters the list
+    // (review of #890), except D-MS-2's plain "all remote ones", which already is that filter.
+    if (r.n !== null) return null;
+    if (clean?.kind === "all" && clean.filter && !compound(r)) return null;
+    if (clean && (clean.kind === "nth" || clean.kind === "pick" || clean.good)) return null;
+    return r;
+  }
+  const cleanWhole = clean && ((clean.kind === "all" && (clean.what || clean.search) && !(clean.what?.unread || clean.search?.unread)) || (clean.kind === "first" && clean.what && !clean.what.unread));
+  if (clean && (clean.kind === "nth" || clean.kind === "pick" || clean.good)) return null;
+  if (!cleanWhole) return r;
+  if (compound(r)) return r;
+  // The clean reader takes it whole: only a messy spelling of it is said back (the same search either way).
+  return plainOf(tidyWords(o.message)) !== plainOf(o.message) ? r : null;
+}
+const samePostingUrl = (a: string, b: string) => lower(a).replace(/[?#].*$/, "").replace(/\/+$/, "") === lower(b).replace(/[?#].*$/, "").replace(/\/+$/, "");
+const requirementsOf = (p: any): string => {
+  const d = String(p?.description ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  const m = /\b(?:requirements?|qualifications?|what you(?:'| wi)ll need|you have|must have)\s*:?\s*([^.]{3,160})/i.exec(d);
+  return m ? m[1].trim() : "not stated in the posting";
+};
+function shownList(es: ShortlistEntry[], max = 8, extra?: (e: ShortlistEntry) => string): string {
+  return `${es.slice(0, max).map((e, i) => `${i + 1}. ${nameOf(e)}${e.location ? ` (${e.location})` : ""}${extra ? ` - ${extra(e)}` : ""}`).join("; ")}${es.length > max ? `; and ${es.length - max} more` : ""}`;
+}
+export async function messyManyTurn(o: ApplyChatDeps, r: MassRead): Promise<ApplyChatResult> {
+  const intent = APPLY_QUEUE_INTENT;
+  const threadList = (o.shortlist ?? []).filter((e) => e && (e.url || e.id));
+  const fromList = threadList.length > 0;
+  const said = `I read that as: ${restateOf(r, { listSize: fromList && r.list ? threadList.length : undefined })}.`;
+  if (r.list && !fromList) return { reply: `${said} There's no list of postings in this thread yet, so nothing was queued. Say "find <role> jobs in <place>" and I'll list them.`, status: "no_list", intent, queued: [], refused: [] };
+  const raw = new Map<string, any>();
+  const recOf = async (e: ShortlistEntry) => {
+    const k = String(e.id ?? "");
+    if (raw.has(k)) return raw.get(k);
+    let p: any = null;
+    try { p = e.id && o.posting ? await o.posting(String(e.id)) : null; } catch { p = null; }
+    raw.set(k, p);
+    return p;
+  };
+  let cands: ShortlistEntry[] = [];
+  const out: { why: string; es: ShortlistEntry[] }[] = [];
+  const leave = (why: string, test: (e: ShortlistEntry) => boolean | Promise<boolean>) => async () => {
+    const gone: ShortlistEntry[] = [];
+    const keep: ShortlistEntry[] = [];
+    for (const e of cands) (await test(e) ? gone : keep).push(e);
+    if (gone.length) out.push({ why, es: gone });
+    cands = keep;
+  };
+  const roleWhat = r.list ? null : manyWhatOf(r.role);
+  if (fromList) {
+    // The thread's list, filtered by everything the ask names; nothing outside it is searched or added.
+    cands = threadList.slice();
+    if (roleWhat?.words.length) cands = cands.filter((e) => roleWhat.words.every((w) => titleHas(String(e.title ?? ""), w)));
+    const places = r.places.map((p) => p.key);
+    if (places.length) cands = cands.filter((e) => places.some((p) => placeOk(e, p)));
+    if (r.sponsor) await leave("say they do not sponsor visas", async (e) => { const p = await recOf(e); return !!p && refusesSponsorship(`${p?.title ?? ""} ${p?.description ?? ""}`); })();
+  } else {
+    const seen = new Set<string>(), perPlace: ShortlistEntry[][] = [], noSp: ShortlistEntry[] = [];
+    for (const pl of r.places.length ? r.places : [null]) {
+      const what = manyWhatOf(`${pl?.key === "remote" ? "remote " : ""}${r.role}${pl && pl.key !== "remote" ? ` in ${pl.key}` : ""}`);
+      if (!what) continue;
+      let found;
+      try { found = await postingsFor(o, { ...what, ...(r.sponsor ? { sponsor: true as const } : {}) }); }
+      catch { return { reply: `${said} I couldn't search the postings just now, so nothing was queued. Ask again in a minute.`, status: "unreadable", intent, queued: [], refused: [] }; }
+      for (const [k, v] of found.raw ?? []) raw.set(k, v);
+      perPlace.push(found.list.filter((e) => { const k = String(e.id ?? e.url); if (seen.has(k)) return false; seen.add(k); return true; }));
+      noSp.push(...found.noSponsor);
+    }
+    // Two places: taken in turn, so a count is never filled by the first place alone.
+    for (let i = 0; perPlace.some((l) => i < l.length); i++) for (const l of perPlace) if (i < l.length) cands.push(l[i]);
+    if (noSp.length) out.push({ why: "say they do not sponsor visas", es: noSp });
+  }
+  // Every exclusion read, applied and named with what it left out.
+  const named = new Set<string>();
+  if (r.skipEmployers.length) await leave("you said to skip", (e) => r.skipEmployers.some((n) => { const hit = sameEmployerName(e.company, n); if (hit) named.add(n); return hit; }))();
+  if (r.skipTitles.length) await leave(`${r.skipTitles.join(" or ")} in the title`, (e) => r.skipTitles.some((w) => new RegExp(`\\b${w.replace(/[-\s]/g, "[-\\s]?")}`, "i").test(String(e.title ?? ""))))();
+  if (r.skipPlaces.length) await leave(`in places you said to skip`, (e) => r.skipPlaces.some((p) => placeOk(e, p)))();
+  if (r.skipApplied) {
+    let apps: TrackedApp[];
+    try { apps = trackedFromRows(await o.apps()); }
+    catch { return { reply: `${said} I couldn't read your applications just now, so I couldn't leave out the ones you applied to; nothing was queued. Ask again in a minute.`, status: "unreadable", intent, queued: [], refused: [] }; }
+    await leave("you already applied to", (e) => apps.some((a) => (a.url && e.url && samePostingUrl(a.url, e.url)) || (sameCompany(a.company, String(e.company ?? "")) && lower(a.role) === lower(e.title))))();
+  }
+  const notMatched = r.skipEmployers.filter((n) => !named.has(n));
+  // Said as the clean reader says them (sponsorNote, skipNote), so a messy and a clean ask read the same.
+  const noSp = out.find((x) => x.why.startsWith("say they do not sponsor"))?.es ?? [];
+  const skippedEs = out.find((x) => x.why.startsWith("you said to skip"))?.es ?? [];
+  const leftOut = [r.sponsor ? sponsorNote({ role: "", words: [], place: null, sponsor: true }, noSp).trim() : "", skipNote(skippedEs, notMatched).trim(),
+    ...out.filter((x) => !x.why.startsWith("say they do not sponsor") && !x.why.startsWith("you said to skip")).map((x) => `Left out ${x.es.length} ${x.why}: ${listed(x.es.map(nameOf), 5)}.`)].filter(Boolean).join(" ");
+  const where = r.places.map((p) => p.name).join(" or ");
+  if (!cands.length) {
+    return { reply: `${said} ${fromList ? `None of the ${threadList.length} on the list I showed fits that` : `I have no open ${r.role} on file${where ? ` in ${where}` : ""}`}${leftOut ? ` (${leftOut.replace(/\.$/, "")})` : ""}, so nothing was queued. Say "find <role> jobs in <place>" to look wider.`, status: "none", intent, queued: [], refused: [] };
+  }
+  const plain = `apply to every ${r.role}${where && !fromList ? ` in ${where}` : ""}`;
+  const found = `${fromList ? `${cands.length} of the ${threadList.length} on the list I showed fit` : `I found ${cands.length} open on file`}${r.n && cands.length < r.n ? `, not ${r.n}` : ""}.`;
+  // A fit ask: the matches and what each posting asks for, never an eligibility claim, never queued (MA01 ruling).
+  if (r.qualify) {
+    const sp = (() => { try { return scoringProfileFor({ facts: o.facts ?? [] }); } catch { return null; } })();
+    let fit = cands;
+    if (sp) fit = cands.filter((e) => { try { const p = raw.get(String(e.id ?? "")); const f = fitOf({ ...(p ?? {}), title: p?.title ?? e.title, company: p?.company ?? e.company, location: p?.location ?? e.location }, sp); return !f.excluded && (f.bucket === "Match" || f.bucket === "Safety"); } catch { return false; } });
+    const shown = (fit.length ? fit : cands).slice(0, r.n ?? undefined);
+    const req = (e: ShortlistEntry) => `needs: ${requirementsOf(raw.get(String(e.id ?? "")))}`;
+    const file = o.roleFile ? await o.roleFile(`${restateOf({ ...r, qualify: false })}`, shown.map((e) => ({ ...e, needs: requirementsOf(raw.get(String(e.id ?? ""))) }))).catch(() => null) : null;
+    const lead = !sp ? `None of your facts are confirmed yet, so I can't tell which of the ${cands.length} match them; here they are with what each posting asks for` :
+      fit.length ? `${fit.length} of the ${cands.length} match your confirmed facts on what the postings list (I haven't checked every requirement against you)` :
+      `None of the ${cands.length} is a clear match for your confirmed facts; here they are with what each posting asks for`;
+    const pick = shown.slice(0, 3).map((e) => `the ${e.title} role at ${e.company}`).join(" and ");
+    return { reply: `${said} ${found} ${leftOut ? `${leftOut} ` : ""}${lead}: ${shownList(shown, 8, req)}.${file ? `\n${file}\n` : " "}Nothing is queued on a fit ask. Say "apply to ${pick}" for the ones you want, or "${plain}" for all ${cands.length}.`, status: "none", intent, queued: [], refused: [] };
+  }
+  // A limit the postings can't show: search and show, at most one question, nothing queued.
+  if (r.kinds.length || r.unread.length) {
+    const unread = r.unread.map((u) => `I can't read "${u}" as a filter yet`).join("; ");
+    const kinds = r.kinds.length ? `${unread ? "; and " : ""}I can't tell ${r.kinds.join(" or ")} apart from the postings` : "";
+    const ask = r.kinds.length ? ` Which of these employers should I leave out as ${r.kinds.join(" or ")}?` : ` Say "${plain}" to queue all ${cands.length} without it.`;
+    return { reply: `${said} ${unread}${kinds}, so I haven't queued anything. ${found} ${leftOut ? `${leftOut} ` : ""}${shownList(cands)}.${ask}`, status: "none", intent, queued: [], refused: [] };
+  }
+  const also = r.also.length ? ` You also asked: "${r.also.join("; ")}". ${r.also.some((a) => /\btailor/.test(a)) ? "Each application gets a resume tailored to it when it's prepared; " : ""}${r.also.some((a) => !/\btailor/.test(a)) ? "the rest I haven't done in this message, so send it on its own and I'll do it." : ""}` : "";
+  const res = (await applyManyTurn(o, { list: cands, missing: [], note: `${said} ${found} ${leftOut ? `${leftOut} ` : ""}`, ...(r.n ? { n: r.n } : {}) }))!;
+  return { ...res, reply: `${res.reply}${also}`.trim() };
+}
+export async function applyManyTurn(o: ApplyChatDeps, given?: { list: ShortlistEntry[]; missing: Missing[]; note: string; n?: number }): Promise<ApplyChatResult | null> {
   let ask: ManyAsk | null = given ? { kind: "all" } : applyManyAsk(o.message);
   if (!ask) return null;
   const intent = APPLY_QUEUE_INTENT;
@@ -868,8 +1026,9 @@ export async function applyManyTurn(o: ApplyChatDeps, given?: { list: ShortlistE
   const screened = screenPicks(picks, { apps, facts: o.facts ?? [], now: o.now, resolved: await answersOf(o) });
   // MASS APPLY: the searched ask takes the first N that passed every screen; the rest of the matches are not queued.
   // Only the matches up to the Nth that passed are this ask's: refusals past it are not named, and the count is of those.
-  if (what && ask.kind === "first") {
-    const want = ask.n, ok = new Set(screened.ok.map((p) => p.job_id));
+  // R13 messy intent: a searched list handed in with its count (messyManyTurn) is cut the same way.
+  if ((what && ask.kind === "first") || given?.n) {
+    const want = given?.n ?? (ask as { n: number }).n, ok = new Set(screened.ok.map((p) => p.job_id));
     let kept = 0, cut = picks.length;
     for (let i = 0; i < picks.length; i++) if (ok.has(picks[i].job_id) && ++kept === want) { cut = i + 1; break; }
     const inAsk = new Set(picks.slice(0, cut).map((p) => p.job_id));

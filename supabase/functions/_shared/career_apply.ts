@@ -574,6 +574,14 @@ function byMeaning(f: FormField, company: string, answers: Record<string, Answer
     // authorization does not say it is permanent. Only a stated US citizenship answers it here.
     if (!(answers.citizenship && NAMES_US.test(String(answers.citizenship.value))) || postingCountry(posting) === "abroad") return null;
     a = { value: "Yes", factId: answers.citizenship.factId };
+  } else if (m.fact === "work_authorization" && !f.options.length && /\b(what|which) countr(y|ies)\b/i.test(askedPart(f.label))) {
+    // r13 apply lane (mass-apply-outcomes A/greenhouse-elastic-8148720#11): "In what countries do you have the unrestricted
+    // right to work?" names countries, never a yes. A stated US citizenship, a stated authorization (yes) and no
+    // sponsorship need (no) answer it with the person's own citizenship ("United States"): a citizen's right is
+    // unrestricted. Anyone else (authorized on a visa, a citizen of another country, a need left unstated) is asked.
+    const citizen = answers.citizenship && NAMES_US.test(String(answers.citizenship.value));
+    if (!citizen || !authorizedWithoutSponsorship(answers) || postingCountry(posting) === "abroad") return null;
+    return { value: String(answers.citizenship!.value), factId: answers.citizenship!.factId };
   } else if (m.kind === "screen") {
     const pref = PREFERENCE[m.fact] ? answers[PREFERENCE[m.fact]] : answers[m.fact];
     // Only a plain yes or no from the person answers a question about this job; "3 days" is not "5 days a week".

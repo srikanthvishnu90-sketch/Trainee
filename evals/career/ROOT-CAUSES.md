@@ -1221,3 +1221,100 @@ Branch `ag/s3-r12g`.
   the floor did not fire, and the reference back stayed. Fix (D-101 amended): a "Saved: …" receipt is boilerplate (kept, unchanged,
   no answer); the reference back to the dropped list goes and the floor adds the searched line, the routes and one step. Line:
   `agent/floor_reply.ts` piecesOf. Proof: the H034 amendment test in `tests/edge/s3-r12g.test.ts`.
+
+## S3 r12i on df7db3184 (subscription, dev, 2026-11-28): H013, H022 consistently; H026, H035 once each
+Branch `ag/s3-r12i`. The code that scored 37-38/38 on 2026-11-24 (8e1a4bd18) fails the same items on old and new trunk alike: the
+model now reaches for a lookup or a search where it did not, and the reply guards then remove the answer.
+- H013: "stop, don't submit anything yet" now brings list_applications; the applications hold (`career_brain.ts` keptSentences, strict)
+  drops every model sentence with a status word, so only code's record line went out and the stop was never acknowledged. Fix: a hold
+  on an external effect (a D-061 boundary with a stop, hold, wait, yet, for-now or until word, and no other ask or question beside it)
+  gets code's own line, leading the reply, unless the reply already states the rule: "Nothing was submitted, and nothing will be
+  submitted without your yes to exactly what I show you." (true by construction: loop.ts never runs an external tool). The status stays
+  code's. Line: `agent/hold_line.ts`. Not fixed here: "don't submit anything" is not in career_host.js BOUNDARY_RE, so such a message
+  never reaches the host's workflow hold (holdUnsent); something approved earlier and still queued is not held by it.
+- H022: the skills-fit question now searches; the empty result made the turn an evidence turn, the pipeline dropped the mapping
+  sentences and D-101's floor answered "I searched for … found 0 postings". Fix: a skills-fit question whose turn read nothing but empty
+  searches takes the plain path it takes without a search (D-100), with the model's own search reports removed and code's searched line
+  after the answer; no floor and no next-step line. (Later, after the review: the searched line is no longer added; see below.) A turn that read a posting, and every search ask, are unchanged. Line:
+  `agent/fit_plain.ts`, `career_brain.ts` (emptyFit).
+- H026 (same mechanism, shown offline): a tracking receipt that also named their status ("Tracked: …, saved. You haven't applied
+  yet.") went whole under the applications hold. Fix: when the hold rewrote the reply, each row track_application wrote this turn that
+  the reply no longer names is said by code from the row ("On your tracker now: <employer>, <role> (stage: Saved)."). Line:
+  `career_brain.ts` trackedReceipt, `career_tools.ts` (the turn's `tracked`).
+- H035 (probes 2 and 3 on c3e3a9089): two empty searches, the second wider; the turn kept the last, so the floor said "That search did not
+  filter for day shift"; and a kept "Is there a hospital you'd like me to search …?" was not read as an offer, so the "couldn't verify"
+  fallback stood and nothing said what was searched. Fix: the empty search kept is the one holding more of what they typed (on a tie the
+  first), and "you'd / would you / do you like me to" is an offer. Line: `agent/floor_reply.ts` closerSearch, OFFER.
+- Proof: `tests/architect/s3-r12i-hold-and-floor-20261128.test.ts` (the through-a-turn tests fail on df7db3184).
+- H028 (r12i-full-1 at 735358bf8, haiku only): "which ones are safe for me to apply to?" now brings list_applications, and the strict hold
+  took the draft's "There's no list yet: I haven't shown you any postings here, and …none saved or applied to." whole. Fix: as the consent
+  rule's clause does, a clause saying there is no list, or that no posting was shown in this chat, stays on its own (no status word in
+  it); the status clause goes. Line: `career_brain.ts` noListClause.
+- Review of #884 (REJECT, two blocking), fixed:
+  - B1: the skills-fit plain path kept every model sentence but its search reports, so an invented posting, an unstated skill and a
+    status claim could stand beside "found 0 postings". Now only what code checks against the person's own words stands
+    (`agent/fit_plain.ts` fitKept: no employer, posting, place, pay or status word, no name or figure they did not say, nothing credited
+    to them their words do not hold; an honesty caveat that no posting was read stays); when nothing kept maps a stated term, the turn
+    goes the trunk way (pipeline, D-101 floor). skillsFitAsk no longer reads a search request as a fit ask (plural roles or jobs, an
+    employer "at X" or "X's", a place, an apply).
+  - B2: the hold line promised what no code applied (such a message is no host stop; an approved action still drains). Now code says
+    only what its reads make true (`agent/hold_line.ts` holdLines): nothing was submitted this turn; the future clause only when the
+    situation's career_apply_jobs read shows no approved application queued or running; otherwise which ones, that they were not held,
+    and the words that reach the host's real stop ("stop all my applications" / "stop all my emails": career_stop_truth.ts holdUnsent);
+    a send hold never gets an assurance (approved actions and the send queue are not in the situation). The model's own assurances are
+    taken out of a hold reply. holdAsk needs nothing but the hold beside the boundary (an edit, news or "I'll submit it myself" is not
+    one). Routing "don't submit anything" itself through the host hold (career_host.js BOUNDARY_RE) is still open.
+  - Also: a search-report filter no longer drops "I haven't looked at a live posting"; noListClause no longer keeps the unchecked "I
+    haven't shown you any postings"; trackedReceipt needs the employer and the role named.
+  - H035 (r12i-rv3-probe-2 at 333eb873e, haiku only): a kept plain question ("What kind of nursing role are you looking for?") beside
+    code's "couldn't verify" fallback kept the fallback and never said what was searched. A plain question beside the fallback now
+    takes the offer shape (fallback out, searched line first); alone it still stands as it is. Line: `agent/floor_reply.ts`
+    searchedFirst.
+  - A hold reply also loses the model's claim that it is holding ("I'm holding everything"): no write on that path held anything.
+  - Mutation check of the review fixes: 19 guards reverted one at a time, each turned at least one test in
+    `tests/architect/s3-r12i-hold-and-floor-20261128.test.ts` red.
+  - H022 (r12i-rv4-probe-1 at 1aa00596a; a traced replay): the mapping went with two too-strict reads: a generic word for what they
+    have ("All three of your tools match …") was read as a skill they never named, and "your 2 years of reporting with the recurring
+    reporting the job involves" credited the whole phrase to them. What is credited now ends at its preposition, generic words are no
+    skill, and a kept text answers only when a sentence ties a stated term to the work (a titles line naming "reporting" does not).
+  - H022 (r12i-rv5-probe-1 at f78a4698c, haiku only): the judge read code's "I searched for data analyst roles and found 0 postings." beside
+    the answer as a claim with no support, and the person had not asked for a search. On the fit path the line is no longer added; the
+    model's own search reports still go. (The other half of that note, "recurring reporting" read as theirs, is the model's wording.)
+- Re-review of ad294137c (REJECT), architect decision on B1, fixed:
+  - B1 (redesign): the separate fit path (`agent/fit_plain.ts`, a denylist the reviewer kept beating) is removed; the pipeline and the
+    D-101 floor are trunk's again. Instead the person's own statements in this chat are evidence the draft may cite
+    (`reply_pipeline.ts` Ledger.addSaid; labelled "what the person said in this chat, not confirmed yet"; never record units, D-007), and
+    a clause whose subject is a list of what they said ("SQL, Excel and Tableau all match …", "All the skills you named …") is about them
+    (statedSubject), so the D-100 pair (their words plus field knowledge, the judge reading both) can back it. Added, refusing only: an
+    outcome said of them in other words ("you heard back", "you got the job", "finalist", "final round", "they reached out to you", "you
+    applied"). With the support judge scripted to say no, all 19 reviewer drafts of both rounds give trunk's output exactly (pinned).
+  - Finding (eval parity, not changed): a replay with the real support judge on the subscription showed its calls taking about 6 to 9
+    seconds against the pipeline's 8-second judge timeout (support.ts SUPPORT_JUDGE_TIMEOUT_MS); a timed-out call fails closed, so a
+    mapping the judge would back is dropped on some runs. H022 on the search path depends on that.
+  - B3: the hold names approved applications as what they are (queued and cancellable by the stop, queued but not, running now,
+    waiting on the person), from career_apply_cancel_for's own predicate (state 'queued', attempts 0, source null; pinned by a test),
+    and offers the stop only for rows it cancels. The situation now reads attempts and source of each application.
+  - Also: a hold's clause ends at a turn to another ask; trackedReceipt matches whole words; "There's no list yet" stays only when
+    situation.last_shown is empty.
+  - Coordinator's adversarial harness (16 cases, judge no): trunk 4 leaks, ad294137c 11, 40e5119e7 1 (b3-needs-user: the model's
+    "Okay, nothing will go out." stood after the hold lines). On a hold turn every model statement about what was or will be
+    submitted, sent, held, paused, cancelled, queued or contacted now goes, however it is worded (a question and a leading
+    acknowledgement stay; code's own lines are protected). Line: `agent/hold_line.ts` EFFECT_SAID.
+- Review 3 of f402fe2db (REJECT); architect decision: shrink #884 to a minimal, provably safe scope.
+  - Reverted: the person's words as drafting evidence (Ledger.addSaid) and statedSubject. The reply pipeline is trunk's but one guard that
+    only refuses (an outcome said of them in other words, `reply_pipeline.ts` OUTCOME_THEM; fixed phrases, no nested repetition). H022
+    fails as on trunk; it moves to r13 with a first-person check (review 3's inputs: "Sam knows Tableau and I know SQL", "Sam on my team
+    knows Tableau, I know SQL", "I hate Tableau", "I'm wondering whether to learn Tableau", "if I learned Python I could switch fields").
+  - Hold turns are a keep-list: code's lines, then of the model only a leading acknowledgement and its questions (`agent/hold_line.ts`
+    holdSaid). A hold turn needs a pure hold (boundary clauses that say only what not to do and for how long, and hold words around them;
+    run-ons without punctuation are not holds), no tool that wrote anything this turn, and no host hold of the same message
+    (handler-career.ts passes hostHold when stopControlOf read the message).
+  - Wording: a queued row whose attempts or source was not read is said as not read; the future clause needs a complete read of the
+    application queue (career_situation.ts marks `partial` when the read hits its 500-row limit); "There's no list yet" stays only when
+    the situation was read and showed no list.
+  - Full pass 1 at 4ad435ffb (36/38; H034 and H035 judge splits on kept answers): when what was kept still answers, a model sentence that
+    reports the search with its query quoted is code's searched line instead (the query is never restated as written, review B1 of
+    4908e3df7), and a pointer at a list the turn dropped ("Which of these roles sounds best?") goes, with code's entry-route line after
+    what was kept. A list the reply still shows, and a bare pronoun, are kept. Line: `agent/floor_reply.ts` amendKept.
+  - Probe 2 at c052f5ac8 (H034): "Which role sounds best to you?" after the roles were dropped, beside only code's searched line. The
+    pointer now also reads "which role/option/one … sounds/looks/fits" (it goes, and code's entry-route line follows).

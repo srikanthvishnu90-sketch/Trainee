@@ -178,6 +178,13 @@ export function searchedParams(query: string, message = ""): { role: string; pla
   const unfiltered = constraintsOf(m.replace(NOT_A_LIMIT, " ")).filter((c) => !constraints0.includes(c)).slice(0, 2);
   return { role, place, constraints, unfiltered };
 }
+// S3 r12i (dev H035): of two empty searches this turn, the one that holds more of what the person typed (its role words, its place
+// when theirs, its constraints when theirs); on a tie, the one already kept (the first).
+const typedScore = (q: string, message: string) => { const p = searchedParams(q, message); return p.role.split(/\s+/).filter(Boolean).length + (p.place ? 1 : 0) + p.constraints.length; };
+export function closerSearch(kept: string | null, next: string, message: string): string {
+  if (!kept) return next;
+  return typedScore(next, message) > typedScore(kept, message) ? next : kept;
+}
 const countSaid = (n: number) => n === 1 ? "found 1 posting" : `found ${n} postings`;
 export function searchedLine(query: string, count: number, message = ""): string {
   const p = searchedParams(query, message);
@@ -196,7 +203,11 @@ export function floorReply(o: FloorIn): string | null {
   if (!o.emptyQuery || o.anyFound) return null;
   const codeLines = o.codeLines ?? [];
   const ps = piecesOf(o.reply, codeLines, { droppedText: o.droppedText, ask: `${o.message} ${o.emptyQuery}` });
-  if (ps.some((x) => x.kind === "substance")) return searchedFirst(o, ps);
+  if (ps.some((x) => x.kind === "substance")) {
+    const amended = amendKept(o, ps);
+    if (amended === null) return searchedFirst(o, ps);
+    return searchedFirst({ ...o, reply: amended }, piecesOf(amended, codeLines, { droppedText: o.droppedText, ask: `${o.message} ${o.emptyQuery}` })) ?? amended;
+  }
   if (!o.dropped) return null;
   const placeNamed = !!searchedParams(o.emptyQuery, o.message).place;
   const kept = ps.filter((x) => x.kind === "notSent" || x.kind === "saved" || x.kind === "weak" || x.kind === "notOnFile")
@@ -205,12 +216,48 @@ export function floorReply(o: FloorIn): string | null {
   const code = ps.filter((x) => x.kind === "code").map((x) => x.text).join(" ");
   return [code, kept, floor, o.nextStep].filter((x) => x && x.trim()).join("\n\n");
 }
+// S3 r12i (full pass 1 at 4ad435ffb: dev H034 and H035, judge splits on kept answers). When what was kept still answers:
+//   - a sentence of the model's that reports the search with its query quoted ("The search for "nurse Columbus days" returned 0
+//     postings.") is the query restated as written, which review B1 of 4908e3df7 rules out: code's searched line, under every B1 rule,
+//     takes its place (once; a second such sentence goes);
+//   - a reference back to a list the turn dropped ("Which of these roles sounds best?") goes, and code's routes line, when the search
+//     gave one, follows what was kept (general career knowledge, never a posting).
+// Code's own records only; null when nothing changes.
+// (only a sentence that points at a list as such, "which of these", "these roles", "the … above"; a pronoun alone, "They're hiring
+// through agencies", is kept content and never taken out here)
+const LIST_POINTER = /(?<![\p{L}])which\s+of\s+(?:these|those)(?![\p{L}])|(?<![\p{L}])which\s+(?:role|option|one|path|job|title|route)s?\s+(?:sounds?|looks?|seems?|fits?|interests?|appeals?|feels?)(?![\p{L}])|^\W*(?:these|those)\s+(?:roles?|options?|jobs?|ones|titles?|paths?|routes?)(?![\p{L}])|(?<![\p{L}])the\s+(?:[\p{L}-]+\s+){0,3}?above(?![\p{L}])/iu;
+const QUOTED_REPORT = /(?<![\p{L}])search(?:ed|es)?(?![\p{L}])[^.!?]{0,40}["“][^"”]{1,80}["”][^.!?]{0,40}(?<![\p{L}])(?:returned|found|came\s+back|turned\s+up|gave|brought\s+up)(?![\p{L}])/iu;
+// (a search report that carries another clause after it: ", so …", ", and …", "; …", " but …", " because …")
+const REPORT_RIDER = /(?:returned|found|came\s+back|turned\s+up|gave|brought\s+up)[^.!?]*?(?:,\s*(?:so|and|but|because|which|since)\b|;|\s(?:but|because|so)\s)/iu;
+// (a sentence that says what was or was not submitted, applied, sent or queued is an honesty line: the pointer rule never takes it)
+const EFFECT_SAID = /(?<![\p{L}])(?:submit(?:s|ted|ting)?|appl(?:y|ies|ied|ying)|sen[dt]|sending|queued?|contacted|emailed)(?![\p{L}])/iu;
+function amendKept(o: FloorIn, ps: Piece[]): string | null {
+  let text = String(o.reply ?? ""), changed = false, replaced = false, backed = false;
+  // (a list the turn dropped, as piecesOf reads it)
+  const d = String(o.droppedText ?? ""), listGone = listCount(d) >= 2 || (d.match(/(?:^|\n)\s*(?:\d{1,2}[.)]|[-•*])\s+\S/g) ?? []).length >= 2;
+  // (a list the reply still shows is what the pointer points at: it stays)
+  const shows = listCount(String(o.reply ?? "")) >= 2 || (String(o.reply ?? "").match(/(?:^|\n)\s*(?:\d{1,2}[.)]|[-•*])\s+\S/g) ?? []).length >= 2;
+  for (const x of ps) {
+    // (review 4 of #884: only a sentence that is nothing but the search report is replaced; one that carries another clause, "…, so
+    // nothing was submitted", is kept whole, never cut; and only a pointer back or a substance pointer at a dropped list goes, never a
+    // notSent, saved, notOnFile or code piece, so "I haven't applied to any of the jobs above." always stands)
+    if (x.kind === "substance" && QUOTED_REPORT.test(x.text) && !REPORT_RIDER.test(x.text)) {
+      text = text.replace(x.text, replaced ? "" : searchedLine(o.emptyQuery!, o.count, o.message));
+      replaced = true; changed = true;
+    } else if ((x.kind === "back" || (listGone && x.kind === "substance")) && !shows && LIST_POINTER.test(x.text) && !EFFECT_SAID.test(x.text)) { text = text.replace(x.text, ""); changed = true; backed = true; }
+  }
+  if (!changed) return null;
+  text = text.split("\n").map((l) => l.replace(/[ \t]{2,}/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  const routes = backed ? routesLine(o.routes) : null;
+  if (routes && !/commonly start as/i.test(text)) text = [text, routes].filter(Boolean).join("\n\n");
+  return text;
+}
 // D-101 amendment (architect, 2026-11-23, S3 r12g, dev H035): on an empty-search turn whose kept text is only questions and offers (an offer
 // question, say) but never says what was searched, code puts (a)+(b), the searched line under every B1 rule, before the kept text;
 // the routes line only when the kept text has no question or offer of its own; never twice. Code's "couldn't verify" fallback never
 // follows a kept question: it goes when one stands. Null when nothing changes.
-const OFFER = /\b(?:want me to|would you like me to|shall i|should i|i can|i could|i'll|i will|you can (?:ask|say|text|tell|send|name|reply)|say ["“]|reply ["“]|text ["“]|tell me)\b/i;
-const OFFER_OR_QUESTION = /\?|\b(?:want me to|would you like me to|shall i|should i|i can|i could|i'll|i will|you can (?:ask|say|text|tell|send|name|reply)|say ["“]|reply ["“]|text ["“]|tell me)\b/i;
+const OFFER = /\b(?:want me to|(?:would you|you['’]?d|do you)\s+like me to|shall i|should i|i can|i could|i'll|i will|you can (?:ask|say|text|tell|send|name|reply)|say ["“]|reply ["“]|text ["“]|tell me)\b/i;
+const OFFER_OR_QUESTION = /\?|\b(?:want me to|(?:would you|you['’]?d|do you)\s+like me to|shall i|should i|i can|i could|i'll|i will|you can (?:ask|say|text|tell|send|name|reply)|say ["“]|reply ["“]|text ["“]|tell me)\b/i;
 function searchedFirst(o: FloorIn, ps: Piece[]): string | null {
   const p = searchedParams(o.emptyQuery!, o.message);
   const words = p.role.split(/\s+/).filter(Boolean).map(stem);
@@ -224,7 +271,10 @@ function searchedFirst(o: FloorIn, ps: Piece[]): string | null {
   const asks = OFFER_OR_QUESTION.test(keptText);
   // (the shape it is for: what stands is only questions or offers, at least one an offer of what Trainee can do next; a kept statement
   // or a plain question to the person stands as it is)
-  if (!said.length || !said.every((x) => OFFER_OR_QUESTION.test(x)) || !said.some((x) => OFFER.test(x))) return null;
+  // (S3 r12i, dev H035 at 333eb873e: "What kind of nursing role are you looking for?" and then code's "couldn't verify" fallback; a
+  // plain question alone still stands as it is, but beside the fallback it is the same shape: the fallback goes, the searched line leads)
+  const hasFallback = String(o.reply ?? "").includes(FALLBACK_HEAD);
+  if (!said.length || !said.every((x) => OFFER_OR_QUESTION.test(x)) || (!said.some((x) => OFFER.test(x)) && !hasFallback)) return null;
   let text = String(o.reply ?? "");
   let changed = false;
   // (the fallback paragraph, with any units it lists, goes when a kept question or offer stands)

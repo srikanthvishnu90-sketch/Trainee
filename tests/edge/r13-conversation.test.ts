@@ -12,26 +12,40 @@ function ok(v: unknown, m = "assertion failed"): asserts v { if (!v) throw new E
 const yes = async (cs: unknown[]) => cs.map(() => "yes" as const);
 
 // ------------------------------------------------------------------------------------------------ C1: the generic degree noun
-// (review of #891, blocking 1, D-007: "degree"/"diploma" stand only for a degree the person stated as theirs, a confirmed fact or a
-// first-person statement, at the same level, in the same field, and completed when the claim says it was)
-const conf = (text: string) => factSources({ state: { profile: { facts: [{ kind: "education", text, status: "confirmed" }] } }, message: "make my plan", history: [], results: [] });
+// (architect decision on the re-review of #891, D-007: a degree word is credited ONLY from a CONFIRMED education fact, as code's
+// resume reader writes it (router_core.career.js headerEducation) and the person's "yes, that's my resume" confirms it; nothing they
+// say in chat counts)
+const EDU = { kind: "education", title: "Lakeshore University, BS Computer Science and Finance, Expected June 2029", text: "Lakeshore University, BS Computer Science and Finance, Expected June 2029",
+  school: "Lakeshore University", degree: "BS Computer Science and Finance", end: "June 2029", expected: true, source: "resume-ingest" };
+const NOW_C1 = Date.UTC(2026, 10, 28);
+const conf = (f: Record<string, unknown> = EDU, status = "confirmed") => factSources({ state: { profile: { facts: [{ ...f, status, needs_confirmation: status !== "confirmed" }] } }, message: "make my plan", history: [], results: [] });
 const said = (m: string) => factSources({ state: {}, message: m, history: [], results: [] });
-const C1_EDU = "Lakeshore University, BS Computer Science and Finance, Expected June 2029";
-Deno.test("R13 C1: \"degree\" names the degree they stated as theirs; every review input is refused as on trunk", () => {
-  for (const [src, t] of [[conf(C1_EDU), "Your degree: BS Computer Science and Finance, Lakeshore University, expected June 2029"], [conf(C1_EDU), "Your bachelor's degree is expected June 2029"],
-    [conf(C1_EDU), "Your BS Computer Science and Finance degree is expected June 2029"], [said("I have a BA in History from Lakeshore University"), "I hold a degree in History from Lakeshore University."],
-    [said("I have a BS in Computer Science"), "Your degree in CS helps here"]] as [string[], string][]) ok(!untracedFacts(t, src).length, `${t}: ${JSON.stringify(untracedFacts(t, src))}`);
+const DONE_BA = { kind: "education", text: "Lakeshore University, BA History, 2022", degree: "BA History", end: "2022", expected: false, school: "Lakeshore University" };
+Deno.test("R13 C1: a degree word stands only on a confirmed education fact, matching its level, field, honors, year and status", () => {
+  for (const [src, t] of [[conf(), "Your BS in Computer Science and Finance, expected June 2029"], [conf(), "Your degree: BS Computer Science and Finance, Lakeshore University, expected June 2029"],
+    [conf(), "Your bachelor's degree is expected June 2029"], [conf(), "Your BS Computer Science and Finance degree is expected June 2029"],
+    [conf(), "You're pursuing a degree in Computer Science and Finance"], [conf(DONE_BA), "I hold a degree in History from Lakeshore University."]] as [string[], string][])
+    ok(!untracedFacts(t, src).length, `${t}: ${JSON.stringify(untracedFacts(t, src))}`);
   const refused: [string[], string][] = [
+    // (the same education as a draft, never confirmed)
+    [conf(EDU, "draft"), "Your degree: BS Computer Science and Finance, expected June 2029"],
+    // (nothing from chat counts, review 1)
+    [said("I have a BA in History from Lakeshore University"), "I hold a degree in History from Lakeshore University."],
     [said("I never finished my BA in History at Lakeshore University."), "I hold a degree in History from Lakeshore University."],
-    [said("My sister has a BS in Biology"), "I earned my degree in Biology"],
-    [said("I dropped out of my BS CS program"), "My degree in CS"],
-    [said("I have a BA in History"), "Your graduate degree helps"], [said("I have a BA in History"), "Your advanced degree helps"],
-    [said("I have a BA in History"), "Your postgraduate degree helps"], [said("I have a BA in History"), "Your degree in Computer Science helps"],
-    [said("I have a BS in Computer Science"), "Your degree in Physics helps"], [said("I have a BS in Computer Science"), "Your degree in Mechanical Engineering helps"],
-    [conf(C1_EDU), "I completed my degree"], [conf(C1_EDU), "I hold a diploma"],
+    [said("My sister has a BS in Biology"), "I earned my degree in Biology"], [said("I dropped out of my BS CS program"), "My degree in CS"],
     [said("I'm thinking about a master's in finance"), "Your master's degree in finance helps"], [said("I want an MBA someday"), "Your master's degree helps"],
-    [conf(C1_EDU), "Your master's degree helps here"], [conf(C1_EDU), "Your PhD helps here"],
-    [["I live in Boston, MA and work at a shop"], "Your degree is in Finance"], [["Lakeshore University, BS Computer Science and Finance, Expected June 2029"], "Your degree: BS Computer Science and Finance"],
+    // (re-review: program mentions, a student label, sarcasm)
+    [said("I started a BS in Computer Science"), "Your degree in Computer Science helps"], [said("I was in a BS program for a year"), "Your degree helps"],
+    [said("I got into a BS program, starting next fall"), "Your bachelor's degree helps"], [said("I got rejected from the BS in CS program"), "Your degree in CS helps"],
+    [said("I'm a BS CS student"), "Your degree in CS helps"], [said("Yeah right, I have a BS in Computer Science lol"), "Your degree in Computer Science helps"],
+    // (level, field, honors, status against the confirmed fact)
+    [conf(DONE_BA), "Your graduate degree helps"], [conf(DONE_BA), "Your advanced degree helps"], [conf(DONE_BA), "Your postgraduate degree helps"],
+    [conf(DONE_BA), "Your degree in Computer Science helps"], [conf(DONE_BA), "Your degree in History and Computer Science helps"], [conf(DONE_BA), "Your degree with honors helps"],
+    [conf(), "Your degree in Physics helps"], [conf(), "Your degree in Mechanical Engineering helps"],
+    [conf(), "I completed my degree"], [conf(), "I hold a diploma"], [conf(), "Your degree is done"], [conf(), "Your degree, completed in 2025, helps"],
+    [conf(), "Your master's degree helps here"], [conf(), "Your PhD helps here"],
+    [["I live in Boston, MA and work at a shop"], "Your degree is in Finance"], [["I studied at MS 39201"], "Your degree is done"],
+    [["I'm a junior, no classes yet"], "Your degree is in Physics"], [["Lakeshore University, BS Computer Science and Finance, Expected June 2029"], "Your degree: BS Computer Science and Finance"],
   ];
   for (const [src, t] of refused) ok(untracedFacts(t, src).length, `still refused: ${t} <= ${src[0]}`);
 });
@@ -42,6 +56,20 @@ Deno.test("R13 C1 (review of #891): attach_document is refused a degree the pers
   const r = await runAgentTurn({ system: "S", history: [{ role: "user", content: "I never finished my BA in History at Lakeshore University." }, { role: "assistant", content: "Noted." }],
     message: "write me a one-line bio", tools: [doc], model: m, ctx: ctx() });
   ok(r.tool_calls.some((t) => t.name === "attach_document" && !t.ok), JSON.stringify(r.tool_calls));
+});
+Deno.test("R13 C1 (re-review of #891): attach_document is refused a degree after \"I got rejected from the BS in CS program\"", async () => {
+  const doc: ToolSpec = { name: "attach_document", description: "Stage a document.", effect: "write_own", input_schema: { type: "object", properties: {}, required: [] },
+    run: async () => ({ attachment: { filename: "bio.txt", content: "I hold a degree in Computer Science from Lakeshore University." } }) };
+  const r = await runAgentTurn({ system: "S", history: [{ role: "user", content: "I got rejected from the BS in CS program at Lakeshore University." }, { role: "assistant", content: "Noted." }],
+    message: "write me a one-line bio", tools: [doc], model: scripted([call("a", "attach_document", {}), text("Here it is.")]), ctx: ctx() });
+  ok(r.tool_calls.some((t) => t.name === "attach_document" && !t.ok), JSON.stringify(r.tool_calls));
+});
+Deno.test("R13 C1: the live path, a pasted resume confirmed with \"yes, that's my resume\", stands only on the confirmed fact", () => {
+  // (router_core.career.js headerEducation writes the education draft; the resume-ingest yes flips it to status "confirmed";
+  // factSources hands degreeStated only confirmed facts)
+  const draft = conf(EDU, "draft"), confirmed = conf();
+  const t = "Your degree: BS Computer Science and Finance, Lakeshore University, expected June 2029";
+  ok(untracedFacts(t, draft).length && !untracedFacts(t, confirmed).length);
 });
 
 // ------------------------------------------------------------------------------------------------ C1: a step kept for the reply

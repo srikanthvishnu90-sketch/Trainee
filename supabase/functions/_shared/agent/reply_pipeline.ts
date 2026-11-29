@@ -556,7 +556,12 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
   const plain = (t: string) => plain0(t) || ((m) => !!m && plain0(t.trim().slice(m[0].length).replace(/^\p{Ll}/u, (c) => c.toUpperCase())))(ADVICE_FRAME.exec(t.trim()));
   // (R13: an offer after a clause about a time still to come, "Once you've applied, I can track it for you.", is the offer it is; the
   // judge still reads the whole sentence)
-  const free = (t: string) => plain(t) || ownAction(t, known) || ((u) => u !== t.trim() && /\p{L}/u.test(u) && (plain(u) || ownAction(u, known)))(notYet(t).replace(/^[\s,;]+/, "").trim());
+  // (R13, WA-1 C11, SUPPORT-DROPS f3: a question to the person that is not plain, "Can you legally work in the U.S. without
+  // sponsorship, as the PayPal posting requires?", was put to the judge as a claim of fact, which a question never is, so every needed
+  // question carrying a fact dropped. It is judged as advice is: yes only when every fact inside it is in the turn's evidence)
+  const asksThem = (t: string) => /\?\s*["'”’)]*\s*$/.test(t) && /(?<![\p{L}'’])(?:you|your)(?![\p{L}])/iu.test(t) && !/[$€£]|\d/.test(t) &&
+    !COUNT_REF.test(t) && !POSTING_CLAIM.test(t.replace(NO_POSTING, " ")) && !UNREAD.test(t) && ((h) => !h.numbers.length && !h.quant.length && !h.years.length)(hardParts(t));
+  const free = (t: string) => plain(t) || ownAction(t, known) || asksThem(t) || ((u) => u !== t.trim() && /\p{L}/u.test(u) && (plain(u) || ownAction(u, known)))(notYet(t).replace(/^[\s,;]+/, "").trim());
   // S3 r12e (dev H022, s3sub 52e2025c9 p3): the person's own words are units of the check only (withSaid), never of the drafting
   // ledger, so the draft can never cite them. A sentence the draft tagged with what it could cite ("… your 2 years of reporting is the
   // closest experience to it. [E2]", the empty search's count line) was checked against that unit alone: their words were never

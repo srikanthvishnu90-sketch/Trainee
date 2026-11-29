@@ -153,3 +153,12 @@ Deno.test("R13 C10: what a document tool made this turn is a source line; nothin
   const made = turnLines([JSON.stringify({ attached: ["Sam_Rivera_Resume.pdf"], gaps: { summary: "Leads with Elmstead.\nNot shown on your record: Java." }, preview: "Skills: Python, React" }), JSON.stringify({ gaps: { summary: "not a document" } })]).madeLines;
   ok(JSON.stringify(made) === JSON.stringify(["Leads with Elmstead.", "Not shown on your record: Java.", "Skills: Python, React"]), JSON.stringify(made));
 });
+Deno.test("R13 a needed question carrying a fact is judged for that fact, as advice is; a figure in a question never is", async () => {
+  const l = new Ledger(); l.add("chat", "PayPal, Software Engineer Intern (Chicago, IL): requires U.S. work authorization without sponsorship", { owner: "PayPal" });
+  const q = "Can you legally work in the U.S. without sponsorship, as the PayPal posting requires?";
+  const no = async (cs: unknown[]) => cs.map(() => "no" as const);
+  ok(!(await verifyTagged(q, l, { judge: yes, ask: "x" })).failures.length);
+  ok((await verifyTagged(q, l, { judge: no, ask: "x" })).failures.length, "a judge no still drops it");
+  ok((await verifyTagged("Did you know Stripe pays $90 an hour?", l, { judge: yes, ask: "x" })).failures.length);
+  ok(S.SUPPORT_JUDGE_SYSTEM.includes("A request that they pay, buy, send money, hand over a password, code or key, or contact anyone else is no."));
+});

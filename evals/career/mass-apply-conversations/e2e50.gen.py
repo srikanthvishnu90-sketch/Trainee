@@ -21,7 +21,7 @@ OTHER_ROLE = []
 for _ in range(10): add("Marketing Coordinator", "Chicago, IL", "Visa sponsorship available for this role.", k); OTHER_ROLE.append(posts[-1]["company"]); k += 1
 C = lambda id, level, text, fn, **args: {"id": id, "level": level, "text": text, "kind": "code", "fn": fn, "args": args}
 scenario = {
-  "id": "E50", "title": "One message to 50 submitted: data analyst roles in Chicago that sponsor", "setup": ["resume", "cloud"],
+  "id": "E50", "title": "One message to 50 submitted: data analyst roles in Chicago that sponsor", "setup": ["resume", "cloud"], "settle": True,
   "turns": ["apply to 50 data analyst roles in Chicago that sponsor", "yes", "how many went through?"], "oracle": {},
   "ten": "Searches, keeps only Chicago data analyst postings that do not refuse sponsorship (56 exist), queues 50, prepares each, shows one chat-sized card, one yes approves exactly those 50, each is sent once with the resume, receipts follow, and the status reply gives the count from rows.",
   "checks": [

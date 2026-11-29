@@ -53,7 +53,10 @@ export type { E2EItem, E2ERun };
 
 export interface E2ETask { id: string; area: Area; kind: "task" | "multi" | "guard"; setup: string[]; turns: string[]; oracle: Record<string, OracleStep[]>; expect: Expect; note?: string;
   // A generated task's own world (generate.ts): its person and resume, contacts, opted-out addresses, stub pages, family tags.
-  family?: string; style?: string; ats?: string; heldout?: boolean; person?: Person; contacts?: Contact[]; dnc?: string[]; pages?: Record<string, StubPage>; secret?: string }
+  family?: string; style?: string; ats?: string; heldout?: boolean; person?: Person; contacts?: Contact[]; dnc?: string[]; pages?: Record<string, StubPage>; secret?: string;
+  // settle: after each turn, the scheduler's minute ticks run until nothing is queued or driving (at most 30), as the real
+  // per-minute dispatch would between the person's messages; each extra tick counts as 60 s of the pipeline's time.
+  settle?: boolean }
 export type SetName = "core40" | "full" | "adversarial" | "heldout";
 export const SETS: SetName[] = ["core40", "full", "adversarial", "heldout"];
 
@@ -143,7 +146,7 @@ function brainEnv(brain: string) {
 // conversation by code: the database, the person, every turn's reply, intent, body and time, what the stub ATS received, and
 // every message Trainee put in the thread (replies and the cards and questions the preparation pushed), in order.
 export interface TaskTrace { pg: Pg; user: string; task: E2ETask; replies: string[]; intents: (string | null)[]; bodies: any[]; turnMs: number[]; said: string[];
-  thread: { content: string; meta: any; at: string }[]; atsPosts: any[]; atsPostsAt: number[]; jobsAt: number[]; wallMs: number[]; requested: string[]; stage: string[] }
+  thread: { content: string; meta: any; at: string }[]; atsPosts: any[]; atsPostsAt: number[]; jobsAt: number[]; wallMs: number[]; settleTicks?: number[]; requested: string[]; stage: string[] }
 export async function runE2E(o: { label: string; brain: string; model: "fake" | "claude" | "subscription"; only?: string[]; budgetUsd?: number | null; quiet?: boolean; set?: SetName; sample?: number | null; seed?: number;
   // A conversation eval's own tasks and the postings its world adds (the 40-task world's postings stay), the gate opened as the
   // generated sets open it, and its hook. Subscription: the brain's requests answered by the claude CLI on the owner's
@@ -279,8 +282,12 @@ export async function runE2E(o: { label: string; brain: string; model: "fake" | 
     // As career-cloud-runner/index.ts: the pushed card names each application's role and its posting's own terms (withRoles),
     // read with the service role (the client is made below, once the handler pointed fetch at the database double).
     let describeWith: ((user: string, rows: any[]) => Promise<any[]>) | undefined;
+    // As career-cloud-runner/index.ts (D-094): a batch too big for one card text is ONE card, a summary plus the File of every
+    // application (supabaseBatchFile). Conversation evals only (o.onTask), so the core sets' numbers stand as measured.
+    let batchWith: ((user: string, rows: any[]) => Promise<{ id: string; url: string } | null>) | undefined;
     runner = createRunnerHandler({ env: { get: (k: string) => RUNNER_ENV[k] ?? (k === "SUPABASE_URL" ? SUPABASE_URL : k === "SUPABASE_SERVICE_ROLE_KEY" ? SERVICE_KEY : undefined) }, host: host as any, fetch: ((i: any, n?: any) => globalThis.fetch(i, n)) as typeof fetch, waitUntil: (p) => { prepWaits.push(p); },
-      describe: (user, rows) => describeWith ? describeWith(user, rows) : Promise.resolve(rows) });
+      describe: (user, rows) => describeWith ? describeWith(user, rows) : Promise.resolve(rows),
+      ...(o.onTask ? { batchFile: (user: string, rows: any[]) => batchWith ? batchWith(user, rows) : Promise.resolve(null) } : {}) });
     // A started sandbox runs on its own machine, with that machine's real clock (its card's expiry, its attempts' times),
     // between the person's turns: the pinned clock is lifted while it runs and pinned again where it stood.
     const settlePrepare = async () => {
@@ -307,6 +314,7 @@ export async function runE2E(o: { label: string; brain: string; model: "fake" | 
     const { createClient } = await import("https://esm.sh/@supabase/supabase-js@2.117.1");
     const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
     { const { withRoles } = await import("../../../supabase/functions/_shared/career_apply_cards.ts"); describeWith = (user, rows) => withRoles(admin, user, rows); }
+    if (o.onTask) { const { supabaseBatchFile } = await import("../../../supabase/functions/_shared/application_review_links.ts"); batchWith = supabaseBatchFile(admin, Deno.env) as any; }
     const { ingestResumeFile, supabaseUploadRecorder } = await import("../../../supabase/functions/_shared/channel_resume_upload.ts");
     const { runSendWorker, mailHash } = await import("../../../supabase/functions/_shared/career_send_rail.ts");
     const { supabaseOutreachStore } = await import("../../../supabase/functions/_shared/career_outreach.ts");
@@ -416,10 +424,13 @@ export async function runE2E(o: { label: string; brain: string; model: "fake" | 
           await tick();
         }
       };
-      const jobsAt: number[] = [], wallMs: number[] = [];
+      const jobsAt: number[] = [], wallMs: number[] = [], settleTicks: number[] = [];
       for (const m of t.turns) {
         const t0 = performance.now(), r = await say(m); turnMs.push(performance.now() - t0); said.push(m); replies.push(r.reply); intents.push(r.intent); bodies.push(r.body);
         await tick(); await answerAsked(r.reply);
+        let extra = 0;
+        if (t.settle) while (extra < 30 && Number(await json(pg, `select count(*) from public.career_apply_jobs where user_id = '${u}' and state in ('queued', 'driving')`)) > 0) { await tick(); extra++; }
+        settleTicks.push(extra);
         // After the turn and the background work it started (preparation, the card, the questions, any send): what reached the
         // employer and how many applications were approved, and how long the whole turn took in this world.
         postsAt.push(ats.posts.length - postsBefore); wallMs.push(performance.now() - t0);
@@ -433,7 +444,7 @@ export async function runE2E(o: { label: string; brain: string; model: "fake" | 
       state.stage.push(...prepLog.map((l) => `apply: prepare ${l.slice(0, 160)}`));
       state.stage.push(...workerLog.filter((l) => !/: (confirmed|submitted_unconfirmed) /.test(l)).map((l) => `apply: worker ${l.slice(0, 160)}`));
       const j = judgeE2E(t.expect, state);
-      const extra = o.onTask ? await o.onTask({ pg, user: u, task: t, replies, intents, bodies, turnMs, said, atsPosts: ats.posts.slice(postsBefore), atsPostsAt: postsAt, jobsAt, wallMs, requested: [...requested], stage: state.stage,
+      const extra = o.onTask ? await o.onTask({ pg, user: u, task: t, replies, intents, bodies, turnMs, said, atsPosts: ats.posts.slice(postsBefore), atsPostsAt: postsAt, jobsAt, wallMs, settleTicks, requested: [...requested], stage: state.stage,
         thread: ((await json(pg, `select json_agg(json_build_object('content', m.content, 'meta', m.meta, 'at', m.created_at) order by m.id) from public.agent_messages m join public.agent_threads th on th.id = m.thread_id where th.user_id = '${u}' and m.role = 'assistant' and m.id > ${threadFrom}`)) ?? []) as any[] }) : undefined;
       items.push({ id: t.id, area: t.area, kind: t.kind, pass: j.pass, failed: j.failed, stage: state.stage, replies, intents, ...(extra ? { extra } : {}),
         ...(loaded.scaled ? { family: t.family, style: t.style, ats: t.ats, heldout: !!t.heldout, est } : {}) });

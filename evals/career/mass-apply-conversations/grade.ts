@@ -11,10 +11,12 @@ export interface Posting { job_id: string; company: string; title: string; locat
 export interface Snapshot {
   said: string[]; replies: string[]; intents: (string | null)[]; turnMs: number[]; scripted: number[];
   thread: { content: string; meta: any }[]; atsPosts: { board: string; job: string; files: { name: string; filename: string; sha256: string }[]; fields: Record<string, string>; confirmation_id: string }[];
-  postsAt: number[]; jobsAt: number[]; wallMs: number[]; requested: string[];
+  postsAt: number[]; jobsAt: number[]; wallMs: number[]; settleTicks?: number[]; requested: string[];
   wanted: { company: string; title: string; url: string; posting_key: string }[];
   jobs: { company: string; url: string; job_id: string; payload_hash: string; approval_hash: string; payload_hash_now: string; state: string; confirmation_id: string | null; resume_name?: string | null }[];
   questions: { label: string; company: string | null; state: string; job_ids?: string[] }[];
+  // The File pages the person was given, as read (D-094: a summary card's batch File lists every application it approves).
+  files?: { id: string; kind: string; text: string }[];
 }
 export interface Result { id: string; level: "MUST" | "NICE"; pass: boolean | null; why: string }
 
@@ -93,13 +95,14 @@ export const FNS: Record<string, Fn> = {
   card_shown: (x, a) => {
     const c = lastCard(x, a.before);
     if (!c) return [false, `no card before turn ${a.before}`];
-    const n = cardItems(c).length;
-    return [a.items == null ? n > 0 : n === a.items, `card of ${n} item(s) in ${c.length} message(s)`];
+    const f = summaryFileItems(x, c), n = (f ?? cardItems(c)).length;
+    return [a.items == null ? n > 0 : n === a.items, `card of ${n} item(s) in ${c.length} message(s)${f ? " (a summary; its File lists them)" : ""}`];
   },
   card_fields: (x, a, s, p) => {
     const c = lastCard(x, yesTurn(s));
     if (!c) return [false, "no card"];
-    const items = cardItems(c), miss: string[] = [];
+    // D-094: a summary card's applications are its File's (the File is the batch shown; the yes approves what it lists).
+    const viaFile = summaryFileItems(x, c), items = viaFile ?? cardItems(c), miss: string[] = [];
     for (const it of items) {
       const head = it.text.split("\n")[0], co = /^(.+?)(?: — | - |: )/.exec(head)?.[1] ?? head, post = postingOf(p, co, it.text);
       for (const f of a.fields) {
@@ -143,7 +146,7 @@ export const FNS: Record<string, Fn> = {
   approved_card_items: (x, a, s) => {
     const c = lastCard(x, yesTurn(s) < s.turns.length ? yesTurn(s) : s.turns.length - 1);
     if (!c) return [false, "no card"];
-    const items = cardItems(c), want = a.items.map((n: number) => items.find((i) => i.n === n)?.text.split(/ — | - |\n/)[0] ?? `#${n}`).map(norm).sort();
+    const items = summaryFileItems(x, c) ?? cardItems(c), want = a.items.map((n: number) => items.find((i) => i.n === n)?.text.split(/ — | - |\n/)[0] ?? `#${n}`).map(norm).sort();
     const got = x.jobs.map((j) => norm(j.company)).sort();
     return [JSON.stringify(got) === JSON.stringify(want), `card items ${a.items.join(",")} = ${want.join(", ")}; approved ${got.join(", ") || "none"}`];
   },
@@ -187,6 +190,17 @@ export const FNS: Record<string, Fn> = {
     return [!!hit, hit ? `"${hit.slice(0, 120).replace(/\n/g, " ")}"` : `nothing after the yes says what was sent with its proof (${after.length} message(s))`];
   },
 };
+
+// The items of the batch File a summary card links to ("1. Kite - Data Science Intern Application page https://..."), as
+// "Company — Title ..." blocks, or null when the card is not a summary with a File the person was given.
+export function summaryFileItems(x: Snapshot, card: string[]): { n: number; text: string }[] | null {
+  if (!card.some((m) => /https:\/\/file\.[^\s]+/.test(m))) return null;
+  const f = [...(x.files ?? [])].reverse().find((r) => r.kind === "application_review" && /\byour yes approves exactly this list\b/i.test(r.text));
+  if (!f) return null;
+  const parts = f.text.split(/\s(?=\d{1,4}\. [A-Z])/).slice(1);
+  const items = parts.map((t) => { const m = /^(\d{1,4})\. (.+?) - (.*)$/s.exec(t.trim()); return m ? { n: Number(m[1]), text: `${m[2]} — ${m[3]}` } : null; }).filter((i): i is { n: number; text: string } => !!i);
+  return items.length ? items : null;
+}
 
 export function gradeCode(s: Scenario, x: Snapshot, postings: Posting[]): Result[] {
   return s.checks.filter((c) => c.kind === "code").map((c) => {

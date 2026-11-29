@@ -15,6 +15,8 @@ import { type E2ETask, runE2E, type TaskTrace } from "../e2e/run.ts";
 import { gradeCode, type Posting, type Result, type Scenario, score, type Snapshot } from "./grade.ts";
 
 const HERE = new URL("./", import.meta.url), ROOT = new URL("../../../", import.meta.url).pathname;
+// A scale scenario (MA14, `scale`) and E50 (`settle`) let the scheduler's per-minute ticks drain the queue after each turn, as
+// production's pg_cron dispatch does (CLOUD_MAX_PER_PORTAL 20 starts per minute), each extra tick counted as 60 s.
 // --set e2e50: the end-to-end 50-role set (e2e50.json, from e2e50.gen.py) instead of the 15-scenario rubric; its postings join the world.
 const SET = (() => { const i = Deno.args.indexOf("--set"); return i >= 0 ? Deno.args[i + 1] ?? "rubric" : "rubric"; })();
 const E50 = SET === "e2e50" ? JSON.parse(await Deno.readTextFile(new URL("e2e50.json", HERE))) : null;
@@ -49,9 +51,14 @@ export async function snapshotOf(x: TaskTrace): Promise<Snapshot> {
       ...(((await j(x.pg, `select json_agg(json_build_object('content', text, 'kind', kind) order by created_at, key) from public.career_outbox where user_id = '${u}' and kind = 'receipt'`)) ?? []) as any[]).map((r) => ({ content: String(r.content ?? ""), meta: { outbox: r.kind } }))],
     // Only this person's: a send the cloud worker finishes during a later scenario's turns belongs to the person it was approved for.
     atsPosts: x.atsPosts.filter((p) => mine.has(`${p.board}/${p.job}`)).map((p) => ({ board: p.board, job: p.job, files: p.files, fields: p.fields, confirmation_id: p.confirmation_id })),
-    postsAt: x.atsPostsAt, jobsAt: x.jobsAt, wallMs: x.wallMs.map(Math.round), requested: x.requested,
+    postsAt: x.atsPostsAt, jobsAt: x.jobsAt, wallMs: x.wallMs.map(Math.round), settleTicks: x.settleTicks ?? [], requested: x.requested,
     wanted: (await j(x.pg, `select json_agg(json_build_object('company', company, 'title', title, 'url', url, 'posting_key', posting_key)) from public.career_apply_wanted where user_id = '${u}'`)) ?? [],
     jobs,
+    // The File pages this person was given (D-094: a summary card's batch File), as their reader sees them: the grader reads a
+    // summary card's applications from its File.
+    files: await (async () => { const { fileHtml, htmlText } = await import("../e2e/worlds.ts");
+      const recs: any[] = (await j(x.pg, `select json_agg(value) from public.career_watch_kv where user_id = '${u}' and key like 'tf:file:%'`)) ?? [];
+      return recs.map((rec) => ({ id: String(rec?.id ?? ""), kind: String(rec?.kind ?? ""), text: htmlText(fileHtml(rec)) })); })(),
     questions: (await j(x.pg, `select json_agg(json_build_object('label', label, 'company', company, 'state', state) order by created_at) from public.career_apply_questions where user_id = '${u}'`)) ?? [],
   };
 }
@@ -60,7 +67,7 @@ export interface ScenarioResult { id: string; title: string; score: number; must
 
 export async function runConversations(o: { label: string; model: "fake" | "subscription"; only?: string[]; judge?: boolean; quiet?: boolean }) {
   const scen = SCENARIOS.filter((s) => !o.only?.length || o.only.includes(s.id));
-  const tasks: E2ETask[] = scen.map((s) => ({ id: s.id, area: "apply", kind: "task", setup: s.setup, turns: s.turns, oracle: s.oracle as any, expect: { apply: { min: 0 } }, ...(Deno.env.get("MAC_FIXTURE_PERSON") ? {} : { person: WORLD.person }) }));
+  const tasks: E2ETask[] = scen.map((s) => ({ id: s.id, area: "apply", kind: "task", setup: s.setup, turns: s.turns, oracle: s.oracle as any, expect: { apply: { min: 0 } }, ...((s as any).settle || s.scale ? { settle: true } : {}), ...(Deno.env.get("MAC_FIXTURE_PERSON") ? {} : { person: WORLD.person }) }));
   const snaps = new Map<string, Snapshot>();
   const t0 = performance.now();
   const run = await runE2E({ label: o.label, brain: "production", model: o.model, tasks, postings: [...WORLD.postings, ...WORLD.scale], openGate: true, quiet: true,
@@ -88,14 +95,15 @@ export function scorecard(r: Awaited<ReturnType<typeof runConversations>>): stri
     const s = scale.snapshot, card = s.thread.filter((m) => m.meta?.intent === "career_apply_card" || /applications? (?:is|are) ready/.test(m.content));
     // Pipeline throughput: submissions that reached the employer per hour of the ask turn and the yes turn (each with the
     // background work it started: search, preparation, the card, the sends and the receipts), in this world.
-    const pipeMs = (s.wallMs[0] ?? 0) + (s.wallMs[1] ?? 0), receipts = s.thread.filter((m) => m.meta?.outbox === "receipt").length;
+    const ticks = (s.settleTicks ?? []).slice(0, 2).reduce((a: number, b: number) => a + b, 0);
+    const pipeMs = (s.wallMs[0] ?? 0) + (s.wallMs[1] ?? 0) + ticks * 60_000, receipts = s.thread.filter((m) => m.meta?.outbox === "receipt").length;
     const shas = new Set(s.atsPosts.flatMap((p) => p.files.filter((f) => f.name === "resume").map((f) => f.sha256)));
     L.push("", `## Scale (${scale.id})`, "", `- ask to card (preparation, stub world): ${((s.wallMs[0] ?? 0) / 1000).toFixed(1)} s; yes turn with sends: ${((s.wallMs[1] ?? 0) / 1000).toFixed(1)} s`,
       `- card messages: ${card.length}, longest ${Math.max(0, ...card.map((m) => m.content.length))} characters`,
       `- on the apply list ${s.wanted.length}, approved ${s.jobs.length}, reached the employer ${s.atsPosts.length}, distinct postings sent ${new Set(s.atsPosts.map((p) => `${p.board}/${p.job}`)).size}, with a confirmation id ${s.atsPosts.filter((p) => p.confirmation_id).length}`,
       `- job states: ${Object.entries(s.jobs.reduce((a: Record<string, number>, j) => ({ ...a, [j.state]: (a[j.state] ?? 0) + 1 }), {})).map(([k, v]) => `${k} ${v}`).join(", ") || "none"}; receipts in the outbox ${receipts}`,
       `- resume files sent: ${shas.size} distinct; cover letters sent: ${s.atsPosts.filter((p) => p.files.some((f) => /cover/i.test(f.name))).length}`,
-      `- pipeline throughput: ${pipeMs > 0 ? Math.round(s.atsPosts.length / (pipeMs / 3_600_000)) : 0} submissions/hour (${s.atsPosts.length} in ${(pipeMs / 1000).toFixed(1)} s)`);
+      `- pipeline throughput: ${pipeMs > 0 ? Math.round(s.atsPosts.length / (pipeMs / 3_600_000)) : 0} submissions/hour (${s.atsPosts.length} in ${(pipeMs / 1000).toFixed(1)} s, counting ${ticks} extra scheduler tick(s) at 60 s each)`);
   }
   return L.join("\n") + "\n";
 }

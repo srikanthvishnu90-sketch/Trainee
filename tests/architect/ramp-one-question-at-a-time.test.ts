@@ -71,6 +71,7 @@ Deno.test("Q2 (D-093) chat: all asked at once, answered in one reply, each answe
   eq(m.shownNow()!.ids, RAMP.map((x) => x.id), "all three are what the next message answers");
   const later = await turn("not yet — I'll answer later");
   eq(m.answered.size, 0, `a deferral is never saved as an answer: ${later?.reply ?? "(not an answer: the turn goes on)"}`);
+  assert(!later || !/Saved/.test(later.reply), later?.reply);
   await turn("what do you need from me");
   const part = await turn("1 DePaul University\n3 no");
   eq(m.answered.get(RAMP[0].id), "DePaul University");
@@ -128,7 +129,7 @@ Deno.test("Q3 (D-093) the hosted push (Telegram, SMS, WhatsApp: one outbox text)
   const push = calls.find((c) => c.name === "career_apply_questions_push_requested_for");
   eq(push.args.p_ids, RAMP.map((x) => x.id), "every open question pushed in one text");
   assert(push.args.p_text.includes("1. School") && push.args.p_text.includes("2. What is your graduation date?"), push.args.p_text);
-  assert(push.args.p_text.length <= 4000, "fits one text");
+  assert(push.args.p_text.length <= 1600, "fits one SMS/WhatsApp message");
 });
 
 // ---------------------------------------------------------------------------------------- C: the card's consent lines

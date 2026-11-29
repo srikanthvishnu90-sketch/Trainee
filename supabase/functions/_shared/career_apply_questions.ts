@@ -78,7 +78,9 @@ export const QUESTIONS_INTENT = "career_apply_questions";
 // One question per message, on every channel (owner, 2026-10-31): the next is asked after the answer, and the card is
 // built only when none is left open (career_hosted_prepare.ts prepareAfterAnswers).
 export const PER_TEXT = 1;
-export const TEXT_LIMIT = 3800; // D-093: one numbered message of a batch's questions stays a text
+// D-093: the one numbered message of a batch's questions stays ONE text on every channel. SMS and WhatsApp deliver at most
+// 1,600 characters as one message (TEXT_BUDGET), so that is the bound; questions past it follow after these are answered.
+export const TEXT_LIMIT = 1600;
 export const TEXT_BUDGET = 1600; // two or more questions stay under this; one alone may go to 4,000, never cut
 const MAX_ANSWER = 2000;
 
@@ -230,7 +232,7 @@ export function questionsText(
   if (!ask.length) return null;
   // D-093 (owner, 2026-11-16, "All at once"): more than one question open across a batch: ONE numbered message with every
   // one (each once, with how many applications it holds), answered in one reply, each answer reused on every application
-  // that asks it. One question alone keeps E3 below. As many as fit one text (TEXT_LIMIT); the rest follow, said so.
+  // that asks it. One question alone keeps E3 below. As many as fit one SMS/WhatsApp text (TEXT_LIMIT, 1,600); the rest follow, said so.
   if (ask.length > 1) {
     const head = `${ask.length} questions only you can answer are holding up your applications. Answer them all in one message, one line each, starting with its number; each answer is reused on every application that asks it.`;
     const foot = `Reply like:\n1 <your answer>\n2 <your answer>`;

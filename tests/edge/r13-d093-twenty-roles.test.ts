@@ -1,0 +1,114 @@
+// D-093 (owner, 2026-11-16, "All at once"; reinforced 2026-11-29: applying is "as simple as a text message"). A batch of 20
+// applications whose forms ask 5 distinct questions only the person can answer, each question asked by many of the 20:
+// - exactly ONE numbered question message, with the 5 questions, each once, each saying how many applications it holds;
+// - ONE reply answers all 5;
+// - each answer is reused on every application whose form asks that question. The next preparation (planBatch over the
+//   person's facts plus their texted answers, factsWithTextAnswers) fills all 20 with nothing left to ask.
+// The question rows are what the database keeps: one row per question key across the batch, holding every posting that asks
+// it (career_apply_questions_put: the key decides how far an answer may go, question_map.ts answerKey).
+import { answerKey } from "../../supabase/functions/_shared/question_map.ts";
+import { type OpenQuestion, type QuestionStore, QUESTIONS_INTENT, questionsTurn, TEXT_LIMIT } from "../../supabase/functions/_shared/career_apply_questions.ts";
+import { planBatch } from "../../supabase/functions/_shared/career_apply.ts";
+import { factsWithTextAnswers, questionsToStore } from "../../workers/career-browser/approve-first.ts";
+
+function assert(v: unknown, m = "assertion failed"): asserts v {
+  if (!v) throw new Error(m);
+}
+function eq(a: unknown, b: unknown, m = "") {
+  const x = JSON.stringify(a), y = JSON.stringify(b);
+  if (x !== y) throw new Error(`${m}\n  got:  ${x}\n  want: ${y}`);
+}
+const T = Date.UTC(2026, 10, 29, 15);
+const field = (label: string, type = "input_text", options: string[] = []) => ({
+  name: label.toLowerCase().replace(/\W+/g, "_"), label, required: true, type, options: options.map((l) => ({ label: l, value: l })),
+});
+// The five questions, and the answer the person texts for each. All five are about the person, so their answers travel; a
+// question about one job (its office, its schedule, "why us") is that posting's own and is asked per posting (answerKey).
+const Q = [
+  { f: field("Will you now or in the future require visa sponsorship?", "multi_value_single_select", ["Yes", "No"]), a: "No" },
+  { f: field("Are you legally authorized to work in the United States?", "multi_value_single_select", ["Yes", "No"]), a: "Yes" },
+  { f: field("Have you been convicted of a felony in the last 7 years?", "multi_value_single_select", ["Yes", "No"]), a: "No" },
+  { f: field("How many years of experience do you have with SQL?"), a: "3" },
+  { f: field("What is your GPA?"), a: "3.7" },
+];
+// 20 postings at 20 employers; posting i asks question k when (i + k) % 3 !== 0, so every question repeats across the batch
+// and no two forms are the same.
+const POSTINGS = Array.from({ length: 20 }, (_, i) => ({ job_id: `greenhouse:co${i}:${100 + i}`, company: `TEST Co ${i}`, asks: Q.map((_, k) => k).filter((k) => (i + k) % 3 !== 0) }));
+const facts = { user_id: "TEST", answers: { first_name: { value: "Test", factId: "f1", confirmed: true } }, saved: {} };
+
+function store(rows: OpenQuestion[]) {
+  const kv: Record<string, any> = {}, answers: [string, string][] = [];
+  let last: string | null = null;
+  const s: QuestionStore & { answers: typeof answers; setIntent(i: string | null): void } = {
+    answers,
+    setIntent(i) { last = i; },
+    async open(_u, limit) { return rows.filter((r) => !r.answer || r.misfit).slice(0, limit); },
+    async countOpen() { return rows.filter((r) => !r.answer || r.misfit).length; },
+    async get(_u, ids) { return rows.filter((r) => ids.includes(r.id)); },
+    async answer(_u, id, a) { const r = rows.find((x) => x.id === id)!; r.answer = a; r.misfit = false; answers.push([id, a]); },
+    async shown() { return kv.shown ?? null; },
+    async setShown(_u, v) { kv.shown = v; },
+    async lastAssistantIntent() { return last; },
+  };
+  return s;
+}
+
+Deno.test("D-093: a 20-role batch with 5 distinct open questions: one numbered message, one reply, every answer reused", async () => {
+  // Each posting's preparation stops on its own form's questions; the rows are one per key across the batch.
+  const byKey = new Map<string, OpenQuestion>();
+  for (const p of POSTINGS) {
+    const result = { state: "not_submitted", reason: "needs_answers", posting: p.job_id, company: p.company,
+      questions: p.asks.map((k) => ({ label: Q[k].f.label, type: Q[k].f.type, options: Q[k].f.options.map((o) => o.label) })) };
+    for (const x of questionsToStore(result, { facts: facts.answers, answered: new Set() }).questions) {
+      const key = String(x.key), row = byKey.get(key);
+      if (row) row.job_ids = [...row.job_ids, p.job_id];
+      else byKey.set(key, { id: `r${byKey.size}`, key, kind: String(x.kind), label: String(x.label), type: String(x.type), options: (x.options as string[]) ?? [], company: null, job_ids: [p.job_id], misfit: false, answer: null });
+    }
+  }
+  const rows = [...byKey.values()];
+  eq(rows.length, 5, `5 distinct questions across the 20 forms: ${rows.map((r) => r.key).join(", ")}`);
+  for (const [k, q] of Q.entries()) eq(rows.find((r) => r.label === q.f.label)!.job_ids.length, POSTINGS.filter((p) => p.asks.includes(k)).length, `${q.f.label}: every posting that asks it`);
+  assert(rows.every((r) => r.job_ids.length > 1), "every question repeats across the batch");
+  // The keys say these answers travel: the same question on another employer's form is the same row.
+  eq(answerKey(Q[0].f, "greenhouse:co0:100"), answerKey(Q[0].f, "greenhouse:co7:107"));
+
+  const s = store(rows);
+  const shown = (await questionsTurn({ message: "what do you need from me", userId: "TEST", threadId: "t", now: T, store: s }))!;
+  eq(shown.status, "shown", shown.reply);
+  if (Deno.env.get("SHOW")) console.log(shown.reply);
+  // Exactly one message, with all five, numbered 1-5, each once, each with how many applications it holds.
+  assert(/^5 questions only you can answer are holding up your applications\./.test(shown.reply), shown.reply);
+  assert(shown.reply.length <= TEXT_LIMIT && TEXT_LIMIT <= 1600, `one SMS/WhatsApp text: ${shown.reply.length} characters`);
+  const numbered = shown.reply.split("\n").filter((l) => /^\d+\. /.test(l));
+  eq(numbered.map((l) => Number(/^(\d+)\./.exec(l)![1])), [1, 2, 3, 4, 5], shown.reply);
+  for (const q of Q) eq(numbered.filter((l) => l.includes(q.f.label)).length, 1, `asked once: ${q.f.label}\n${shown.reply}`);
+  eq((await s.shown("TEST"))!.ids.length, 5, "the next text answers all five");
+
+  // One reply answers all five, by number.
+  s.setIntent(QUESTIONS_INTENT);
+  const order = numbered.map((l) => Q.findIndex((q) => l.includes(q.f.label)));
+  const reply = order.map((k, i) => `${i + 1} ${Q[k].a}`).join("\n");
+  const done = (await questionsTurn({ message: reply, userId: "TEST", threadId: "t", now: T, store: s }))!;
+  eq(done.status, "answered", done.reply);
+  eq([s.answers.length, await s.countOpen("TEST")], [5, 0], "five answers saved, none open");
+  assert(!/only you can answer/.test(done.reply), `nothing asked again: ${done.reply}`);
+
+  // Every one of the 20 is prepared with those five answers, each reused wherever its question repeats; nothing is asked twice.
+  const merged = factsWithTextAnswers(facts, rows.map((r) => ({ id: r.id, key: r.key, kind: r.kind, answer: r.answer! })));
+  const plan = planBatch({ userId: "TEST", postings: POSTINGS.map((p) => ({ job_id: p.job_id, company: p.company, title: "Data Analyst", fields: [field("First name"), ...p.asks.map((k) => Q[k].f)] })),
+    answers: merged.answers as any, saved: merged.saved as any, log: [], now: T });
+  eq(plan.needs, [], "nothing left to ask on any of the 20");
+  eq(plan.ready.length, 20);
+  let reused = 0;
+  for (const r of plan.ready) {
+    const p = POSTINGS.find((x) => x.job_id === r.job_id)!;
+    for (const k of p.asks) {
+      const f = r.fields.find((x: any) => x.label === Q[k].f.label)!;
+      const row = rows.find((x) => x.label === Q[k].f.label)!;
+      eq([f.value, f.factId], [Q[k].a, `text-answer:${row.id}`], `${p.company}: ${Q[k].f.label}`);
+      reused++;
+    }
+  }
+  eq(reused, POSTINGS.reduce((a, p) => a + p.asks.length, 0), "every asked field filled from the one reply");
+  assert(reused > 5 * 2, `answers reused across the batch: ${reused} fields from 5 answers`);
+});

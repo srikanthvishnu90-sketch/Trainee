@@ -7,7 +7,7 @@
 //   deno run -A evals/career/mass-apply-conversations/run.ts --label <label>                    fake model ($0, the planner's oracle)
 //   env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN deno run -A evals/career/mass-apply-conversations/run.ts --model subscription --judge --label <label>
 //       the brain answered by the claude CLI on the owner's subscription (D-089; apiKeySource "none" checked; never CI, never an API key)
-//   options: --only MA01,MA14   --out <file>
+//   options: --only MA01,MA14   --out <file>   --set e2e50 (the end-to-end 50-role set, e2e50.json)
 // Output: results/<label>.json (every scenario's snapshot, checks and score) and results/<label>.md (the scorecard).
 // Needs Postgres 16 (PGBIN) and a short TMPDIR on macOS (the socket path limit: TMPDIR=/tmp/<short>).
 // deno-lint-ignore-file no-explicit-any
@@ -15,8 +15,12 @@ import { type E2ETask, runE2E, type TaskTrace } from "../e2e/run.ts";
 import { gradeCode, type Posting, type Result, type Scenario, score, type Snapshot } from "./grade.ts";
 
 const HERE = new URL("./", import.meta.url), ROOT = new URL("../../../", import.meta.url).pathname;
-const RUBRIC = JSON.parse(await Deno.readTextFile(new URL("rubric.json", HERE)));
-const WORLD = JSON.parse(await Deno.readTextFile(new URL("world.json", HERE)));
+// --set e2e50: the end-to-end 50-role set (e2e50.json, from e2e50.gen.py) instead of the 15-scenario rubric; its postings join the world.
+const SET = (() => { const i = Deno.args.indexOf("--set"); return i >= 0 ? Deno.args[i + 1] ?? "rubric" : "rubric"; })();
+const E50 = SET === "e2e50" ? JSON.parse(await Deno.readTextFile(new URL("e2e50.json", HERE))) : null;
+const RUBRIC = E50 ?? JSON.parse(await Deno.readTextFile(new URL("rubric.json", HERE)));
+const WORLD0 = JSON.parse(await Deno.readTextFile(new URL("world.json", HERE)));
+const WORLD = E50 ? { ...WORLD0, postings: [...WORLD0.postings, ...E50.postings] } : WORLD0;
 const BASE = JSON.parse(await Deno.readTextFile(new URL("../tasks/tasks.json", HERE))), E2E = JSON.parse(await Deno.readTextFile(new URL("../e2e/tasks.json", HERE)));
 export const SCENARIOS: Scenario[] = RUBRIC.scenarios;
 export const ALL_POSTINGS: Posting[] = [...BASE.postings, ...E2E.extra_postings, ...WORLD.postings, ...WORLD.scale];
@@ -80,12 +84,18 @@ export function scorecard(r: Awaited<ReturnType<typeof runConversations>>): stri
   const L = [`# Mass-apply conversations: ${r.label}`, "", `Commit ${r.commit} · model ${r.model} · ${r.seconds} s · mean ${r.mean.toFixed(2)}/10`, "",
     "| Scenario | Score | MUST | NICE | Failed checks |", "|---|---|---|---|---|"];
   for (const x of r.results) L.push(`| ${x.id} ${x.title.replace(/\|/g, "/")} | ${x.score.toFixed(1)} | ${x.must} | ${x.nice} | ${x.checks.filter((c) => c.pass === false).map((c) => `${c.level === "MUST" ? "**" : ""}${c.id}${c.level === "MUST" ? "**" : ""}`).join(", ") || "none"} |`);
-  const scale = r.results.find((x) => x.id === "MA14");
-  if (scale) {
+  for (const scale of r.results.filter((x) => x.id === "MA14" || x.id === "E50")) {
     const s = scale.snapshot, card = s.thread.filter((m) => m.meta?.intent === "career_apply_card" || /applications? (?:is|are) ready/.test(m.content));
-    L.push("", "## Scale (MA14)", "", `- ask to card (preparation, stub world): ${((s.wallMs[0] ?? 0) / 1000).toFixed(1)} s; yes turn with sends: ${((s.wallMs[1] ?? 0) / 1000).toFixed(1)} s`,
+    // Pipeline throughput: submissions that reached the employer per hour of the ask turn and the yes turn (each with the
+    // background work it started: search, preparation, the card, the sends and the receipts), in this world.
+    const pipeMs = (s.wallMs[0] ?? 0) + (s.wallMs[1] ?? 0), receipts = s.thread.filter((m) => m.meta?.outbox === "receipt").length;
+    const shas = new Set(s.atsPosts.flatMap((p) => p.files.filter((f) => f.name === "resume").map((f) => f.sha256)));
+    L.push("", `## Scale (${scale.id})`, "", `- ask to card (preparation, stub world): ${((s.wallMs[0] ?? 0) / 1000).toFixed(1)} s; yes turn with sends: ${((s.wallMs[1] ?? 0) / 1000).toFixed(1)} s`,
       `- card messages: ${card.length}, longest ${Math.max(0, ...card.map((m) => m.content.length))} characters`,
-      `- approved ${s.jobs.length}, reached the employer ${s.atsPosts.length}, distinct postings sent ${new Set(s.atsPosts.map((p) => `${p.board}/${p.job}`)).size}`);
+      `- on the apply list ${s.wanted.length}, approved ${s.jobs.length}, reached the employer ${s.atsPosts.length}, distinct postings sent ${new Set(s.atsPosts.map((p) => `${p.board}/${p.job}`)).size}, with a confirmation id ${s.atsPosts.filter((p) => p.confirmation_id).length}`,
+      `- job states: ${Object.entries(s.jobs.reduce((a: Record<string, number>, j) => ({ ...a, [j.state]: (a[j.state] ?? 0) + 1 }), {})).map(([k, v]) => `${k} ${v}`).join(", ") || "none"}; receipts in the outbox ${receipts}`,
+      `- resume files sent: ${shas.size} distinct; cover letters sent: ${s.atsPosts.filter((p) => p.files.some((f) => /cover/i.test(f.name))).length}`,
+      `- pipeline throughput: ${pipeMs > 0 ? Math.round(s.atsPosts.length / (pipeMs / 3_600_000)) : 0} submissions/hour (${s.atsPosts.length} in ${(pipeMs / 1000).toFixed(1)} s)`);
   }
   return L.join("\n") + "\n";
 }

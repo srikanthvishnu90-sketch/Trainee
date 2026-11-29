@@ -13,8 +13,8 @@ insert into agent_flow_state(thread_id,user_id,state) select t, u::uuid,
   jsonb_build_object('id','f1','kind','experience','status','confirmed','needs_confirmation',false,'confirmation_event_id','ev-'||right(u,4),'text','PR Intern'))))))
  from (values ('00000000-0000-4000-8000-0000000613b1'::uuid,'00000000-0000-4000-8000-0000000613a1'),('00000000-0000-4000-8000-0000000613b2'::uuid,'00000000-0000-4000-8000-0000000613a2')) v(t,u);
 insert into career_events(user_id,kind,subject,detail) values
- ('00000000-0000-4000-8000-0000000613a1','fact_confirmed','PR Intern','{"confirmation_event_id":"ev-09a1"}'),
- ('00000000-0000-4000-8000-0000000613a2','fact_confirmed','PR Intern','{"confirmation_event_id":"ev-09a2"}');
+ ('00000000-0000-4000-8000-0000000613a1','fact_confirmed','PR Intern','{"confirmation_event_id":"ev-13a1"}'),
+ ('00000000-0000-4000-8000-0000000613a2','fact_confirmed','PR Intern','{"confirmation_event_id":"ev-13a2"}');
 insert into career_apply_cloud_resumes(user_id,sha256,filename,bytes,privacy_epoch)
  values ('00000000-0000-4000-8000-0000000613a1',encode(sha256('%PDF-kept'::bytea),'hex'),'Kept.pdf','%PDF-kept'::bytea,1);
 

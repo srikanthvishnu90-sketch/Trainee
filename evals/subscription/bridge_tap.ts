@@ -105,5 +105,7 @@ export function tapSummary(e: TapEvents) {
 export const judgeTotalMs = (e: { calls?: { kind: string; ms: number }[] } | null | undefined) => (e?.calls ?? []).filter((c) => c.kind === "judge").reduce((s, c) => s + c.ms, 0);
 /** A turn whose support judge outran the product's clock (one call over 8 s, or all its calls over 15 s): its drops may be the
  *  clock, not the judge, so it is a coverage gap. */
-export const judgeTimedOut = (e: { judge?: { timed_out: boolean }[]; calls?: { kind: string; ms: number }[] } | null | undefined) =>
-  !!e?.judge?.some((x) => x.timed_out) || judgeTotalMs(e) > SUPPORT_JUDGE_BUDGET_MS;
+// (R13: the run records `judge_over_budget` against the clock it ran with, the CLI's on a subscription run since R13; a scorer in
+// another process reads that record, never its own clock. A record without it is read against the product's 15 s, as before.)
+export const judgeTimedOut = (e: { judge?: { timed_out: boolean }[]; calls?: { kind: string; ms: number }[]; judge_over_budget?: boolean } | null | undefined) =>
+  !!e?.judge?.some((x) => x.timed_out) || (typeof e?.judge_over_budget === "boolean" ? e.judge_over_budget : judgeTotalMs(e) > SUPPORT_JUDGE_BUDGET_MS);

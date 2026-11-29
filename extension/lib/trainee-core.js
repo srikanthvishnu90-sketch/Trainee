@@ -1645,18 +1645,25 @@
   var RULE_COUNT = RULES.length;
   var PASSWORD_COMPANION = /\b(?:link|url)\b[^.?]{0,120}\b(?:along with|together with) (?:a |any )?password\s*,?\s*\(?if (?:applicable|any|needed)\b/i;
   var SINGLE_URL = /^https?:\/\/[^\s,;|]+$/i;
-  var URL_SECRET_PART = /[?&#;/](?:pass(?:word|wd|code|phrase)?|pw|pwd|pin|token|secret|key|auth|code|otp)\s*[=:]/i;
+  var SECRET_TOKEN = /^(?:pass|password|passwd|passcode|passphrase|pw|pwd|token|secret|key|apikey|auth|otp|pin|code|accesscode|cred|creds|credential|credentials|session|sig|signature)$|(?:password|passwd|passcode|token|secret|apikey|credentials?)$/i;
   function singleUrl(value) {
     const v = String(value ?? "").trim();
-    if (!SINGLE_URL.test(v) || v.includes("@")) return false;
+    if (!SINGLE_URL.test(v) || /[@＠﹫]|%40|\\/i.test(v)) return false;
     let u;
     try {
       u = new URL(v);
     } catch {
       return false;
     }
-    if (u.username || u.password) return false;
-    return !URL_SECRET_PART.test(v.slice(v.indexOf(u.host) + u.host.length));
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password || u.search || v.includes("?")) return false;
+    if (u.hash && !/^#[A-Za-z0-9_-]{1,64}$/.test(u.hash)) return false;
+    let path;
+    try {
+      path = decodeURIComponent(u.pathname);
+    } catch {
+      return false;
+    }
+    return !path.split(/[^A-Za-z]+/).some((tok) => tok && SECRET_TOKEN.test(tok));
   }
   var NEVER_BY_TEXT = /social security|\bssn\b|passport\s*(#|no\b|num|number)|driver'?s'? licen[cs]e\s*(#|no\b|num|number)|licen[cs]e\s*(#|number)|national (id|identification|identity|insurance)\b|\btax(payer)? id|\btax identification|\bitin\b|alien (registration )?number|\ba-number\b|bank account|routing number|card number|\bpassword\b(?!(?<=\b(?:link|url)\b[^.?]{0,120}\b(?:along with|together with) (?:a |any )?password)\s*,?\s*\(?if (?:applicable|any|needed)\b)|\bpin\b|social insurance|\(sin\)|^\s*sin\b(?!\s+(?:experiencia|patrocinio|visa|embargo))|\bsin\s*(#|no\b|num|number)|\b(your|enter|provide) sin\b|\bni (number|no\b)|\bnin\b|tax file number|\btfn\b|aadhaa?r|\bpan (card )?(number|no\b|#)|government[- ]issued( photo)? id|personnummer|\bcpf\b|\bcurp\b|\bpesel\b|\bnric\b|\bbsn\b|\bdni\b|\bnie\b|\bpps (number|no\b)|\b(id|identity|identification) (card |document )?(number|no\b|#)|\biban\b|sort code|account number|\bcvv\b/i;
   function h16(s) {

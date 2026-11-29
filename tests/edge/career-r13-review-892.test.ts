@@ -122,7 +122,7 @@ Deno.test("B2 round 2: an address carrying a credential is never filled", () => 
     const r = plan(WHOOP, facts(BASE), savedFor(bad));
     assert(!r.fill.some((x) => x.name === LINK.name), `${bad} was filled`);
   }
-  for (const good of ["https://maya.design/portfolio", "https://maya.design/work?tab=design", "https://www.behance.net/maya-r", "http://maya.design/folio#top"]) {
+  for (const good of ["https://maya.design/portfolio", "https://www.behance.net/maya-r", "http://maya.design/folio#top"]) {
     const r = plan(WHOOP, facts(BASE), savedFor(good));
     assertEquals(r.fill.find((x) => x.name === LINK.name)?.value, good, good);
   }
@@ -130,5 +130,26 @@ Deno.test("B2 round 2: an address carrying a credential is never filled", () => 
 Deno.test("B2 round 2: a texted address carrying a credential is never saved", () => {
   const q = { id: "1", key: "label:x", kind: "fact", label: LINK_Q, type: "text", options: [] } as any;
   for (const bad of URL_WITH_SECRET) assertEquals(checkAnswer(q, bad).ok, false, bad);
-  assert(checkAnswer(q, "https://maya.design/work?tab=design").ok);
+  assert(checkAnswer(q, "https://maya.design/work").ok);
+});
+
+// Review of #892, round 3: the link is taken by allowlist. No query string, a fragment only as a plain anchor, and no path
+// token that names a secret. Ordinary words that only contain one ("codebase", "keynote", "pinterest") stay.
+const ROUND3_BAD = ["https://maya.design/password/Hunter22", "https://maya.design/pw/Hunter22", "https://maya.design/?access_password=x1",
+  "https://maya.design/?access_token=x1", "https://maya.design/?api_key=x1", "https://maya.design/?share_pw=x1", "https://maya.design/#access_password=x1",
+  "https://maya.design/?accesscode=x1", "https://maya.design/?pass-word=x1", "https://maya.design/?password[]=x1", "https://maya.design/?password%3Dx1",
+  "https://maya.design/?p=Hunter22", "https://maya.design/folio?ref=job", "https://maya.design/access_token/abc", "https://maya.design/accesstoken/abc",
+  `https://maya.design/${"%40"}Hunter22`, "javascript:alert(1)", "data:text/html,hi", "ftp://maya.design/folio"];
+const ROUND3_GOOD = ["https://maya.design/folio", "https://maya.design/folio#top", "https://github.com/maya/codebase", "https://maya.design/keynote-deck",
+  "https://www.pinterest.com/maya/board", "HTTPS://Maya.Design/Work"];
+Deno.test("B2 round 3: the portfolio link is an allowlisted address; anything that could carry a secret stays asked", () => {
+  const q = { id: "1", key: "label:x", kind: "fact", label: LINK_Q, type: "text", options: [] } as any;
+  for (const bad of ROUND3_BAD) {
+    assertEquals(checkAnswer(q, bad).ok, false, `saved: ${bad}`);
+    assert(!plan(WHOOP, facts(BASE), savedFor(bad)).fill.some((x) => x.name === LINK.name), `filled: ${bad}`);
+  }
+  for (const good of ROUND3_GOOD) {
+    assert(checkAnswer(q, good).ok, `refused: ${good}`);
+    assertEquals(plan(WHOOP, facts(BASE), savedFor(good)).fill.find((x) => x.name === LINK.name)?.value, good, good);
+  }
 });

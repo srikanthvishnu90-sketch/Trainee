@@ -384,13 +384,16 @@ acceptance tests first in `tests/architect/pending/`.
 
 ## 7. Open decisions for the owner
 
-1. The academic-integrity option: A, B, C, D or E (section 4.2), and the three side questions.
-2. The Canvas connection paths (section 4.3), and whether to apply to Instructure's partner program.
+1. The academic-integrity option: **decided** by the owner on 2026-11-29: option D, per course, tutor-only when unclear
+   (D-103). "Take my quiz" gets an offer to quiz the student.
+2. The Canvas connection paths: **decided** on 2026-11-29: calendar feed first, then a per-school developer key or LTI (D-104).
+   Whether to apply to Instructure's partner program stays open.
 3. Handshake: it is on the never-list today. Keep it there (drafts only), or allow it through the person's own browser with
    read verbs.
 4. Adding Calendar scopes to the Google verification submission (owner step).
-5. Whether the prompt scope widens from "get hired" to "everything career, including school". This changes D-054's off-topic
-   rule for school asks.
+5. Widening the prompt scope from "get hired" to "everything career, including school": **decided** on 2026-11-29 (D-105).
+   It changes the off-topic handling in `_shared/agent/prompt.ts` and the router's `career_out_of_scope` branch
+   (`packages/domain/142-career-router.js`) for school asks.
 6. The bench size (about 6,000 conversations) and nightly runtime on the subscription.
 
 ---

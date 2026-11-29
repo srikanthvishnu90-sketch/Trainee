@@ -13,6 +13,7 @@
 // checks the window, the owner and the once-only again, so a second run over the same mail changes nothing. The columns
 // are WO-039's (email_confirmed_at, confirmation_mail_hash); the evidence line is that message's career_mail_events row,
 // filed under the application (job:<id>), which WO-039's gate reads.
+import { lastPromptRow } from "./apply_last_word.ts";
 import { classifyMail, fromEmployer, type MailIn, roleOverlap } from "./career_mail.ts";
 
 export const CONFIRM_KINDS = ["received", "rejection", "interview", "offer"] as const;
@@ -253,8 +254,7 @@ export function supabaseConfirmStore(admin: any): ConfirmStore & AskStore {
     },
     async push(u, h, text) { return !!must(await admin.rpc("career_apply_confirm_ask_push_as", { p_user: u, p_hash: h, p_text: text }), "ask which application"); },
     async lastAssistant(threadId) {
-      const rows = must(await admin.from("agent_messages").select("meta").eq("thread_id", threadId).eq("role", "assistant").order("id", { ascending: false }).limit(1), "read the last reply");
-      const meta = rows?.[0]?.meta ?? null;
+      const meta = (await lastPromptRow(admin, threadId))?.meta ?? null;
       return meta ? { intent: meta.intent ?? null, meta } : null;
     },
     async answer(u, h, n) {

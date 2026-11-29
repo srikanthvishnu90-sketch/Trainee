@@ -19,6 +19,7 @@
 // The questions say it is ready; "draft 2" shows it whole, once it passes again every check a new draft must pass
 // (essay_draft.ts checkDraft: the employer's policy, their confirmed facts as they are now), with no model call; only
 // "use 2" saves it, as with any draft.
+import { lastPromptRow } from "./apply_last_word.ts";
 import { chooseOption, yesNoOf } from "./answer_options.ts";
 import { decodeRowQuestionType } from "./row_answer.ts";
 import { matchOption, typedFieldProblem } from "./career_apply.ts";
@@ -689,11 +690,8 @@ export function supabaseQuestionStore(admin: any): QuestionStore {
       return ids;
     },
     async lastAssistantIntent(threadId) {
-      const rows = must(
-        await admin.from("agent_messages").select("meta").eq("thread_id", threadId).eq("role", "assistant").order("id", { ascending: false }).limit(1),
-        "read the last reply",
-      );
-      return rows?.[0]?.meta?.intent ?? null;
+      // A receipt, status line or digest delivered since the questions is not their last word (apply_last_word.ts).
+      return (await lastPromptRow(admin, threadId))?.meta?.intent ?? null;
     },
   };
 }

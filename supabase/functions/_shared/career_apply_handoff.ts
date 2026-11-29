@@ -12,6 +12,7 @@
 //   "yes"       -> only when this thread's last reply showed that card: career_apply_handoff_yes_as with the card's hash. The VM
 //                  presses Submit only if the page still holds exactly that card. Any other text approves nothing.
 // Code decides every step; no model, no canned facts: every name and answer shown comes from the row the VM wrote.
+import { lastPromptRow } from "./apply_last_word.ts";
 import { readApproval } from "./approval_words.ts";
 
 export const HANDOFF_INTENT = "career_apply_handoff";
@@ -136,8 +137,8 @@ export function supabaseHandoffStore(admin: { from(t: string): any; rpc(n: strin
     async done(userId, id) { return must(await admin.rpc("career_apply_handoff_done_as", { p_user: userId, p_id: id }), "hand-off done") ?? { ok: false }; },
     async yes(userId, id, cardHash) { return must(await admin.rpc("career_apply_handoff_yes_as", { p_user: userId, p_id: id, p_card_hash: cardHash }), "hand-off yes") ?? { ok: false }; },
     async lastShown(threadId) {
-      const rows = must(await admin.from("agent_messages").select("meta").eq("thread_id", threadId).eq("role", "assistant").order("id", { ascending: false }).limit(1), "read the last reply");
-      const m = rows?.[0]?.meta?.handoff_card;
+      // A receipt, status line or digest delivered since the hand-off card is not its last word (apply_last_word.ts).
+      const m = (await lastPromptRow(admin, threadId))?.meta?.handoff_card;
       return m && typeof m.id === "string" && typeof m.hash === "string" ? { id: m.id, hash: m.hash } : null;
     },
   };

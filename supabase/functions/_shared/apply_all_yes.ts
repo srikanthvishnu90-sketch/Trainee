@@ -17,6 +17,7 @@
 // The reply states only counts taken from what each tap returned (apply_status_summary.ts: "approved", never "applied"). The
 // offer is spent by this turn: its reply carries `apply_all_done`, not the offer, so a second yes approves nothing new (and the
 // duplicate guard would refuse it anyway). This module sends nothing itself; the person's worker claims and finishes.
+import { lastPromptRow } from "./apply_last_word.ts";
 import { batchHoldBack, hashTag, screenedOut, tapJob, type JobDeps, type JobSender, type JobView, type ListMeta } from "./telegram_jobs.ts";
 import { YES_WINDOW_MS } from "./career_apply_cards.ts";
 import { type ApplySummary, applySummary } from "./apply_status_summary.ts";
@@ -218,9 +219,8 @@ export async function applyAllYesTurn(o: ApplyAllDeps): Promise<ApplyAllResult |
 // has been stored after that row (a user turn with no assistant reply, e.g. a failed turn, also ends the offer). `admin` is a supabase client.
 // deno-lint-ignore no-explicit-any
 export async function liveOfferRow(admin: any, threadId: string): Promise<{ id: number; intent: string | null; meta: Record<string, unknown> } | null> {
-  const a = await admin.from("agent_messages").select("id,meta").eq("thread_id", threadId).eq("role", "assistant").order("id", { ascending: false }).limit(1);
-  if (a.error) throw new Error(`read the thread's last reply: ${a.error.message}`);
-  const row = a.data?.[0];
+  // A receipt, status line or digest delivered since the offer is not its last word (apply_last_word.ts).
+  const row = await lastPromptRow(admin, threadId, "id,meta");
   if (!row) return null;
   const u = await admin.from("agent_messages").select("id").eq("thread_id", threadId).eq("role", "user").gt("id", row.id).limit(1);
   if (u.error) throw new Error(`read the thread's later turns: ${u.error.message}`);

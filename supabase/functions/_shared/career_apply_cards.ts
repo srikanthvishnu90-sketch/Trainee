@@ -19,6 +19,7 @@
 //
 // WO-027: each answered line is written to the account's timeline (approved, or the reason it was not sent). A timeline
 // that cannot be written never changes the answer.
+import { lastPromptRow } from "./apply_last_word.ts";
 import { type EventStore, recordEvents } from "./agent/timeline.ts";
 import { sameCompany } from "./career_mail.ts";
 import { approvalWords, NEGATIONS } from "./approval_words.ts";
@@ -913,21 +914,12 @@ export function supabaseCardStore(admin: any): CardStore {
       return await answerGuarded(admin, userId, cardId, approve);
     },
     async lastAssistantIntent(threadId) {
-      const rows = must(
-        await admin.from("agent_messages").select("meta").eq("thread_id", threadId).eq("role", "assistant")
-          .order("id", { ascending: false }).limit(1),
-        "read the last reply",
-      );
-      return rows?.[0]?.meta?.intent ?? null;
+      // A receipt, status line or digest delivered since the card is not its last word (apply_last_word.ts).
+      return (await lastPromptRow(admin, threadId))?.meta?.intent ?? null;
     },
     async lastShownCard(threadId) {
       // The chat's "show" and the scheduled push (career_apply_card_push_for) both write the card's id as meta.card_id.
-      const rows = must(
-        await admin.from("agent_messages").select("meta").eq("thread_id", threadId).eq("role", "assistant")
-          .order("id", { ascending: false }).limit(1),
-        "read the last reply",
-      );
-      const m = rows?.[0]?.meta;
+      const m = (await lastPromptRow(admin, threadId))?.meta;
       return m?.intent === CARD_INTENT && typeof m?.card_id === "string" ? m.card_id : null;
     },
     async cardCompanies(userId, ids) {

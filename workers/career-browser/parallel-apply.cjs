@@ -949,6 +949,12 @@ async function attempt(browser, p, opts, timing) {
   // Round 5: no service worker: a worker's own requests would not pass the context's route (the guard).
   const ctx = await browser.newContext({ viewport: { width: 900, height: 1100 }, serviceWorkers: "block" });
   const page = await ctx.newPage();
+  // r13 apply lane: one attempt never holds its lane longer than its deadline. Playwright's step timeout does not cover a page
+  // script that never returns (page.evaluate has none), and under load one attempt held a lane for 17 minutes (throughput.cjs c=4
+  // p95 1,026 s; the VM's end-to-end suite stalled the same way). At the deadline the attempt's own context is closed: every
+  // pending step fails, the attempt ends not_submitted (attempt_deadline) before the click, or unknown_outcome after it, never
+  // driven again. Default 5 minutes, far above a real board's p90 (38 s in the strict run).
+  const deadline = setTimeout(() => { timing.deadline = true; ctx.close().catch(() => {}); }, opts.attemptDeadlineMs ?? 300000);
   // The answer to every request the Submit click sends that is not a GET (outcomeVerdict), counted from the instant before the click.
   const postAnswers = []; let watchPosts = false;
   page.on("response", (r) => { if (watchPosts && r.request().method() !== "GET") postAnswers.push(r.status()); });
@@ -1382,8 +1388,9 @@ async function attempt(browser, p, opts, timing) {
     if (opts.diag && e instanceof NeedsUser) e.diag = await page.evaluate(DIAG, e.field || "").catch(() => null);
     throw e;
   } finally {
+    clearTimeout(deadline);
     submitWindow = null;
-    await ctx.close();
+    await ctx.close().catch(() => {});
   }
 }
 
@@ -1415,6 +1422,8 @@ async function applyOne(browser, p, opts = {}) {
       if (t.submitClicked) return { ...out, status: "unknown_outcome", reason: e.message, ms: Date.now() - started };
       out.lastError = e.message.split("\n")[0];
       if (out.lastError === "page_load_429") break; // the portal said slow down: not asked again by this run
+      // The attempt ran out its deadline before any click: ended, not driven again by this run (a retry would hold the lane again).
+      if (t.deadline) return { ...out, status: "not_submitted", reason: "attempt_deadline", error: out.lastError, ms: Date.now() - started };
       if (n < max) await new Promise((r) => setTimeout(r, (opts.backoffMs ?? 200) * n));
     }
   }

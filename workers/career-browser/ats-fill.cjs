@@ -438,6 +438,9 @@ async function stateOf(page, d) { return (await page.evaluate(STATE, [d]))[0]; }
 async function fillText(page, d, value) {
   // A number box takes a number: an answer that is not one is handed back, not typed as something else.
   if ((d.inputType === "number" || d.inputType === "range") && !Number.isFinite(Number(String(value).trim()))) return { ok: false, reason: "answer_not_a_number" };
+  // A date box (type=date) takes only yyyy-mm-dd: any other answer is handed back as not a date, never typed (Playwright refuses it
+  // as "Malformed value", which read as a fill error: r13 strict run, Personio's Geburtsdatum and Recruitee's Startdatum).
+  if (d.inputType === "date" && !/^\d{4}-\d{2}-\d{2}$/.test(String(value).trim())) return { ok: false, reason: "answer_not_a_date" };
   // A slider (Teamtailor's 1 to 10 scale questions; answered run of 2026-11-16) cannot be typed into: the approved number is set as
   // its value with the page's own input and change events, only when it is within the slider's own min, max and step.
   if (d.inputType === "range") {

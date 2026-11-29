@@ -30,8 +30,9 @@ function textAnswer(label, kind) {
   if (/\byears?\b|how many|number of/.test(l)) return "3";
   if (/zip|postal|post code|postcode/.test(l)) return "94105";
   // A date box (often type=date, which takes only yyyy-mm-dd): an ISO date.
-  if (/birth|\bdob\b/.test(l)) return "1990-01-01";
-  if (/\bdate\b/.test(l)) return "2026-12-01";
+  // The same in the boards' languages (German Geburtsdatum / Startdatum, Spanish fecha, French date de naissance, Dutch datum).
+  if (/birth|\bdob\b|geburt|nacimiento|naissance|geboortedatum/.test(l)) return "1990-01-01";
+  if (/\bdate\b|datum|\bfecha\b|\bdata\b/.test(l)) return "2026-12-01";
   if (/start|available|notice|availability/.test(l)) return kind === "textarea" ? "Available two weeks after an offer." : "2 weeks";
   if (/\bcity\b/.test(l)) return "San Francisco";
   if (/address/.test(l)) return "1 Test Street, San Francisco, CA 94105";

@@ -22,7 +22,7 @@
 import { chooseOption, yesNoOf } from "./answer_options.ts";
 import { decodeRowQuestionType } from "./row_answer.ts";
 import { matchOption, typedFieldProblem } from "./career_apply.ts";
-import { factType, mapQuestion, NEVER_BY_TEXT, PASSWORD_COMPANION, salaryExpectationAsked, SINGLE_URL } from "./question_map.ts";
+import { factType, mapQuestion, NEVER_BY_TEXT, PASSWORD_COMPANION, salaryExpectationAsked, singleUrl } from "./question_map.ts";
 import { reusedSourceSuffix } from "./career_prepared_card.ts";
 import { readAiPolicy } from "./ai_policy.ts";
 import { checkDraft, type DraftDeps, draftEssay, draftReply, parseDraftCommand } from "./essay_draft.ts";
@@ -134,7 +134,7 @@ export function checkAnswer(q: OpenQuestion, raw: string): Check {
   if (value.length > MAX_ANSWER) return { ok: false, why: `is longer than ${MAX_ANSWER.toLocaleString("en-US")} characters` };
   // Review of #892 (B2): a link question that names a password as an optional companion keeps a single URL and nothing else;
   // anything more (a password after the link, "url / pass") is never saved, whatever redactIdentity caught.
-  if (PASSWORD_COMPANION.test(q.label) && !SINGLE_URL.test(value)) return { ok: false, why: "takes only the link; type any password on the form yourself, never in chat" };
+  if (PASSWORD_COMPANION.test(q.label) && !singleUrl(value)) return { ok: false, why: "takes only the link; type any password on the form yourself, never in chat" };
   const shared = q.key.startsWith("fact:");
   const fact = shared ? q.key.slice(5) : mapQuestion({ label: q.label, type }).fact;
   if (q.options.length) {

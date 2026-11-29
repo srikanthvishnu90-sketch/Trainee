@@ -321,6 +321,18 @@ export const RULE_COUNT = RULES.length;
 export const PASSWORD_COMPANION = /\b(?:link|url)\b[^.?]{0,120}\b(?:along with|together with) (?:a |any )?password\s*,?\s*\(?if (?:applicable|any|needed)\b/i;
 // The one answer such a question takes: a single web address and nothing else (no password, no second token).
 export const SINGLE_URL = /^https?:\/\/[^\s,;|]+$/i;
+// Review of #892, round 2: a single web address with no credential in it. A user name or password written into the address
+// (user and password before the host, joined to it by "@"), any "@", or a query/fragment part that carries a secret
+// ("?password=", "?pass=", "#pw:", "token=", "key=") is not a link the form may take: it stays asked, and is never saved or filled.
+const URL_SECRET_PART = /[?&#;/](?:pass(?:word|wd|code|phrase)?|pw|pwd|pin|token|secret|key|auth|code|otp)\s*[=:]/i;
+export function singleUrl(value: string): boolean {
+  const v = String(value ?? "").trim();
+  if (!SINGLE_URL.test(v) || v.includes("@")) return false;
+  let u: URL;
+  try { u = new URL(v); } catch { return false; }
+  if (u.username || u.password) return false;
+  return !URL_SECRET_PART.test(v.slice(v.indexOf(u.host) + u.host.length));
+}
 export const NEVER_BY_TEXT =
   /social security|\bssn\b|passport\s*(#|no\b|num|number)|driver'?s'? licen[cs]e\s*(#|no\b|num|number)|licen[cs]e\s*(#|number)|national (id|identification|identity|insurance)\b|\btax(payer)? id|\btax identification|\bitin\b|alien (registration )?number|\ba-number\b|bank account|routing number|card number|\bpassword\b(?!(?<=\b(?:link|url)\b[^.?]{0,120}\b(?:along with|together with) (?:a |any )?password)\s*,?\s*\(?if (?:applicable|any|needed)\b)|\bpin\b|social insurance|\(sin\)|^\s*sin\b(?!\s+(?:experiencia|patrocinio|visa|embargo))|\bsin\s*(#|no\b|num|number)|\b(your|enter|provide) sin\b|\bni (number|no\b)|\bnin\b|tax file number|\btfn\b|aadhaa?r|\bpan (card )?(number|no\b|#)|government[- ]issued( photo)? id|personnummer|\bcpf\b|\bcurp\b|\bpesel\b|\bnric\b|\bbsn\b|\bdni\b|\bnie\b|\bpps (number|no\b)|\b(id|identity|identification) (card |document )?(number|no\b|#)|\biban\b|sort code|account number|\bcvv\b/i;
 

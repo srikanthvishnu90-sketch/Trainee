@@ -8,7 +8,7 @@
 //                     batches need nothing; the batch is admitted against the limits up front.
 // The worker (WO-009b) fills exactly the prepared fields by name, reads each back, and classifies the outcome here.
 import { overStatedLimit } from "./length_limit.ts";
-import { answerKey, AUTH_FACTS, BIRTH_DATE, PASSWORD_COMPANION, SINGLE_URL, declineOption, FOREIGN, HONEYPOT, mapQuestion, NAMES_US, norm as normQuestion, PAY_HISTORY_ASKED, payRangeAsked, RELATIVE_PLACE, salaryExpectationAsked } from "./question_map.ts";
+import { answerKey, AUTH_FACTS, BIRTH_DATE, PASSWORD_COMPANION, singleUrl, declineOption, FOREIGN, HONEYPOT, mapQuestion, NAMES_US, norm as normQuestion, PAY_HISTORY_ASKED, payRangeAsked, RELATIVE_PLACE, salaryExpectationAsked } from "./question_map.ts";
 import { rowAnswerKey } from "./row_answer.ts";
 import { chooseOption, levelOption, usCitizenChoice, yesNoFromFact, yesNoOf } from "./answer_options.ts";
 import { type PlacePart, postingAtHome, postingCountry, postingPlaces, STATE_NAMES } from "./posting_place.ts";
@@ -742,7 +742,7 @@ export function fitsField(f: FormField, value: string, ownAnswer = false): boole
   if (typedFieldProblem(f, value)) return false;
   // Review of #892 (B2): a link question that names a password only as an optional companion takes a single URL and nothing
   // else; an answer carrying anything more (a password after the link) is never filled and stays asked.
-  if (PASSWORD_COMPANION.test(String(f.label ?? "")) && !SINGLE_URL.test(String(value).trim())) return false;
+  if (PASSWORD_COMPANION.test(String(f.label ?? "")) && !singleUrl(String(value))) return false;
   // An exact personal answer may be a terse "No" in an ordinary free-text box. Keep its words; only its explicit
   // numeric/date shape is imposed here. Derived answers still pass the semantic checks below.
   // Item 19 (owner, 2026-10-21): a box that asks for a graduation, class or end year takes only an answer that states one.

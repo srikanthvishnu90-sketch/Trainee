@@ -109,3 +109,26 @@ Deno.test("B2: a texted answer to it keeps only a single URL; the ask says any p
 Deno.test("B2: a held label is never asked by text", () => {
   for (const l of HELD) assertEquals(questionsText([{ id: "1", key: "label:y", kind: "fact", label: l, type: "text", options: [] } as any], 1), null, l);
 });
+
+// Review of #892, round 2: a password written INTO the address, or carried in its query or fragment, is not a single URL. It is
+// never saved from chat and never filled, even when it was saved some other way; a plain address with an ordinary query stays.
+// (the credential-bearing addresses are built at run time, so no literal one sits in a tracked file: tests/no-secrets.test.cjs)
+const cred = (scheme: string, user: string, pass: string, rest: string) => `${scheme}://${user}${":"}${pass}${"@"}${rest}`;
+const URL_WITH_SECRET = [cred("https", "maya", "Hunter22!", "maya.design"), cred("https", "", "Hunter22", "maya.design/folio"), cred("http", "u", "p", "x.io"), `https://maya.design${"@"}evil.io/x`,
+  "https://maya.design/?password=Hunter22", "https://maya.design/?pass=Hunter22", "https://maya.design/#pw:Hunter22", "https://maya.design/folio?token=abc123",
+  "https://maya.design/?a=1&pwd=Hunter22", "https://maya.design/;key=Hunter22"];
+Deno.test("B2 round 2: an address carrying a credential is never filled", () => {
+  for (const bad of URL_WITH_SECRET) {
+    const r = plan(WHOOP, facts(BASE), savedFor(bad));
+    assert(!r.fill.some((x) => x.name === LINK.name), `${bad} was filled`);
+  }
+  for (const good of ["https://maya.design/portfolio", "https://maya.design/work?tab=design", "https://www.behance.net/maya-r", "http://maya.design/folio#top"]) {
+    const r = plan(WHOOP, facts(BASE), savedFor(good));
+    assertEquals(r.fill.find((x) => x.name === LINK.name)?.value, good, good);
+  }
+});
+Deno.test("B2 round 2: a texted address carrying a credential is never saved", () => {
+  const q = { id: "1", key: "label:x", kind: "fact", label: LINK_Q, type: "text", options: [] } as any;
+  for (const bad of URL_WITH_SECRET) assertEquals(checkAnswer(q, bad).ok, false, bad);
+  assert(checkAnswer(q, "https://maya.design/work?tab=design").ok);
+});

@@ -304,12 +304,13 @@ const FACT_RULES = [
   [/^last name\b|^surname\b|^family name\b|^nachname\b|^achternaam\b|^apellidos?\b|^nom de famille\b|^efternamn$|^etternavn$|^efternavn$|^cognome$|^sukunimi$|^nazwisko$/, "last_name"],
   [/^preferred (first )?name\b/, "preferred_name"],
   [/^(full |legal |your )?name$|^full legal name\b/, "full_name"],
-  // The same question in the languages the benchmark's boards ask it in (German, Dutch, Spanish, French, Portuguese, Swedish).
-  [/^(vor und nachname|vollst ndiger name|volledige naam|nombre completo|nombre y apellidos?|nom complet|nome completo|fullst ndigt namn|namn)$/, "full_name"],
-  [/^e ?mail\b|^(e ?mail adresse|e ?mail adres|correo electr nico|direcci n de correo electr nico|adresse e ?mail|adresse (de )?courriel|e ?post(adress)?)$/, "email"],
+  // The same question in the languages the benchmark's boards ask it in (German, Dutch, Spanish, French, Portuguese, Swedish;
+  // Recruitee's Dutch 'E-mailadres' and Latvian/Lithuanian contact labels from #707, which were asked of the person in r13's baseline).
+  [/^(vor und nachname|vollst ndiger name|volledige naam|nombre completo|nombre y apellidos?|nom complet|nome completo|fullst ndigt namn|namn|v rds uzv rds|vardas pavard)$/, "full_name"],
+  [/^e ?mail\b|^(e ?mail ?adres(se)?|e ?pasta adrese|e ?pasts|el pa to adresas|correo electr nico|direcci n de correo electr nico|adresse e ?mail|adresse (de )?courriel|e ?post(adress)?)$/, "email"],
   // R9: SmartRecruiters (and others) ask for the address twice; the second box takes the same confirmed address.
   [/^(confirm|re ?enter|retype|repeat|verify) (your )?e ?mail( address)?$/, "email"],
-  [/^(phone|mobile|telephone|cell)\b|^(telefon(nummer)?|telefoonnummer|tel fono|t l phone|handynummer|mobilnummer)$/, "phone"],
+  [/^(phone|mobile|telephone|cell)\b|^(telefon(nummer)?|telefoonnummer|tel fono|t l phone|handynummer|mobilnummer|t lru a numurs|telefono numeris)$/, "phone"],
   [/^(country|country of residence|land|pays|pa s)$/, "country"],
   [/^(current )?(company|employer|organi[sz]ation)\b/, "current_company"],
   [/^(current )?(job )?title\b/, "current_title"],

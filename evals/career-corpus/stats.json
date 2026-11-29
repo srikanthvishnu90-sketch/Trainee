@@ -1,0 +1,1654 @@
+{
+ "intents": 14278,
+ "merged_duplicates": 13,
+ "by_family": {
+  "students": 2185,
+  "job_search": 1135,
+  "networking": 123,
+  "interviewing": 437,
+  "offers_negotiation": 308,
+  "onboarding": 132,
+  "on_the_job": 6828,
+  "career_change_upskilling": 1446,
+  "freelancing": 317,
+  "immigration_work_auth": 811,
+  "layoffs_unemployment": 202,
+  "retirement_transition": 33,
+  "admin": 321
+ },
+ "by_source": {
+  "stack_exchange_cluster": 10519,
+  "career_center_grid": 537,
+  "career_center_topic": 119,
+  "onet_dwa": 2087,
+  "onet_occupation": 1016
+ },
+ "by_capability": {
+  "chat_only": 9803,
+  "web_read": 3532,
+  "file_generation": 592,
+  "external_send_approval": 167,
+  "signed_in_account": 76,
+  "browser_act": 108
+ },
+ "by_coverage": {
+  "partial": 12101,
+  "no": 557,
+  "yes": 1620
+ },
+ "example_source": {
+  "template": 10280,
+  "model_haiku_checked": 3998
+ },
+ "family_demand": {
+  "students": {
+   "se_intents": 1882,
+   "se_questions": 15033,
+   "se_views": 53203583
+  },
+  "job_search": {
+   "se_intents": 1117,
+   "se_questions": 8923,
+   "se_views": 36754792
+  },
+  "networking": {
+   "se_intents": 114,
+   "se_questions": 903,
+   "se_views": 3230975
+  },
+  "interviewing": {
+   "se_intents": 427,
+   "se_questions": 3400,
+   "se_views": 17986825
+  },
+  "offers_negotiation": {
+   "se_intents": 302,
+   "se_questions": 2409,
+   "se_views": 9547849
+  },
+  "onboarding": {
+   "se_intents": 125,
+   "se_questions": 1006,
+   "se_views": 4077162
+  },
+  "on_the_job": {
+   "se_intents": 4734,
+   "se_questions": 37910,
+   "se_views": 160566105
+  },
+  "career_change_upskilling": {
+   "se_intents": 420,
+   "se_questions": 3355,
+   "se_views": 14122628
+  },
+  "freelancing": {
+   "se_intents": 311,
+   "se_questions": 2462,
+   "se_views": 4632161
+  },
+  "immigration_work_auth": {
+   "se_intents": 666,
+   "se_questions": 5308,
+   "se_views": 4769346
+  },
+  "layoffs_unemployment": {
+   "se_intents": 88,
+   "se_questions": 691,
+   "se_views": 3737610
+  },
+  "retirement_transition": {
+   "se_intents": 24,
+   "se_questions": 181,
+   "se_views": 424073
+  },
+  "admin": {
+   "se_intents": 309,
+   "se_questions": 2462,
+   "se_views": 11086743
+  }
+ },
+ "sub_family_demand": [
+  {
+   "family": "on_the_job",
+   "sub_family": "research-writing-and-publishing",
+   "level": "partial",
+   "se_questions": 13914,
+   "se_views": 44637915,
+   "intents": 1727
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "workplace-communication",
+   "level": "partial",
+   "se_questions": 2565,
+   "se_views": 21026915,
+   "intents": 323
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "colleague-conflict-and-politics",
+   "level": "partial",
+   "se_questions": 2925,
+   "se_views": 16397952,
+   "intents": 366
+  },
+  {
+   "family": "job_search",
+   "sub_family": "resume-and-cv",
+   "level": "yes",
+   "se_questions": 2341,
+   "se_views": 13354425,
+   "intents": 294
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "manager-relationship",
+   "level": "partial",
+   "se_questions": 2674,
+   "se_views": 12148703,
+   "intents": 335
+  },
+  {
+   "family": "interviewing",
+   "sub_family": "interview-prep-general",
+   "level": "yes",
+   "se_questions": 2175,
+   "se_views": 11356652,
+   "intents": 275
+  },
+  {
+   "family": "students",
+   "sub_family": "homework-exams-grades",
+   "level": "no",
+   "se_questions": 1928,
+   "se_views": 11023077,
+   "intents": 369
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "hours-leave-and-remote-work",
+   "level": "partial",
+   "se_questions": 1660,
+   "se_views": 10849390,
+   "intents": 208
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "ethics-policy-and-contracts",
+   "level": "partial",
+   "se_questions": 2090,
+   "se_views": 10194901,
+   "intents": 262
+  },
+  {
+   "family": "students",
+   "sub_family": "phd-progress-and-quitting",
+   "level": "partial",
+   "se_questions": 1919,
+   "se_views": 9079969,
+   "intents": 240
+  },
+  {
+   "family": "career_change_upskilling",
+   "sub_family": "resigning-and-leaving",
+   "level": "partial",
+   "se_questions": 1352,
+   "se_views": 8705757,
+   "intents": 169
+  },
+  {
+   "family": "job_search",
+   "sub_family": "academic-job-market",
+   "level": "partial",
+   "se_questions": 2203,
+   "se_views": 8036905,
+   "intents": 276
+  },
+  {
+   "family": "students",
+   "sub_family": "grad-school-admissions",
+   "level": "partial",
+   "se_questions": 3121,
+   "se_views": 7549349,
+   "intents": 389
+  },
+  {
+   "family": "admin",
+   "sub_family": "references-and-recommendations",
+   "level": "partial",
+   "se_questions": 1666,
+   "se_views": 7100019,
+   "intents": 211
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "research-practice-and-grants",
+   "level": "partial",
+   "se_questions": 3390,
+   "se_views": 7056365,
+   "intents": 424
+  },
+  {
+   "family": "job_search",
+   "sub_family": "applying-and-hiring-process",
+   "level": "yes",
+   "se_questions": 2221,
+   "se_views": 6970835,
+   "intents": 280
+  },
+  {
+   "family": "students",
+   "sub_family": "thesis-and-dissertation",
+   "level": "partial",
+   "se_questions": 1924,
+   "se_views": 6931401,
+   "intents": 241
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "raises-and-promotions",
+   "level": "partial",
+   "se_questions": 1432,
+   "se_views": 6838424,
+   "intents": 180
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "teaching-and-grading",
+   "level": "partial",
+   "se_questions": 1387,
+   "se_views": 6626485,
+   "intents": 174
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "managing-and-leading-people",
+   "level": "partial",
+   "se_questions": 1348,
+   "se_views": 6008943,
+   "intents": 171
+  },
+  {
+   "family": "students",
+   "sub_family": "advisor-relationship",
+   "level": "partial",
+   "se_questions": 1652,
+   "se_views": 5112599,
+   "intents": 207
+  },
+  {
+   "family": "students",
+   "sub_family": "majors-degrees-and-programs",
+   "level": "partial",
+   "se_questions": 1265,
+   "se_views": 4932896,
+   "intents": 259
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "workload-stress-and-productivity",
+   "level": "partial",
+   "se_questions": 972,
+   "se_views": 4172640,
+   "intents": 122
+  },
+  {
+   "family": "onboarding",
+   "sub_family": "first-days-and-weeks",
+   "level": "partial",
+   "se_questions": 864,
+   "se_views": 3559254,
+   "intents": 112
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "culture-dress-and-office-life",
+   "level": "partial",
+   "se_questions": 637,
+   "se_views": 3520484,
+   "intents": 80
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work-tech-and-projects",
+   "level": "partial",
+   "se_questions": 1083,
+   "se_views": 3502004,
+   "intents": 136
+  },
+  {
+   "family": "students",
+   "sub_family": "academic-life-general",
+   "level": "partial",
+   "se_questions": 968,
+   "se_views": 3108100,
+   "intents": 121
+  },
+  {
+   "family": "interviewing",
+   "sub_family": "technical-and-case-interviews",
+   "level": "yes",
+   "se_questions": 683,
+   "se_views": 2949941,
+   "intents": 89
+  },
+  {
+   "family": "job_search",
+   "sub_family": "recruiters-and-agencies",
+   "level": "partial",
+   "se_questions": 705,
+   "se_views": 2949367,
+   "intents": 89
+  },
+  {
+   "family": "students",
+   "sub_family": "internships",
+   "level": "yes",
+   "se_questions": 1025,
+   "se_views": 2784463,
+   "intents": 134
+  },
+  {
+   "family": "offers_negotiation",
+   "sub_family": "accept-decline-or-rescind",
+   "level": "yes",
+   "se_questions": 589,
+   "se_views": 2779929,
+   "intents": 74
+  },
+  {
+   "family": "offers_negotiation",
+   "sub_family": "negotiating-salary-and-terms",
+   "level": "yes",
+   "se_questions": 722,
+   "se_views": 2753219,
+   "intents": 92
+  },
+  {
+   "family": "offers_negotiation",
+   "sub_family": "evaluating-offers",
+   "level": "yes",
+   "se_questions": 802,
+   "se_views": 2417955,
+   "intents": 103
+  },
+  {
+   "family": "admin",
+   "sub_family": "background-checks-and-records",
+   "level": "partial",
+   "se_questions": 294,
+   "se_views": 2352853,
+   "intents": 39
+  },
+  {
+   "family": "layoffs_unemployment",
+   "sub_family": "fired-or-terminated",
+   "level": "partial",
+   "se_questions": 397,
+   "se_views": 2316508,
+   "intents": 50
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "general-workplace",
+   "level": "partial",
+   "se_questions": 617,
+   "se_views": 2316082,
+   "intents": 78
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "performance-and-feedback",
+   "level": "partial",
+   "se_questions": 469,
+   "se_views": 2249662,
+   "intents": 61
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "rights-discrimination-harassment",
+   "level": "partial",
+   "se_questions": 599,
+   "se_views": 2218731,
+   "intents": 75
+  },
+  {
+   "family": "job_search",
+   "sub_family": "search-strategy",
+   "level": "yes",
+   "se_questions": 570,
+   "se_views": 2212369,
+   "intents": 82
+  },
+  {
+   "family": "career_change_upskilling",
+   "sub_family": "career-direction",
+   "level": "partial",
+   "se_questions": 678,
+   "se_views": 2174566,
+   "intents": 87
+  },
+  {
+   "family": "networking",
+   "sub_family": "linkedin-and-online-presence",
+   "level": "partial",
+   "se_questions": 500,
+   "se_views": 1916557,
+   "intents": 63
+  },
+  {
+   "family": "career_change_upskilling",
+   "sub_family": "learning-skills-and-certifications",
+   "level": "partial",
+   "se_questions": 660,
+   "se_views": 1811711,
+   "intents": 87
+  },
+  {
+   "family": "admin",
+   "sub_family": "pay-tax-and-expenses",
+   "level": "partial",
+   "se_questions": 502,
+   "se_views": 1633871,
+   "intents": 66
+  },
+  {
+   "family": "students",
+   "sub_family": "funding-scholarships-fees",
+   "level": "partial",
+   "se_questions": 748,
+   "se_views": 1553540,
+   "intents": 94
+  },
+  {
+   "family": "interviewing",
+   "sub_family": "behavioral-and-tough-questions",
+   "level": "yes",
+   "se_questions": 237,
+   "se_views": 1531936,
+   "intents": 32
+  },
+  {
+   "family": "immigration_work_auth",
+   "sub_family": "permanent-residence",
+   "level": "partial",
+   "se_questions": 1437,
+   "se_views": 1513197,
+   "intents": 179
+  },
+  {
+   "family": "offers_negotiation",
+   "sub_family": "benefits-equity-and-contracts",
+   "level": "partial",
+   "se_questions": 248,
+   "se_views": 1435003,
+   "intents": 32
+  },
+  {
+   "family": "freelancing",
+   "sub_family": "contracting-for-companies",
+   "level": "partial",
+   "se_questions": 488,
+   "se_views": 1300036,
+   "intents": 61
+  },
+  {
+   "family": "interviewing",
+   "sub_family": "after-the-interview",
+   "level": "yes",
+   "se_questions": 158,
+   "se_views": 1194328,
+   "intents": 21
+  },
+  {
+   "family": "job_search",
+   "sub_family": "cover-letters-and-portfolios",
+   "level": "yes",
+   "se_questions": 282,
+   "se_views": 1170500,
+   "intents": 38
+  },
+  {
+   "family": "freelancing",
+   "sub_family": "invoicing-and-getting-paid",
+   "level": "partial",
+   "se_questions": 362,
+   "se_views": 1124488,
+   "intents": 47
+  },
+  {
+   "family": "immigration_work_auth",
+   "sub_family": "work-visas",
+   "level": "partial",
+   "se_questions": 1194,
+   "se_views": 1118954,
+   "intents": 150
+  },
+  {
+   "family": "job_search",
+   "sub_family": "rejection-and-ghosting",
+   "level": "yes",
+   "se_questions": 269,
+   "se_views": 1104466,
+   "intents": 34
+  },
+  {
+   "family": "interviewing",
+   "sub_family": "interview-logistics",
+   "level": "partial",
+   "se_questions": 147,
+   "se_views": 953968,
+   "intents": 20
+  },
+  {
+   "family": "networking",
+   "sub_family": "mentors-events-and-alumni",
+   "level": "yes",
+   "se_questions": 278,
+   "se_views": 854502,
+   "intents": 39
+  },
+  {
+   "family": "career_change_upskilling",
+   "sub_family": "academia-to-industry",
+   "level": "partial",
+   "se_questions": 346,
+   "se_views": 827471,
+   "intents": 44
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "mistakes-and-accountability",
+   "level": "partial",
+   "se_questions": 148,
+   "se_views": 800509,
+   "intents": 19
+  },
+  {
+   "family": "layoffs_unemployment",
+   "sub_family": "laid-off",
+   "level": "partial",
+   "se_questions": 160,
+   "se_views": 736442,
+   "intents": 24
+  },
+  {
+   "family": "immigration_work_auth",
+   "sub_family": "student-visas-opt-cpt",
+   "level": "partial",
+   "se_questions": 720,
+   "se_views": 686965,
+   "intents": 90
+  },
+  {
+   "family": "freelancing",
+   "sub_family": "pricing-and-rates",
+   "level": "partial",
+   "se_questions": 281,
+   "se_views": 677747,
+   "intents": 37
+  },
+  {
+   "family": "students",
+   "sub_family": "undergrad-research",
+   "level": "partial",
+   "se_questions": 343,
+   "se_views": 675133,
+   "intents": 43
+  },
+  {
+   "family": "layoffs_unemployment",
+   "sub_family": "severance",
+   "level": "partial",
+   "se_questions": 107,
+   "se_views": 658791,
+   "intents": 16
+  },
+  {
+   "family": "job_search",
+   "sub_family": "relocation-and-remote-search",
+   "level": "partial",
+   "se_questions": 263,
+   "se_views": 630595,
+   "intents": 33
+  },
+  {
+   "family": "career_change_upskilling",
+   "sub_family": "switching-fields",
+   "level": "partial",
+   "se_questions": 319,
+   "se_views": 603123,
+   "intents": 42
+  },
+  {
+   "family": "freelancing",
+   "sub_family": "finding-clients",
+   "level": "partial",
+   "se_questions": 526,
+   "se_views": 591836,
+   "intents": 67
+  },
+  {
+   "family": "immigration_work_auth",
+   "sub_family": "general-immigration",
+   "level": "partial",
+   "se_questions": 1004,
+   "se_views": 552757,
+   "intents": 126
+  },
+  {
+   "family": "onboarding",
+   "sub_family": "probation",
+   "level": "partial",
+   "se_questions": 142,
+   "se_views": 517908,
+   "intents": 17
+  },
+  {
+   "family": "students",
+   "sub_family": "lms-and-online-courses",
+   "level": "no",
+   "se_questions": 140,
+   "se_views": 453056,
+   "intents": 78
+  },
+  {
+   "family": "immigration_work_auth",
+   "sub_family": "working-abroad-tax-and-paperwork",
+   "level": "partial",
+   "se_questions": 370,
+   "se_views": 414024,
+   "intents": 47
+  },
+  {
+   "family": "networking",
+   "sub_family": "referrals",
+   "level": "yes",
+   "se_questions": 80,
+   "se_views": 363002,
+   "intents": 11
+  },
+  {
+   "family": "job_search",
+   "sub_family": "employment-gaps-and-history",
+   "level": "partial",
+   "se_questions": 69,
+   "se_views": 325330,
+   "intents": 9
+  },
+  {
+   "family": "retirement_transition",
+   "sub_family": "retiring-and-pensions",
+   "level": "partial",
+   "se_questions": 163,
+   "se_views": 288313,
+   "intents": 25
+  },
+  {
+   "family": "freelancing",
+   "sub_family": "side-work-alongside-a-job",
+   "level": "partial",
+   "se_questions": 105,
+   "se_views": 256480,
+   "intents": 15
+  },
+  {
+   "family": "immigration_work_auth",
+   "sub_family": "sponsorship-search",
+   "level": "partial",
+   "se_questions": 261,
+   "se_views": 254330,
+   "intents": 33
+  },
+  {
+   "family": "immigration_work_auth",
+   "sub_family": "dependents-and-spouses",
+   "level": "partial",
+   "se_questions": 322,
+   "se_views": 229119,
+   "intents": 41
+  },
+  {
+   "family": "freelancing",
+   "sub_family": "contracts-and-ip",
+   "level": "partial",
+   "se_questions": 167,
+   "se_views": 189823,
+   "intents": 21
+  },
+  {
+   "family": "freelancing",
+   "sub_family": "difficult-clients",
+   "level": "partial",
+   "se_questions": 160,
+   "se_views": 189607,
+   "intents": 20
+  },
+  {
+   "family": "freelancing",
+   "sub_family": "business-setup-and-taxes",
+   "level": "partial",
+   "se_questions": 158,
+   "se_views": 172229,
+   "intents": 21
+  },
+  {
+   "family": "offers_negotiation",
+   "sub_family": "multiple-offers-and-deadlines",
+   "level": "yes",
+   "se_questions": 48,
+   "se_views": 161743,
+   "intents": 7
+  },
+  {
+   "family": "retirement_transition",
+   "sub_family": "older-worker-search",
+   "level": "partial",
+   "se_questions": 18,
+   "se_views": 135760,
+   "intents": 5
+  },
+  {
+   "family": "freelancing",
+   "sub_family": "general-freelancing",
+   "level": "partial",
+   "se_questions": 215,
+   "se_views": 129915,
+   "intents": 27
+  },
+  {
+   "family": "networking",
+   "sub_family": "outreach-and-cold-contact",
+   "level": "yes",
+   "se_questions": 45,
+   "se_views": 96914,
+   "intents": 10
+  },
+  {
+   "family": "layoffs_unemployment",
+   "sub_family": "unemployment-benefits",
+   "level": "no",
+   "se_questions": 27,
+   "se_views": 25869,
+   "intents": 110
+  },
+  {
+   "family": "admin",
+   "sub_family": "career-records",
+   "level": "yes",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 5
+  },
+  {
+   "family": "career_change_upskilling",
+   "sub_family": "explore-an-occupation",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 1016
+  },
+  {
+   "family": "career_change_upskilling",
+   "sub_family": "returning-to-work",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 1
+  },
+  {
+   "family": "freelancing",
+   "sub_family": "gig-work",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 1
+  },
+  {
+   "family": "immigration_work_auth",
+   "sub_family": "country-work-routes",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 45
+  },
+  {
+   "family": "immigration_work_auth",
+   "sub_family": "us-work-authorization-types",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 100
+  },
+  {
+   "family": "layoffs_unemployment",
+   "sub_family": "health-coverage",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 2
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: analyzing data or information",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 74
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: assisting and caring for others",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 72
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: coaching and developing others",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 7
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: communicating with people outside the organization",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 24
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: communicating with supervisors, peers, or subordinates",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 86
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: controlling machines and processes",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 58
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: developing objectives and strategies",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 25
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: documenting/recording information",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 113
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: establishing and maintaining interpersonal relationships",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 5
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: estimating the quantifiable characteristics of products, events, or information",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 34
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: evaluating information to determine compliance with standards",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 20
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: getting information",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 111
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: guiding, directing, and motivating subordinates",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 128
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: handling and moving objects",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 271
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: identifying objects, actions, and events",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 14
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: inspecting equipment, structures, or materials",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 107
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: interpreting the meaning of information for others",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 22
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: judging the qualities of objects, services, or people",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 45
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: making decisions and solving problems",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 67
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: monitoring and controlling resources",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 35
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: monitoring processes, materials, or surroundings",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 94
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: operating vehicles, mechanized devices, or equipment",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 14
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: organizing, planning, and prioritizing work",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 13
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: performing administrative activities",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 35
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: performing for or working directly with the public",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 14
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: performing general physical activities",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 126
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: processing information",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 31
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: providing consultation and advice to others",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 61
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: repairing and maintaining mechanical equipment",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 62
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: resolving conflicts and negotiating with others",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 19
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: scheduling work and activities",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 14
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: selling or influencing others",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 19
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: staffing organizational units",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 11
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: thinking creatively",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 147
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: training and teaching others",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 59
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: updating and using relevant knowledge",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 23
+  },
+  {
+   "family": "on_the_job",
+   "sub_family": "doing-the-work: working with computers",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 27
+  },
+  {
+   "family": "onboarding",
+   "sub_family": "start-date-paperwork",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 3
+  },
+  {
+   "family": "retirement_transition",
+   "sub_family": "encore-careers",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 3
+  },
+  {
+   "family": "students",
+   "sub_family": "school-planning",
+   "level": "partial",
+   "se_questions": 0,
+   "se_views": 0,
+   "intents": 10
+  }
+ ],
+ "top_50_by_views": [
+  {
+   "rank": 1,
+   "id": "ci-JOB-d564dccee6",
+   "family": "job_search",
+   "label": "List language skills and proficiency levels on resume",
+   "views": 1797869,
+   "questions": 7,
+   "coverage": "yes",
+   "capability": "file_generation"
+  },
+  {
+   "rank": 2,
+   "id": "ci-STU-aba41324f8",
+   "family": "students",
+   "label": "Clarify degree level terms for academic credentials",
+   "views": 1628406,
+   "questions": 587,
+   "coverage": "partial",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 3,
+   "id": "ci-OTJ-303c3f95b2",
+   "family": "on_the_job",
+   "label": "Write a sick day notice to my manager",
+   "views": 1487240,
+   "questions": 30,
+   "coverage": "partial",
+   "capability": "external_send_approval"
+  },
+  {
+   "rank": 4,
+   "id": "ci-OTJ-de7974d0c1",
+   "family": "on_the_job",
+   "label": "Handle farewell gestures and demotion requests gracefully",
+   "views": 1262491,
+   "questions": 385,
+   "coverage": "partial",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 5,
+   "id": "ci-OTJ-1af28d0e05",
+   "family": "on_the_job",
+   "label": "Set up a professional email address and signature",
+   "views": 818578,
+   "questions": 9,
+   "coverage": "partial",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 6,
+   "id": "ci-OTJ-dfddd02d9c",
+   "family": "on_the_job",
+   "label": "Decide whether to disclose automating part of my job",
+   "views": 640487,
+   "questions": 29,
+   "coverage": "partial",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 7,
+   "id": "ci-OTJ-b3bd0fded7",
+   "family": "on_the_job",
+   "label": "Word a warm farewell email to colleagues",
+   "views": 621191,
+   "questions": 16,
+   "coverage": "partial",
+   "capability": "external_send_approval"
+  },
+  {
+   "rank": 8,
+   "id": "ci-JOB-5e48f66319",
+   "family": "job_search",
+   "label": "Decide which soft and technical skills to list",
+   "views": 619277,
+   "questions": 30,
+   "coverage": "yes",
+   "capability": "file_generation"
+  },
+  {
+   "rank": 9,
+   "id": "ci-ADM-d12a55da31",
+   "family": "admin",
+   "label": "Time giving notice after conditional job offer",
+   "views": 609487,
+   "questions": 21,
+   "coverage": "partial",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 10,
+   "id": "ci-ADM-cd916b0140",
+   "family": "admin",
+   "label": "Decide whether to list references on a resume",
+   "views": 604291,
+   "questions": 15,
+   "coverage": "partial",
+   "capability": "file_generation"
+  },
+  {
+   "rank": 11,
+   "id": "ci-OTJ-82c8276208",
+   "family": "on_the_job",
+   "label": "Politely request a status update from someone",
+   "views": 554325,
+   "questions": 5,
+   "coverage": "partial",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 12,
+   "id": "ci-STU-e5e93fb0e2",
+   "family": "students",
+   "label": "Tell apart Dr. titles for PhD and medical doctors",
+   "views": 536470,
+   "questions": 6,
+   "coverage": "partial",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 13,
+   "id": "ci-OTJ-023caefc34",
+   "family": "on_the_job",
+   "label": "Email my manager about a personal achievement",
+   "views": 521654,
+   "questions": 15,
+   "coverage": "partial",
+   "capability": "external_send_approval"
+  },
+  {
+   "rank": 14,
+   "id": "ci-JOB-dd21360f51",
+   "family": "job_search",
+   "label": "Answer work authorization questions on academic applications",
+   "views": 521151,
+   "questions": 10,
+   "coverage": "partial",
+   "capability": "web_read"
+  },
+  {
+   "rank": 15,
+   "id": "ci-STU-f718874e49",
+   "family": "students",
+   "label": "Limit fallout after being caught cheating",
+   "views": 510036,
+   "questions": 19,
+   "coverage": "no",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 16,
+   "id": "ci-OTJ-3c78b8365c",
+   "family": "on_the_job",
+   "label": "Start a cold email to an organization",
+   "views": 485575,
+   "questions": 16,
+   "coverage": "partial",
+   "capability": "external_send_approval"
+  },
+  {
+   "rank": 17,
+   "id": "ci-JOB-17a76851d7",
+   "family": "job_search",
+   "label": "Understand the difference between professor ranks",
+   "views": 460472,
+   "questions": 10,
+   "coverage": "partial",
+   "capability": "web_read"
+  },
+  {
+   "rank": 18,
+   "id": "ci-OTJ-ee655616d4",
+   "family": "on_the_job",
+   "label": "Gently point out a missing attachment",
+   "views": 435066,
+   "questions": 16,
+   "coverage": "partial",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 19,
+   "id": "ci-STU-856563e1c1",
+   "family": "students",
+   "label": "Compare PhD with other advanced degrees",
+   "views": 421522,
+   "questions": 9,
+   "coverage": "partial",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 20,
+   "id": "ci-CHG-cf0b655621",
+   "family": "career_change_upskilling",
+   "label": "Draft a resignation letter with correct dates",
+   "views": 420286,
+   "questions": 28,
+   "coverage": "partial",
+   "capability": "external_send_approval"
+  },
+  {
+   "rank": 21,
+   "id": "ci-OTJ-766fce5f1a",
+   "family": "on_the_job",
+   "label": "Cite a code repository in a paper",
+   "views": 412460,
+   "questions": 8,
+   "coverage": "partial",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 22,
+   "id": "ci-OTJ-14908ba799",
+   "family": "on_the_job",
+   "label": "Get papers showing up on Google Scholar profile",
+   "views": 403394,
+   "questions": 95,
+   "coverage": "partial",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 23,
+   "id": "ci-JOB-54b7ca3db1",
+   "family": "job_search",
+   "label": "Decode abbreviations and jargon in job postings",
+   "views": 393170,
+   "questions": 15,
+   "coverage": "yes",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 24,
+   "id": "ci-OTJ-651be8fcd2",
+   "family": "on_the_job",
+   "label": "Decide when to leave work sick early",
+   "views": 387641,
+   "questions": 11,
+   "coverage": "partial",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 25,
+   "id": "ci-STU-ef2899163e",
+   "family": "students",
+   "label": "Understand French doctoral student title differences",
+   "views": 379709,
+   "questions": 6,
+   "coverage": "partial",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 26,
+   "id": "ci-STU-ef806b2b6a",
+   "family": "students",
+   "label": "Grade skipped or suspicious exam answers fairly",
+   "views": 361741,
+   "questions": 25,
+   "coverage": "no",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 27,
+   "id": "ci-OTJ-df72551844",
+   "family": "on_the_job",
+   "label": "Reply politely to appreciation or apology emails",
+   "views": 359964,
+   "questions": 22,
+   "coverage": "partial",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 28,
+   "id": "ci-STU-decf9f4ff3",
+   "family": "students",
+   "label": "Judge whether a PhD fits alongside full-time work",
+   "views": 356784,
+   "questions": 6,
+   "coverage": "partial",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 29,
+   "id": "ci-JOB-e5fe911781",
+   "family": "job_search",
+   "label": "Understand OTE and pay range terms",
+   "views": 349340,
+   "questions": 9,
+   "coverage": "yes",
+   "capability": "web_read"
+  },
+  {
+   "rank": 30,
+   "id": "ci-STU-ab4c2045ed",
+   "family": "students",
+   "label": "Address a professor correctly in a letter",
+   "views": 342447,
+   "questions": 12,
+   "coverage": "partial",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 31,
+   "id": "ci-OTJ-cbdbc9c15d",
+   "family": "on_the_job",
+   "label": "Understand when a two-week notice begins",
+   "views": 341678,
+   "questions": 15,
+   "coverage": "partial",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 32,
+   "id": "ci-JOB-cf03900156",
+   "family": "job_search",
+   "label": "Vary sentence openings in a cover letter",
+   "views": 339374,
+   "questions": 10,
+   "coverage": "yes",
+   "capability": "file_generation"
+  },
+  {
+   "rank": 33,
+   "id": "ci-INT-c85f83c657",
+   "family": "interviewing",
+   "label": "Decide whether ending an interview early is rude",
+   "views": 334944,
+   "questions": 27,
+   "coverage": "yes",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 34,
+   "id": "ci-STU-f66b83692d",
+   "family": "students",
+   "label": "Decode pay grade and qualification jargon",
+   "views": 332133,
+   "questions": 6,
+   "coverage": "partial",
+   "capability": "web_read"
+  },
+  {
+   "rank": 35,
+   "id": "ci-OTJ-4859a1ae93",
+   "family": "on_the_job",
+   "label": "Follow up politely when an email goes unanswered",
+   "views": 324014,
+   "questions": 19,
+   "coverage": "partial",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 36,
+   "id": "ci-OTJ-6846bcfcc2",
+   "family": "on_the_job",
+   "label": "Request a stress-related leave of absence",
+   "views": 323622,
+   "questions": 8,
+   "coverage": "partial",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 37,
+   "id": "ci-JOB-e8cf82624d",
+   "family": "job_search",
+   "label": "Answer why I'm looking for a new job",
+   "views": 318812,
+   "questions": 10,
+   "coverage": "yes",
+   "capability": "web_read"
+  },
+  {
+   "rank": 38,
+   "id": "ci-OTJ-2efbd84562",
+   "family": "on_the_job",
+   "label": "Remind a professor about a recommendation letter",
+   "views": 318116,
+   "questions": 11,
+   "coverage": "partial",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 39,
+   "id": "ci-OTJ-56aaf60e7c",
+   "family": "on_the_job",
+   "label": "Handle emails that reached me by mistake",
+   "views": 308668,
+   "questions": 6,
+   "coverage": "partial",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 40,
+   "id": "ci-OTJ-3982ed6203",
+   "family": "on_the_job",
+   "label": "Weigh standard office hours against actual work",
+   "views": 308020,
+   "questions": 11,
+   "coverage": "partial",
+   "capability": "web_read"
+  },
+  {
+   "rank": 41,
+   "id": "ci-OTJ-9aca3824ce",
+   "family": "on_the_job",
+   "label": "Ask how someone prefers to be addressed",
+   "views": 307823,
+   "questions": 22,
+   "coverage": "partial",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 42,
+   "id": "ci-STU-0bf84d37c2",
+   "family": "students",
+   "label": "Judge whether a second PhD looks odd",
+   "views": 305468,
+   "questions": 26,
+   "coverage": "partial",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 43,
+   "id": "ci-OFR-a4dcc3a65f",
+   "family": "offers_negotiation",
+   "label": "Leave a new job early for another offer",
+   "views": 304548,
+   "questions": 12,
+   "coverage": "yes",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 44,
+   "id": "ci-OTJ-eee8c0831d",
+   "family": "on_the_job",
+   "label": "Cite slides and borrowed equations properly",
+   "views": 304494,
+   "questions": 14,
+   "coverage": "partial",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 45,
+   "id": "ci-OTJ-8a52426b59",
+   "family": "on_the_job",
+   "label": "Cite multiple sources within a single paragraph",
+   "views": 304353,
+   "questions": 20,
+   "coverage": "partial",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 46,
+   "id": "ci-FRL-9fca5637b8",
+   "family": "freelancing",
+   "label": "Raise a late direct deposit paycheck",
+   "views": 303548,
+   "questions": 9,
+   "coverage": "partial",
+   "capability": "file_generation"
+  },
+  {
+   "rank": 47,
+   "id": "ci-OTJ-8b407cdf7c",
+   "family": "on_the_job",
+   "label": "Judge whether a relationship with a former student is okay",
+   "views": 302477,
+   "questions": 68,
+   "coverage": "partial",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 48,
+   "id": "ci-INT-92e5a99506",
+   "family": "interviewing",
+   "label": "Answer questions about other job applications",
+   "views": 300367,
+   "questions": 10,
+   "coverage": "yes",
+   "capability": "chat_only"
+  },
+  {
+   "rank": 49,
+   "id": "ci-JOB-7d837662b5",
+   "family": "job_search",
+   "label": "Show submitted papers properly on a CV",
+   "views": 299342,
+   "questions": 21,
+   "coverage": "yes",
+   "capability": "file_generation"
+  },
+  {
+   "rank": 50,
+   "id": "ci-OTJ-624f3c3bc1",
+   "family": "on_the_job",
+   "label": "Handle my first peer review invitation",
+   "views": 299092,
+   "questions": 90,
+   "coverage": "partial",
+   "capability": "chat_only"
+  }
+ ]
+}

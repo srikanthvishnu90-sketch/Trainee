@@ -148,6 +148,7 @@ edge_tests=(
   tests/edge/fact-quarantine.test.ts
   tests/edge/reply-rubric.test.ts
   tests/edge/research-reply.test.ts
+  tests/edge/r13-tailor-batch.test.ts
 )
 
 portable_test_paths() {

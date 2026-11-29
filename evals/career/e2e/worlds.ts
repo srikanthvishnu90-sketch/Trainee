@@ -11,6 +11,7 @@
 //   fileHtml    the file fetch for a File page: the product's own renderer (file_kinds.ts bodyHtml) over the stored record.
 // deno-lint-ignore-file no-explicit-any
 import { bodyHtml, type FileRecord } from "../../../supabase/functions/_shared/file_kinds.ts";
+import { deflateSync } from "node:zlib";
 export { FakeGmail, type SentMail } from "../../../tests/flow/send-rail-fixture.ts";
 
 export interface AtsPost { host: string; board: string; job: string; path: string; fields: Record<string, string>; files: { name: string; filename: string; sha256: string; bytes: number }[]; confirmation_id: string; at: number }
@@ -236,22 +237,29 @@ export function stubDryRunEngine() {
   };
 }
 
-// The person's resume as the file they send (a one-page PDF of the confirmed resume's text, uncompressed): what the channel
-// keeps for the cloud when a resume file arrives (career_apply_cloud_resume_put_for), so the hosted preparation has the
-// file it sends as is. Built here; nothing in it is not in the resume text.
+// The person's resume as the file they send (a one-page PDF of the confirmed resume's text, its content stream Flate-compressed
+// as real PDF writers keep it; the product's reader reads compressed streams only): what the channel keeps for the cloud when
+// a resume file arrives (career_apply_cloud_resume_put_for), so the hosted preparation has the file it sends as is. Built
+// here; nothing in it is not in the resume text.
 export function resumePdf(text: string): Uint8Array {
   const esc = (s: string) => s.replace(/[^\x20-\x7e]/g, "?").replace(/([\\()])/g, "\\$1");
   const lines = text.split("\n").slice(0, 60);
-  const stream = `BT /F1 9 Tf 40 760 Td 11 TL ${lines.map((l) => `(${esc(l)}) '`).join(" ")} ET`;
-  const objs = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
-    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
-  let out = "%PDF-1.4\n";
+  const stream = deflateSync(new TextEncoder().encode(`BT /F1 9 Tf 40 760 Td 11 TL ${lines.map((l) => `(${esc(l)}) '`).join(" ")} ET`));
+  const enc = new TextEncoder(), parts: Uint8Array[] = [];
+  let len = 0;
+  const put = (b: Uint8Array | string) => { const u = typeof b === "string" ? enc.encode(b) : b; parts.push(u); len += u.length; };
+  const objs: (string | Uint8Array)[][] = [["<< /Type /Catalog /Pages 2 0 R >>"], ["<< /Type /Pages /Kids [3 0 R] /Count 1 >>"],
+    ["<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>"],
+    [`<< /Length ${stream.length} /Filter /FlateDecode >>\nstream\n`, new Uint8Array(stream), "\nendstream"], ["<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]];
+  put("%PDF-1.4\n");
   const offs: number[] = [];
-  objs.forEach((o, i) => { offs.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
-  const x = out.length;
-  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offs.map((n) => `${String(n).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`;
-  return new TextEncoder().encode(out);
+  objs.forEach((o, i) => { offs.push(len); put(`${i + 1} 0 obj\n`); o.forEach(put); put("\nendobj\n"); });
+  const x = len;
+  put(`xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offs.map((n) => `${String(n).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`);
+  const out = new Uint8Array(len);
+  let k = 0;
+  for (const p of parts) { out.set(p, k); k += p.length; }
+  return out;
 }
 
 // What the eval's person answers when Trainee texts them a question the form asks (R9-F): their own words, from the

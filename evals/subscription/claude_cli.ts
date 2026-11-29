@@ -114,7 +114,19 @@ export const isolated = (tools: string): string[] => ["-p", "--tools", tools, "-
 export const BASE: readonly string[] = isolated("");
 // One CLI call. stdout is read line by line as it streams: the init event names the call's apiKeySource; one other than
 // "none" kills the child at once (before the CLI sends a model request) and refuses the call, whatever preflight saw.
-export async function runCli(args: string[], stdin: string): Promise<{ code: number; out: string; err: string; result: any }> {
+// CLAUDE_CLI_MAX_STREAMS=<n>: at most n CLI calls at once in this process (the subscription is shared by other runs; unset:
+// no limit, as before). Calls past the limit wait their turn in order.
+// A value that is not a whole number above 0 ("0", "-1", "x") is the default, no limit; never a limit nothing can pass.
+const MAX_STREAMS = (() => { const n = Math.floor(Number(Deno.env.get("CLAUDE_CLI_MAX_STREAMS") ?? "")); return Number.isFinite(n) && n > 0 ? n : Infinity; })();
+let running = 0;
+const waiting: (() => void)[] = [];
+async function slot<T>(f: () => Promise<T>): Promise<T> {
+  // A finished call hands its slot straight to the next waiter, so no new caller slips in between.
+  if (running >= MAX_STREAMS) await new Promise<void>((r) => waiting.push(r)); else running++;
+  try { return await f(); } finally { const next = waiting.shift(); if (next) next(); else running--; }
+}
+export function runCli(args: string[], stdin: string): Promise<{ code: number; out: string; err: string; result: any }> { return slot(() => runCliNow(args, stdin)); }
+async function runCliNow(args: string[], stdin: string): Promise<{ code: number; out: string; err: string; result: any }> {
   refuseCi();
   const p = new Deno.Command("claude", { args: [...args, "--output-format", "stream-json", "--verbose"], cwd: emptyDir(), env: childEnv(), clearEnv: true, stdin: "piped", stdout: "piped", stderr: "piped" }).spawn();
   const errText = new Response(p.stderr).text();

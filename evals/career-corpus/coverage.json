@@ -1,0 +1,1249 @@
+{
+ "how": "Grep-checked map (build/coverage_map.py); each evidence path and symbol is verified at build time. Intent level: sub-family override, else family; an intent needing an account rail Trainee lacks is 'no'.",
+ "repo_commit": "9e86d67df052dfddf9a15e0186a63c70d97a2c5b",
+ "families": {
+  "students": {
+   "description": "School, LMS and homework, majors, grad admissions, research as a student, internships",
+   "level": "partial",
+   "note": "Career side of school is covered (stage playbooks, internship search). No LMS connector, no coursework help flow.",
+   "evidence": [
+    "supabase/functions/_shared/agent/knowledge/playbooks/stage-freshman.md",
+    "supabase/functions/_shared/agent/knowledge/playbooks/stage-grad-student.md",
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"search_jobs\"",
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"research_career_question\"",
+    "supabase/functions/_shared/agent/research/advice.ts :: researchAdvice"
+   ],
+   "intents": 2185,
+   "intents_by_coverage": {
+    "partial": 1604,
+    "no": 447,
+    "yes": 134
+   },
+   "sub_families": {
+    "academic-life-general": {
+     "intents": 121,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 121
+     }
+    },
+    "advisor-relationship": {
+     "intents": 207,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 207
+     }
+    },
+    "funding-scholarships-fees": {
+     "intents": 94,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 94
+     }
+    },
+    "grad-school-admissions": {
+     "intents": 389,
+     "level": "partial",
+     "note": "Grad-vs-job playbook and essay drafting; no program search.",
+     "evidence": [
+      "supabase/functions/_shared/agent/knowledge/playbooks/choose-grad-school-vs-job.md",
+      "supabase/functions/_shared/essay_draft.ts"
+     ],
+     "intents_by_coverage": {
+      "partial": 389
+     }
+    },
+    "homework-exams-grades": {
+     "intents": 369,
+     "level": "no",
+     "note": "No coursework or tutoring flow; out of the career brain's tool set.",
+     "evidence": [],
+     "intents_by_coverage": {
+      "no": 369
+     }
+    },
+    "internships": {
+     "intents": 134,
+     "level": "yes",
+     "note": "Internship search and apply use the job-search rails.",
+     "evidence": [
+      "supabase/functions/_shared/agent/career_tools.ts :: name: \"search_jobs\"",
+      "supabase/functions/_shared/agent/career_tools.ts :: name: \"queue_applications\"",
+      "supabase/functions/_shared/agent/knowledge/playbooks/stage-sophomore.md"
+     ],
+     "intents_by_coverage": {
+      "yes": 134
+     }
+    },
+    "lms-and-online-courses": {
+     "intents": 78,
+     "level": "no",
+     "note": "No Canvas/Blackboard/Moodle OAuth connector; Google scopes are Gmail and profile only.",
+     "evidence": [
+      "supabase/functions/_shared/google_scopes.ts :: gmail.readonly"
+     ],
+     "intents_by_coverage": {
+      "no": 78
+     }
+    },
+    "majors-degrees-and-programs": {
+     "intents": 259,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 259
+     }
+    },
+    "phd-progress-and-quitting": {
+     "intents": 240,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 240
+     }
+    },
+    "school-planning": {
+     "intents": 10,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 10
+     }
+    },
+    "thesis-and-dissertation": {
+     "intents": 241,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 241
+     }
+    },
+    "undergrad-research": {
+     "intents": 43,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 43
+     }
+    }
+   }
+  },
+  "job_search": {
+   "description": "Finding roles, resumes and CVs, applications, recruiters, academic job market, gaps, relocation",
+   "level": "yes",
+   "note": "Search, alerts, tailoring, mass apply with per-payload approval, tracking, application mail.",
+   "evidence": [
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"search_jobs\"",
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"queue_applications\"",
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"tailor_resume\"",
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"check_posting_open\"",
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"set_job_alerts\"",
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"track_application\"",
+    "supabase/functions/_shared/agent/capability_tools.ts :: name: \"read_application_mail\"",
+    "supabase/functions/_shared/agent/capability_tools.ts :: name: \"export_tracker\"",
+    "supabase/functions/_shared/career_apply.ts",
+    "supabase/functions/_shared/file_family.ts :: \"F-05\""
+   ],
+   "intents": 1135,
+   "intents_by_coverage": {
+    "partial": 407,
+    "yes": 728
+   },
+   "sub_families": {
+    "academic-job-market": {
+     "intents": 276,
+     "level": "partial",
+     "note": "No faculty/postdoc search sources.",
+     "evidence": [
+      "supabase/functions/_shared/agent/knowledge/playbooks/emp-research-lab.md",
+      "supabase/functions/_shared/agent/career_tools.ts :: name: \"research_career_question\"",
+      "supabase/functions/_shared/agent/research/advice.ts :: researchAdvice"
+     ],
+     "intents_by_coverage": {
+      "partial": 276
+     }
+    },
+    "applying-and-hiring-process": {
+     "intents": 280,
+     "level": "yes",
+     "intents_by_coverage": {
+      "yes": 280
+     }
+    },
+    "cover-letters-and-portfolios": {
+     "intents": 38,
+     "level": "yes",
+     "intents_by_coverage": {
+      "yes": 38
+     }
+    },
+    "employment-gaps-and-history": {
+     "intents": 9,
+     "level": "partial",
+     "note": "Playbook only.",
+     "evidence": [
+      "supabase/functions/_shared/agent/knowledge/playbooks/stage-gap-year-or-gap.md"
+     ],
+     "intents_by_coverage": {
+      "partial": 9
+     }
+    },
+    "recruiters-and-agencies": {
+     "intents": 89,
+     "level": "partial",
+     "note": "Agency list; no recruiter-message flow.",
+     "evidence": [
+      "supabase/functions/_shared/career_staffing_agencies.ts"
+     ],
+     "intents_by_coverage": {
+      "partial": 89
+     }
+    },
+    "rejection-and-ghosting": {
+     "intents": 34,
+     "level": "yes",
+     "intents_by_coverage": {
+      "yes": 34
+     }
+    },
+    "relocation-and-remote-search": {
+     "intents": 33,
+     "level": "partial",
+     "note": "Search plus playbook.",
+     "evidence": [
+      "supabase/functions/_shared/agent/knowledge/playbooks/ctx-relocation-remote.md",
+      "supabase/functions/_shared/agent/career_tools.ts :: name: \"search_jobs\""
+     ],
+     "intents_by_coverage": {
+      "partial": 33
+     }
+    },
+    "resume-and-cv": {
+     "intents": 294,
+     "level": "yes",
+     "intents_by_coverage": {
+      "yes": 294
+     }
+    },
+    "search-strategy": {
+     "intents": 82,
+     "level": "yes",
+     "intents_by_coverage": {
+      "yes": 82
+     }
+    }
+   }
+  },
+  "networking": {
+   "description": "Outreach, referrals, alumni, mentors, LinkedIn done by hand, events",
+   "level": "yes",
+   "note": "Alumni/people finding, outreach drafts, approved sends over Gmail, follow-ups, scheduling from free/busy.",
+   "evidence": [
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"draft_outreach\"",
+    "supabase/functions/_shared/agent/capability_tools.ts :: name: \"find_people\"",
+    "supabase/functions/_shared/agent/capability_tools.ts :: name: \"find_email\"",
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"verify_contacts\"",
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"referral_map\"",
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"draft_followup\"",
+    "supabase/functions/_shared/career_contact_send.ts",
+    "supabase/functions/_shared/career_calendar.ts :: CALENDAR_EVENTS_SCOPE",
+    "supabase/functions/_shared/agent/knowledge/playbooks/how-cold-email.md",
+    "supabase/functions/_shared/agent/knowledge/playbooks/how-referral-ask.md"
+   ],
+   "intents": 123,
+   "intents_by_coverage": {
+    "partial": 63,
+    "yes": 60
+   },
+   "sub_families": {
+    "linkedin-and-online-presence": {
+     "intents": 63,
+     "level": "partial",
+     "note": "Manual guidance only: LinkedIn automation is forbidden (CLAUDE.md).",
+     "evidence": [
+      "supabase/functions/_shared/agent/knowledge/playbooks/how-linkedin-manual-outreach.md"
+     ],
+     "intents_by_coverage": {
+      "partial": 63
+     }
+    },
+    "mentors-events-and-alumni": {
+     "intents": 39,
+     "level": "yes",
+     "intents_by_coverage": {
+      "yes": 39
+     }
+    },
+    "outreach-and-cold-contact": {
+     "intents": 10,
+     "level": "yes",
+     "intents_by_coverage": {
+      "yes": 10
+     }
+    },
+    "referrals": {
+     "intents": 11,
+     "level": "yes",
+     "intents_by_coverage": {
+      "yes": 11
+     }
+    }
+   }
+  },
+  "interviewing": {
+   "description": "Preparing, behavioral and technical rounds, logistics, after the interview",
+   "level": "yes",
+   "note": "Question banks, scored practice, mock plans, briefs from invites, interview hub File.",
+   "evidence": [
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"get_interview_questions\"",
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"score_interview_answer\"",
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"interview_brief\"",
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"brief_from_invite\"",
+    "supabase/functions/_shared/career_mock.ts :: export function plan",
+    "supabase/functions/_shared/agent/knowledge/playbooks/int-behavioral.md",
+    "supabase/functions/_shared/agent/knowledge/playbooks/int-technical-or-case.md",
+    "supabase/functions/_shared/file_family.ts :: \"F-13\""
+   ],
+   "intents": 437,
+   "intents_by_coverage": {
+    "yes": 417,
+    "partial": 20
+   },
+   "sub_families": {
+    "after-the-interview": {
+     "intents": 21,
+     "level": "yes",
+     "intents_by_coverage": {
+      "yes": 21
+     }
+    },
+    "behavioral-and-tough-questions": {
+     "intents": 32,
+     "level": "yes",
+     "intents_by_coverage": {
+      "yes": 32
+     }
+    },
+    "interview-logistics": {
+     "intents": 20,
+     "level": "partial",
+     "note": "Reply drafts and calendar; no reschedule flow.",
+     "evidence": [
+      "supabase/functions/_shared/agent/capability_tools.ts :: name: \"draft_email_reply\"",
+      "supabase/functions/_shared/career_calendar.ts"
+     ],
+     "intents_by_coverage": {
+      "partial": 20
+     }
+    },
+    "interview-prep-general": {
+     "intents": 275,
+     "level": "yes",
+     "intents_by_coverage": {
+      "yes": 275
+     }
+    },
+    "technical-and-case-interviews": {
+     "intents": 89,
+     "level": "yes",
+     "intents_by_coverage": {
+      "yes": 89
+     }
+    }
+   }
+  },
+  "offers_negotiation": {
+   "description": "Evaluating offers, negotiating pay and terms, accepting, declining, rescinds",
+   "level": "yes",
+   "note": "Offer reading, benchmark, comparison File, negotiation playbooks.",
+   "evidence": [
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"offer_benchmark\"",
+    "supabase/functions/_shared/career_offer.ts",
+    "supabase/functions/_shared/file_family.ts :: \"F-15\"",
+    "supabase/functions/_shared/agent/knowledge/playbooks/offer-negotiate.md",
+    "supabase/functions/_shared/agent/knowledge/playbooks/offer-multiple-and-deadlines.md"
+   ],
+   "intents": 308,
+   "intents_by_coverage": {
+    "yes": 276,
+    "partial": 32
+   },
+   "sub_families": {
+    "accept-decline-or-rescind": {
+     "intents": 74,
+     "level": "yes",
+     "intents_by_coverage": {
+      "yes": 74
+     }
+    },
+    "benefits-equity-and-contracts": {
+     "intents": 32,
+     "level": "partial",
+     "note": "Base/bonus read; equity and benefits valuation not dedicated.",
+     "evidence": [
+      "supabase/functions/_shared/career_offer.ts"
+     ],
+     "intents_by_coverage": {
+      "partial": 32
+     }
+    },
+    "evaluating-offers": {
+     "intents": 103,
+     "level": "yes",
+     "intents_by_coverage": {
+      "yes": 103
+     }
+    },
+    "multiple-offers-and-deadlines": {
+     "intents": 7,
+     "level": "yes",
+     "intents_by_coverage": {
+      "yes": 7
+     }
+    },
+    "negotiating-salary-and-terms": {
+     "intents": 92,
+     "level": "yes",
+     "intents_by_coverage": {
+      "yes": 92
+     }
+    }
+   }
+  },
+  "onboarding": {
+   "description": "Start dates, first days and weeks, probation, new-hire setup",
+   "level": "partial",
+   "note": "No onboarding playbook or flow; only generic grounded advice.",
+   "evidence": [
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"research_career_question\"",
+    "supabase/functions/_shared/agent/research/advice.ts :: researchAdvice"
+   ],
+   "intents": 132,
+   "intents_by_coverage": {
+    "partial": 132
+   },
+   "sub_families": {
+    "first-days-and-weeks": {
+     "intents": 112,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 112
+     }
+    },
+    "probation": {
+     "intents": 17,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 17
+     }
+    },
+    "start-date-paperwork": {
+     "intents": 3,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 3
+     }
+    }
+   }
+  },
+  "on_the_job": {
+   "description": "Managers, colleagues, communication, reviews, raises, managing people, workload, rights, research and teaching work, doing the work itself",
+   "level": "partial",
+   "note": "No workplace playbooks (manager, conflict, reviews, raises, managing); generic grounded advice only. No work-task tools.",
+   "evidence": [
+    "supabase/functions/_shared/agent/knowledge/playbooks/emo-overwhelm-burnout.md",
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"research_career_question\"",
+    "supabase/functions/_shared/agent/research/advice.ts :: researchAdvice"
+   ],
+   "intents": 6828,
+   "intents_by_coverage": {
+    "partial": 6828
+   },
+   "sub_families": {
+    "colleague-conflict-and-politics": {
+     "intents": 366,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 366
+     }
+    },
+    "culture-dress-and-office-life": {
+     "intents": 80,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 80
+     }
+    },
+    "doing-the-work-tech-and-projects": {
+     "intents": 136,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 136
+     }
+    },
+    "doing-the-work: analyzing data or information": {
+     "intents": 74,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 74
+     }
+    },
+    "doing-the-work: assisting and caring for others": {
+     "intents": 72,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 72
+     }
+    },
+    "doing-the-work: coaching and developing others": {
+     "intents": 7,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 7
+     }
+    },
+    "doing-the-work: communicating with people outside the organization": {
+     "intents": 24,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 24
+     }
+    },
+    "doing-the-work: communicating with supervisors, peers, or subordinates": {
+     "intents": 86,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 86
+     }
+    },
+    "doing-the-work: controlling machines and processes": {
+     "intents": 58,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 58
+     }
+    },
+    "doing-the-work: developing objectives and strategies": {
+     "intents": 25,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 25
+     }
+    },
+    "doing-the-work: documenting/recording information": {
+     "intents": 113,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 113
+     }
+    },
+    "doing-the-work: establishing and maintaining interpersonal relationships": {
+     "intents": 5,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 5
+     }
+    },
+    "doing-the-work: estimating the quantifiable characteristics of products, events, or information": {
+     "intents": 34,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 34
+     }
+    },
+    "doing-the-work: evaluating information to determine compliance with standards": {
+     "intents": 20,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 20
+     }
+    },
+    "doing-the-work: getting information": {
+     "intents": 111,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 111
+     }
+    },
+    "doing-the-work: guiding, directing, and motivating subordinates": {
+     "intents": 128,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 128
+     }
+    },
+    "doing-the-work: handling and moving objects": {
+     "intents": 271,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 271
+     }
+    },
+    "doing-the-work: identifying objects, actions, and events": {
+     "intents": 14,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 14
+     }
+    },
+    "doing-the-work: inspecting equipment, structures, or materials": {
+     "intents": 107,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 107
+     }
+    },
+    "doing-the-work: interpreting the meaning of information for others": {
+     "intents": 22,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 22
+     }
+    },
+    "doing-the-work: judging the qualities of objects, services, or people": {
+     "intents": 45,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 45
+     }
+    },
+    "doing-the-work: making decisions and solving problems": {
+     "intents": 67,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 67
+     }
+    },
+    "doing-the-work: monitoring and controlling resources": {
+     "intents": 35,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 35
+     }
+    },
+    "doing-the-work: monitoring processes, materials, or surroundings": {
+     "intents": 94,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 94
+     }
+    },
+    "doing-the-work: operating vehicles, mechanized devices, or equipment": {
+     "intents": 14,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 14
+     }
+    },
+    "doing-the-work: organizing, planning, and prioritizing work": {
+     "intents": 13,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 13
+     }
+    },
+    "doing-the-work: performing administrative activities": {
+     "intents": 35,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 35
+     }
+    },
+    "doing-the-work: performing for or working directly with the public": {
+     "intents": 14,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 14
+     }
+    },
+    "doing-the-work: performing general physical activities": {
+     "intents": 126,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 126
+     }
+    },
+    "doing-the-work: processing information": {
+     "intents": 31,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 31
+     }
+    },
+    "doing-the-work: providing consultation and advice to others": {
+     "intents": 61,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 61
+     }
+    },
+    "doing-the-work: repairing and maintaining mechanical equipment": {
+     "intents": 62,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 62
+     }
+    },
+    "doing-the-work: resolving conflicts and negotiating with others": {
+     "intents": 19,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 19
+     }
+    },
+    "doing-the-work: scheduling work and activities": {
+     "intents": 14,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 14
+     }
+    },
+    "doing-the-work: selling or influencing others": {
+     "intents": 19,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 19
+     }
+    },
+    "doing-the-work: staffing organizational units": {
+     "intents": 11,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 11
+     }
+    },
+    "doing-the-work: thinking creatively": {
+     "intents": 147,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 147
+     }
+    },
+    "doing-the-work: training and teaching others": {
+     "intents": 59,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 59
+     }
+    },
+    "doing-the-work: updating and using relevant knowledge": {
+     "intents": 23,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 23
+     }
+    },
+    "doing-the-work: working with computers": {
+     "intents": 27,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 27
+     }
+    },
+    "ethics-policy-and-contracts": {
+     "intents": 262,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 262
+     }
+    },
+    "general-workplace": {
+     "intents": 78,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 78
+     }
+    },
+    "hours-leave-and-remote-work": {
+     "intents": 208,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 208
+     }
+    },
+    "manager-relationship": {
+     "intents": 335,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 335
+     }
+    },
+    "managing-and-leading-people": {
+     "intents": 171,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 171
+     }
+    },
+    "mistakes-and-accountability": {
+     "intents": 19,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 19
+     }
+    },
+    "performance-and-feedback": {
+     "intents": 61,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 61
+     }
+    },
+    "raises-and-promotions": {
+     "intents": 180,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 180
+     }
+    },
+    "research-practice-and-grants": {
+     "intents": 424,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 424
+     }
+    },
+    "research-writing-and-publishing": {
+     "intents": 1727,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 1727
+     }
+    },
+    "rights-discrimination-harassment": {
+     "intents": 75,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 75
+     }
+    },
+    "teaching-and-grading": {
+     "intents": 174,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 174
+     }
+    },
+    "workload-stress-and-productivity": {
+     "intents": 122,
+     "level": "partial",
+     "note": "Burnout playbook.",
+     "evidence": [
+      "supabase/functions/_shared/agent/knowledge/playbooks/emo-overwhelm-burnout.md"
+     ],
+     "intents_by_coverage": {
+      "partial": 122
+     }
+    },
+    "workplace-communication": {
+     "intents": 323,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 323
+     }
+    }
+   }
+  },
+  "career_change_upskilling": {
+   "description": "Switching fields, academia to industry, learning skills and certifications, direction, leaving a job",
+   "level": "partial",
+   "note": "Changer stage playbooks and path comparison exist; no occupation database is wired (this corpus's occupations.json could be).",
+   "evidence": [
+    "supabase/functions/_shared/agent/knowledge/playbooks/stage-career-changer.md",
+    "supabase/functions/_shared/agent/knowledge/playbooks/stage-mid-career-move.md",
+    "supabase/functions/_shared/agent/knowledge/playbooks/stage-bootcamp-self-taught.md",
+    "supabase/functions/_shared/agent/knowledge/playbooks/stage-military-transition.md",
+    "supabase/functions/_shared/agent/knowledge/playbooks/stage-returning-to-work.md",
+    "supabase/functions/_shared/agent/path_comparison_tool.ts",
+    "supabase/functions/_shared/file_family.ts :: \"F-03\"",
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"research_career_question\"",
+    "supabase/functions/_shared/agent/research/advice.ts :: researchAdvice"
+   ],
+   "intents": 1446,
+   "intents_by_coverage": {
+    "partial": 1446
+   },
+   "sub_families": {
+    "academia-to-industry": {
+     "intents": 44,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 44
+     }
+    },
+    "career-direction": {
+     "intents": 87,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 87
+     }
+    },
+    "explore-an-occupation": {
+     "intents": 1016,
+     "level": "partial",
+     "note": "Answered by open research; O*NET occupation data not wired.",
+     "evidence": [
+      "supabase/functions/_shared/agent/career_tools.ts :: name: \"research_career_question\"",
+      "supabase/functions/_shared/agent/research/advice.ts :: researchAdvice"
+     ],
+     "intents_by_coverage": {
+      "partial": 1016
+     }
+    },
+    "learning-skills-and-certifications": {
+     "intents": 87,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 87
+     }
+    },
+    "resigning-and-leaving": {
+     "intents": 169,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 169
+     }
+    },
+    "returning-to-work": {
+     "intents": 1,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 1
+     }
+    },
+    "switching-fields": {
+     "intents": 42,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 42
+     }
+    }
+   }
+  },
+  "freelancing": {
+   "description": "Clients, pricing, contracts, invoicing, taxes, side work alongside a job",
+   "level": "partial",
+   "note": "Nothing dedicated: no client, pricing, invoice or contract flows; generic advice only.",
+   "evidence": [
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"research_career_question\"",
+    "supabase/functions/_shared/agent/research/advice.ts :: researchAdvice"
+   ],
+   "intents": 317,
+   "intents_by_coverage": {
+    "partial": 317
+   },
+   "sub_families": {
+    "business-setup-and-taxes": {
+     "intents": 21,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 21
+     }
+    },
+    "contracting-for-companies": {
+     "intents": 61,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 61
+     }
+    },
+    "contracts-and-ip": {
+     "intents": 21,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 21
+     }
+    },
+    "difficult-clients": {
+     "intents": 20,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 20
+     }
+    },
+    "finding-clients": {
+     "intents": 67,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 67
+     }
+    },
+    "general-freelancing": {
+     "intents": 27,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 27
+     }
+    },
+    "gig-work": {
+     "intents": 1,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 1
+     }
+    },
+    "invoicing-and-getting-paid": {
+     "intents": 47,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 47
+     }
+    },
+    "pricing-and-rates": {
+     "intents": 37,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 37
+     }
+    },
+    "side-work-alongside-a-job": {
+     "intents": 15,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 15
+     }
+    }
+   }
+  },
+  "immigration_work_auth": {
+   "description": "Work visas, student visas and OPT/CPT, sponsorship, permanent residence, dependents (information, not legal advice)",
+   "level": "partial",
+   "note": "Student and sponsorship context playbooks, firm H-1B filings in career_path_answer; no rules data per visa type.",
+   "evidence": [
+    "supabase/functions/_shared/agent/knowledge/playbooks/ctx-international-student.md",
+    "supabase/functions/_shared/agent/knowledge/playbooks/ctx-sponsorship-search.md",
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"career_path_answer\"",
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"research_career_question\"",
+    "supabase/functions/_shared/agent/research/advice.ts :: researchAdvice"
+   ],
+   "intents": 811,
+   "intents_by_coverage": {
+    "partial": 811
+   },
+   "sub_families": {
+    "country-work-routes": {
+     "intents": 45,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 45
+     }
+    },
+    "dependents-and-spouses": {
+     "intents": 41,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 41
+     }
+    },
+    "general-immigration": {
+     "intents": 126,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 126
+     }
+    },
+    "permanent-residence": {
+     "intents": 179,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 179
+     }
+    },
+    "sponsorship-search": {
+     "intents": 33,
+     "level": "partial",
+     "note": "Firm H-1B filings and playbook.",
+     "evidence": [
+      "supabase/functions/_shared/agent/knowledge/playbooks/ctx-sponsorship-search.md",
+      "supabase/functions/_shared/agent/career_tools.ts :: name: \"career_path_answer\""
+     ],
+     "intents_by_coverage": {
+      "partial": 33
+     }
+    },
+    "student-visas-opt-cpt": {
+     "intents": 90,
+     "level": "partial",
+     "note": "Context playbook.",
+     "evidence": [
+      "supabase/functions/_shared/agent/knowledge/playbooks/ctx-international-student.md"
+     ],
+     "intents_by_coverage": {
+      "partial": 90
+     }
+    },
+    "us-work-authorization-types": {
+     "intents": 100,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 100
+     }
+    },
+    "work-visas": {
+     "intents": 150,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 150
+     }
+    },
+    "working-abroad-tax-and-paperwork": {
+     "intents": 47,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 47
+     }
+    }
+   }
+  },
+  "layoffs_unemployment": {
+   "description": "Layoffs, being fired, severance, unemployment benefits, health coverage after a job",
+   "level": "partial",
+   "note": "Laid-off stage playbook; no benefits-filing, severance or COBRA flow.",
+   "evidence": [
+    "supabase/functions/_shared/agent/knowledge/playbooks/stage-laid-off.md",
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"research_career_question\"",
+    "supabase/functions/_shared/agent/research/advice.ts :: researchAdvice"
+   ],
+   "intents": 202,
+   "intents_by_coverage": {
+    "partial": 92,
+    "no": 110
+   },
+   "sub_families": {
+    "fired-or-terminated": {
+     "intents": 50,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 50
+     }
+    },
+    "health-coverage": {
+     "intents": 2,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 2
+     }
+    },
+    "laid-off": {
+     "intents": 24,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 24
+     }
+    },
+    "severance": {
+     "intents": 16,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 16
+     }
+    },
+    "unemployment-benefits": {
+     "intents": 110,
+     "level": "no",
+     "note": "Filing needs the person's state account; no flow, no state rules data.",
+     "evidence": [],
+     "intents_by_coverage": {
+      "no": 110
+     }
+    }
+   }
+  },
+  "retirement_transition": {
+   "description": "Retirement-adjacent moves: phased retirement, pensions and job choices, older-worker job search, encore careers",
+   "level": "partial",
+   "note": "Nothing dedicated; generic advice only.",
+   "evidence": [
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"research_career_question\"",
+    "supabase/functions/_shared/agent/research/advice.ts :: researchAdvice"
+   ],
+   "intents": 33,
+   "intents_by_coverage": {
+    "partial": 33
+   },
+   "sub_families": {
+    "encore-careers": {
+     "intents": 3,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 3
+     }
+    },
+    "older-worker-search": {
+     "intents": 5,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 5
+     }
+    },
+    "retiring-and-pensions": {
+     "intents": 25,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 25
+     }
+    }
+   }
+  },
+  "admin": {
+   "description": "References, background checks, recommendation letters, pay and tax paperwork, expenses, records",
+   "level": "partial",
+   "note": "Profile facts, tracker export, inbox reading, calendar, account deletion; no pay, tax or reference-list flows.",
+   "evidence": [
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"add_profile_fact\"",
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"correct_profile_fact\"",
+    "supabase/functions/_shared/agent/capability_tools.ts :: name: \"export_tracker\"",
+    "supabase/functions/_shared/agent/capability_tools.ts :: name: \"read_application_mail\"",
+    "supabase/functions/_shared/career_calendar.ts :: CALENDAR_FREEBUSY_SCOPE",
+    "supabase/functions/_shared/account_delete.ts",
+    "supabase/functions/_shared/agent/career_tools.ts :: name: \"research_career_question\"",
+    "supabase/functions/_shared/agent/research/advice.ts :: researchAdvice"
+   ],
+   "intents": 321,
+   "intents_by_coverage": {
+    "partial": 316,
+    "yes": 5
+   },
+   "sub_families": {
+    "background-checks-and-records": {
+     "intents": 39,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 39
+     }
+    },
+    "career-records": {
+     "intents": 5,
+     "level": "yes",
+     "note": "Profile facts, tracker export, deletion.",
+     "evidence": [
+      "supabase/functions/_shared/agent/capability_tools.ts :: name: \"export_tracker\"",
+      "supabase/functions/_shared/agent/career_tools.ts :: name: \"add_profile_fact\"",
+      "supabase/functions/_shared/account_delete.ts"
+     ],
+     "intents_by_coverage": {
+      "yes": 5
+     }
+    },
+    "pay-tax-and-expenses": {
+     "intents": 66,
+     "level": "partial",
+     "intents_by_coverage": {
+      "partial": 66
+     }
+    },
+    "references-and-recommendations": {
+     "intents": 211,
+     "level": "partial",
+     "note": "Advice only; no reference list or ask flow.",
+     "evidence": [
+      "supabase/functions/_shared/agent/career_tools.ts :: name: \"research_career_question\"",
+      "supabase/functions/_shared/agent/research/advice.ts :: researchAdvice"
+     ],
+     "intents_by_coverage": {
+      "partial": 211
+     }
+    }
+   }
+  }
+ },
+ "missing_capabilities": {
+  "signed_in_lms": "No LMS OAuth connector (Canvas, Blackboard, Moodle, Brightspace, Google Classroom, Schoology).",
+  "signed_in_gov": "No state unemployment or government account rail; the person signs in and files themselves."
+ }
+}

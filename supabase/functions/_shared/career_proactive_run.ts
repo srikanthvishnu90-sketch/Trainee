@@ -13,7 +13,7 @@ import { alertFits } from "./career_alert_fit.ts";
 import { freshWhenSeen } from "./career_fresh.ts";
 import type { AlertRow, AlertStore, Outbox } from "./career_alert_store.ts";
 import { interestsFromWatch } from "./career_watch_alerts.ts";
-import { planReceipts, type ReceiptRow } from "./career_apply_receipts.ts";
+import { planReceipts, receiptKey, type ReceiptRow } from "./career_apply_receipts.ts";
 import { cardFor, type Prepared } from "./career_apply_cards.ts";
 import { candidates, type Classified, classifyMail, decidedAs, draftOffer, foldEvents, fromEmployer, type MailIn, planUpdates, type StatusEvent, type TrackedApp } from "./career_mail.ts";
 import type { ReadResult } from "./career_mail_gmail.ts";
@@ -275,13 +275,16 @@ export async function runPrepareAhead(o: {
 export type ReceiptDue = ReceiptRow & { tz?: string | null; quiet_start?: number; quiet_end?: number };
 export async function runReceipts(o: { outbox: Outbox; now: number; finished: (sinceIso: string) => Promise<ReceiptDue[]>; events?: EventStore | null }): Promise<number> {
   const rows = await o.finished(new Date(o.now - 26 * 3600000).toISOString());
-  const byId = new Map(rows.map((r) => [`receipt:${r.id}`, r]));
+  const byId = new Map(rows.map((r) => [receiptKey(r), r]));
   let n = 0;
   const failed: string[] = [];
   for (const r of planReceipts(rows, o.now)) {
     try {
       const row = byId.get(r.key);
       const at = row && row.tz !== undefined ? awake(o.now, row.tz, row) : r.at;
+      // D-107: a batch's application is said in the batch's digest, not in a text of its own; its timeline entry is written when
+      // that digest is queued (batch_closeout.ts runBatchCloseouts), once, so the File page keeps its own receipt and proof.
+      if (r.batched) continue;
       if (!(await o.outbox.enqueue(r.userId, { key: r.key, kind: r.kind, text: r.text, at }))) continue;
       n++;
       await recordEvent(o.events, {
@@ -523,11 +526,15 @@ export async function runMail(o: {
     // A received email that confirms one is said once (status:confirmed:<application>); a rejection, interview or offer
     // that confirms one already has its own status text. Two that fit are asked about once, by runAsks.
     if (o.confirm && r.mails.length) {
-      for (const c of planConfirmations(r.mails, await o.confirm.queue(p.user_id))) {
+      const queue = await o.confirm.queue(p.user_id);
+      const inBatch = new Set(queue.filter((q) => q.batched).map((q) => q.id));
+      for (const c of planConfirmations(r.mails, queue)) {
         if (c.kind === "ask") { if (await o.confirm.ask(p.user_id, c)) stats.asks++; continue; }
         if ((await o.confirm.confirm(p.user_id, c)) !== "confirmed") continue;
         stats.confirmations++;
         if (c.mail_kind !== "received") continue;
+        // D-107: a batch's application is confirmed in the record now; the batch's next update digest says it, never one text each.
+        if (inBatch.has(c.id)) continue;
         const text = receiptText({ company: c.company, url: c.url, state: "confirmed", email_confirmed_at: c.mail_at, tz: p.tz ? zoneOr(p.tz) : p.tz });
         if (await o.outbox.enqueue(p.user_id, { key: `status:confirmed:${c.id}`, kind: "status", text, at, ...mb })) stats.statuses++;
       }

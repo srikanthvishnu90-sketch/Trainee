@@ -110,15 +110,28 @@ export interface ReceiptRow {
   email_confirmed_at?: string | null;
   evidence?: { page_confirmation?: boolean } | null;
   source?: string | null;
+  // r13 fix (c): set when the person took a hand-off step on this application (career_apply_jobs.handoff_done_at).
+  handoff_done_at?: string | null;
+  // D-107: the application belongs to a batch the person approved on one card; its outcome is said in that batch's digest.
+  batched?: boolean;
 }
+// The receipt's key. A hand-off's own receipt ("finish this one yourself") used receipt:<id>, once ever, so when the person
+// finished the step and the application was then sent, its final outcome had no receipt of its own (r13 fix (c), found by the
+// apply-lane audit and reproduced in tests/edge/career-apply-digest.test.ts). A final outcome after a hand-off is keyed apart.
+export const receiptKey = (r: { id: string; state: string; handoff_done_at?: string | null }) =>
+  r.state !== "needs_user" && r.handoff_done_at ? `receipt:${r.id}:after-handoff` : `receipt:${r.id}`;
+// D-107 (owner, 2026-11-29, "One digest per batch"): an application approved as part of a batch gets no text of its own; the
+// batch's one digest (batch_closeout.ts) says every outcome, with its proof, and the hand-offs waiting on the person in one list.
+// Its receipt is still recorded on the person's timeline (runReceipts), so the File page keeps each application's own proof.
 export function planReceipts(rows: ReceiptRow[], now: number) {
   return rows
     .filter((r) => (FINAL_STATES as readonly string[]).includes(r.state))
     .map((r) => ({
       userId: r.user_id,
-      key: `receipt:${r.id}`,
+      key: receiptKey(r),
       kind: "receipt" as const,
       text: receiptText(r),
       at: now,
+      batched: !!r.batched,
     }));
 }

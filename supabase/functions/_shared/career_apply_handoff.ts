@@ -42,6 +42,9 @@ export interface HandoffStore {
   yes(userId: string, id: string, cardHash: string): Promise<{ ok: boolean; why?: string }>;
   // The hand-off card this thread's last reply showed ({ id, hash }), or null.
   lastShown(threadId: string): Promise<{ id: string; hash: string } | null>;
+  // Owner, 2026-11-29 ("very very simple"): one combined card for every re-checked hand-off. Every card that reply showed, each
+  // { id, hash }; a store without it reads only lastShown.
+  lastShownAll?(threadId: string): Promise<{ id: string; hash: string }[]>;
 }
 export interface HandoffTurn { reply: string; intent: string; status: string; meta?: Record<string, unknown> }
 
@@ -75,9 +78,26 @@ export async function handoffTurn(o: { message: string; userId: string; threadId
   const yes = !!approval && (approval.scope === "batch" || approval.scope === "it");
   if (!done && !yes) return null;
   // A yes is the hand-off's only when this thread's last reply was the hand-off card (D-MS-1: a yes approves exactly what was shown).
-  const shown = yes && o.threadId ? await o.store.lastShown(o.threadId) : null;
+  const all = yes && o.threadId && o.store.lastShownAll ? await o.store.lastShownAll(o.threadId) : [];
+  const shown = yes && o.threadId ? (all.length ? all[0] : await o.store.lastShown(o.threadId)) : null;
   if (yes && !shown) return null;
   const rows = await o.store.rows(o.userId);
+  // Owner, 2026-11-29: the combined card of several re-checked hand-offs is approved by ONE yes, each by its own id and hash.
+  if (yes && all.length > 1) {
+    const lines: string[] = [];
+    let queued = 0;
+    for (const c of all) {
+      const r = rows.find((x) => x.id === c.id);
+      const what = r ? name(r) : "That application";
+      if (!r || !cardReady(r) || r.evidence.answers_card!.hash !== c.hash) { lines.push(`- ${what}: not sent; its answers on the page changed or the card is no longer current. Say done to see them again.`); continue; }
+      const res = await o.store.yes(o.userId, r.id, c.hash);
+      if (!res.ok) { lines.push(`- ${what}: not sent (${res.why ?? "refused"}).`); continue; }
+      queued++;
+      lines.push(`- ${what}: submitting exactly the answers you said yes to.`);
+    }
+    const head = queued ? `Submitting ${queued} of ${all.length}. If a page no longer holds exactly what you approved, nothing is sent for it. Their outcomes come in your batch's update.` : `Nothing was sent.`;
+    return { reply: [head, ...lines].join("\n"), intent: HANDOFF_YES_INTENT, status: queued ? "queued" : "refused" };
+  }
   if (yes && shown) {
     const r = rows.find((x) => x.id === shown.id);
     // Round 2 (review of #818): what the person can do next, as it is. A newer card on the same row: "done" shows it. A re-check
@@ -96,11 +116,33 @@ export async function handoffTurn(o: { message: string; userId: string; threadId
   }
   // "done": the card first if a re-check recorded one; else a wall waiting for the person's step; else what is still running.
   const ready = rows.filter(cardReady);
+  if (ready.length > 1) {
+    // Owner, 2026-11-29: every re-checked hand-off on one card, approved by one yes (each still bound to its own answers' hash).
+    const cards = ready.map((r) => ({ id: r.id, hash: r.evidence.answers_card!.hash! }));
+    const text = [`${ready.length} applications are re-checked and ready. These are the exact answers on each page now:`, ...ready.map((r) => cardText(r).replace(/\nNothing has been sent\. Reply yes to submit exactly this, or no to leave it\.$/, "")),
+      `Nothing has been sent. Reply yes to submit exactly these ${ready.length}, or no to leave them.`].join("\n\n");
+    return { reply: text, intent: HANDOFF_CARD_INTENT, status: "awaiting_user", meta: { handoff_card: cards[0], handoff_cards: cards } };
+  }
   if (ready.length) {
     const r = ready[0];
     return { reply: cardText(r), intent: HANDOFF_CARD_INTENT, status: "awaiting_user", meta: { handoff_card: { id: r.id, hash: r.evidence.answers_card!.hash } } };
   }
   const waiting = rows.filter(waitingStep);
+  if (waiting.length > 1) {
+    // Owner, 2026-11-29: one "done" covers every hand-off the person was sent in one list; each is re-checked, nothing is sent.
+    const lines: string[] = [];
+    let ok = 0;
+    for (const r of waiting) {
+      const res = await o.store.done(o.userId, r.id);
+      if (res.ok) { ok++; lines.push(`- ${name(r)}: re-checking.`); continue; }
+      const l = linkOf(r);
+      lines.push(res.why === "needs_extension"
+        ? `- ${name(r)}: this employer keeps that step in your own browser session, so finish it in your browser${l ? ` at ${l}` : ""}.`
+        : `- ${name(r)}: I can't re-check this one (${res.why ?? "refused"}).`);
+    }
+    return { reply: [`Thanks. I'm re-opening ${ok} of ${waiting.length} in my own browser to check your steps are done; nothing will be sent. When they're checked, say done again and I'll show you the exact answers on every page in one card.`, ...lines].join("\n"),
+      intent: HANDOFF_INTENT, status: ok ? "rechecking" : "refused" };
+  }
   if (waiting.length) {
     const r = waiting[0];
     const res = await o.store.done(o.userId, r.id);
@@ -136,6 +178,10 @@ export function supabaseHandoffStore(admin: { from(t: string): any; rpc(n: strin
     },
     async done(userId, id) { return must(await admin.rpc("career_apply_handoff_done_as", { p_user: userId, p_id: id }), "hand-off done") ?? { ok: false }; },
     async yes(userId, id, cardHash) { return must(await admin.rpc("career_apply_handoff_yes_as", { p_user: userId, p_id: id, p_card_hash: cardHash }), "hand-off yes") ?? { ok: false }; },
+    async lastShownAll(threadId) {
+      const all = (await lastPromptRow(admin, threadId))?.meta?.handoff_cards;
+      return Array.isArray(all) ? all.filter((m: any) => m && typeof m.id === "string" && typeof m.hash === "string").map((m: any) => ({ id: m.id, hash: m.hash })) : [];
+    },
     async lastShown(threadId) {
       // A receipt, status line or digest delivered since the hand-off card is not its last word (apply_last_word.ts).
       const m = (await lastPromptRow(admin, threadId))?.meta?.handoff_card;

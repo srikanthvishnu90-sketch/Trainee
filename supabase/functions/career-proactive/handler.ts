@@ -118,7 +118,7 @@ export async function handleProactive(req: Request, d: ProactiveDeps): Promise<R
   }
   if (d.finishedBatches) {
     const batches = d.finishedBatches;
-    await step("closeouts", () => runBatchCloseouts({ outbox: store, now: started, batches: async () => awake(await batches(new Date(started - 7 * 86_400_000).toISOString()), (b) => b.userId) }), (n) => { stats.closeouts = n; });
+    await step("closeouts", () => runBatchCloseouts({ outbox: store, now: started, events: d.events ? d.events() : null, batches: async () => awake(await batches(new Date(started - 7 * 86_400_000).toISOString()), (b) => b.userId) }), (n) => { stats.closeouts = n; });
   }
   if (d.readyApplications && d.pushCard) {
     const ready = d.readyApplications;

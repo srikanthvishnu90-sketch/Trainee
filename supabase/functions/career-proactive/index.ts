@@ -20,7 +20,7 @@ import { runOutreachFollowupsGated } from "../_shared/career_outreach_track.ts";
 import { runRepliesLane } from "../_shared/career_outreach_replies.ts";
 import { readerCall } from "../_shared/career_reader_model.ts";
 import { vaultRefreshWrite } from "../_shared/oauth_vault_refresh.ts";
-import { supabaseBatches } from "../_shared/batch_closeout.ts";
+import { batchedPayloads, supabaseBatches } from "../_shared/batch_closeout.ts";
 
 // The career Google grant (vault oauth_google_career_<uid>), read the same way by mail tracking and outreach.
 const grant = (admin: any): TokenDeps => ({
@@ -48,7 +48,7 @@ serve((req) => {
     recentPostings: (since) => postings.newSince(since), postingsById: (ids) => postings.getMany(ids),
     finishedApplications: async (since) => {
       // An application emailed from the chat was already said there when it went (WO-032); it gets no second receipt.
-      const { data, error } = await admin.from("career_apply_jobs").select("id,user_id,company,url,state,reason,confirmation_id,email_confirmed_at,evidence,source")
+      const { data, error } = await admin.from("career_apply_jobs").select("id,user_id,company,url,state,reason,confirmation_id,email_confirmed_at,evidence,source,payload_hash,handoff_done_at")
         .in("state", ["confirmed", "submitted_unconfirmed", "needs_user", "failed", "not_submitted", "unknown_outcome"]).gte("updated_at", since)
         .or("source.is.null,source.neq.email").limit(2000);
       if (error) throw new Error(`read finished applications: ${error.message}`);
@@ -58,9 +58,11 @@ serve((req) => {
       const prefs = await admin.from("career_alert_prefs").select("user_id,tz,prefs").in("user_id", users);
       if (prefs.error) throw new Error(`read quiet hours: ${prefs.error.message}`);
       const of = new Map((prefs.data ?? []).map((p: any) => [p.user_id, p]));
+      // D-107: an application approved on a batch card is said in that batch's digest, never a receipt text of its own.
+      const batched = await batchedPayloads(admin, data ?? [], new Date(Date.parse(since) - 14 * 86_400_000).toISOString());
       return (data ?? []).map((r: any) => {
         const p: any = of.get(r.user_id);
-        return { ...r, tz: p?.tz ?? null, quiet_start: p?.prefs?.quiet_start, quiet_end: p?.prefs?.quiet_end };
+        return { ...r, batched: batched.has(`${r.user_id}:${r.payload_hash}`), tz: p?.tz ?? null, quiet_start: p?.prefs?.quiet_start, quiet_end: p?.prefs?.quiet_end };
       });
     },
     finishedBatches: supabaseBatches(admin),

@@ -401,8 +401,10 @@ function pushWorld(rows: QuestionRow[]) {
 Deno.test("WO-032/Q1 open questions are texted once a day at most, one a text (review of #360), the rest counted", async () => {
   const w = pushWorld(Array.from({ length: 7 }, (_, i) => qrow({ id: String(i + 1) })));
   eq(await runQuestions({ now: NOW, open: async () => w.rows, push: w.push }), 1);
-  eq(w.texts[0].ids, ["1"]);
-  assert(w.texts[0].text.includes("Question 1 of 7") && w.texts[0].text.includes("I'll ask the next one after you answer this.") &&
+  // Architect amendment (D-093, owner 2026-11-16, "All at once"): the one text carries every open question, numbered (here
+  // all 7 fit), still at most 1,600 characters with no markdown. Was: ids ["1"], "Question 1 of 7", "I'll ask the next one".
+  eq(w.texts[0].ids, ["1", "2", "3", "4", "5", "6", "7"]);
+  assert(/^7 questions only you can answer/.test(w.texts[0].text) && w.rows.every((q, i) => w.texts[0].text.includes(`${i + 1}. ${q.label}`)) &&
     w.texts[0].text.length <= 1600 && !/[*_#`]/.test(w.texts[0].text), w.texts[0].text);
   eq(await runQuestions({ now: NOW, open: async () => w.rows, push: w.push }), 0, "the same day: nothing more");
   // A preparation still under way (a question in the last 10 minutes) waits until it settles.

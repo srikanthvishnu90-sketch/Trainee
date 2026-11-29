@@ -12,6 +12,7 @@
 //   "Also sent, set by the employer's page, unchanged: <names>" when the payload names page fields
 //   "The page runs a verification check (<kinds>); its token carries none of your answers" when there is one
 //   "Sends to <destination>"
+//   "Cover letter: <n> words, ..." when the payload carries a cover letter (R13; its whole text is on the File)
 //   "Cover note: <payload.cover_note.text>" when the payload carries a cover note
 //   WO-122 (D.4 6, never reused silently): a reused sensitive answer's line ends with reusedSourceSuffix, and no other does
 // What the server cannot check: which option code of a select stands for the answer shown (only the page knows); the
@@ -59,6 +60,11 @@ export function resumeCardLine(filename: string, _sha256: string, tag?: ResumeTa
     ? `Resume: ${tag.persona ?? "your base resume"}, tailored for this role`
     : `Resume: ${filename}`;
 }
+// R13: the cover letter's card line: its words, cut to fit a card line (the File shows it whole).
+export function coverLetterCardLine(cl: { text: string }): string {
+  const words = String(cl?.text ?? "").replace(/\s+/g, " ").trim().split(" ").length;
+  return `Cover letter: ${words} words, written for this role from your confirmed facts (full text on the File)`;
+}
 const VERIFY = /^The page runs a verification check \(([a-z0-9 ,._-]{1,120})\); its token carries none of your answers$/i;
 const norm = (s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim().toLowerCase();
 const BOOL_ON = new Set(["true", "on", "1", "yes", "checked"]);
@@ -101,6 +107,12 @@ export function preparedCardProblem(payload: any, lines: unknown, kept: { filena
   if (pageFields.length && next() !== `Also sent, set by the employer's page, unchanged: ${pageFields.join(", ")}`) return "the card leaves out what the page sets";
   if (L[i] !== undefined && VERIFY.test(L[i])) i++;
   if (next() !== `Sends to ${String(payload.destination ?? "")}`) return "the card does not say where it is sent";
+  // R13: a cover letter is named on the card (its full text is on the File, which the batch yes approves).
+  if (payload.cover_letter !== undefined) {
+    const cl = payload.cover_letter;
+    if (!cl || typeof cl !== "object" || typeof cl.text !== "string" || !cl.text.trim() || !/^[0-9a-f]{64}$/.test(String(cl.sha256 ?? ""))) return "the cover letter is malformed";
+    if (next() !== coverLetterCardLine(cl)) return "the card names another cover letter than the one sent";
+  }
   const note = payload.cover_note && typeof payload.cover_note === "object" ? String(payload.cover_note.text ?? "") : "";
   if (note && next() !== `Cover note: ${note}`) return "the card's cover note is not the one sent";
   if (i !== L.length) return "the card says more than the application carries";

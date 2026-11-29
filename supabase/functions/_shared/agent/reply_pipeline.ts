@@ -170,6 +170,25 @@ const PASTED = /```|^\s*>|["“][^"”\n]{40,}["”]|\bjob\s+(?:post(?:ing)?|des
 const FIRST_PERSON = /(?<![\p{L}'’])(?:i|i'm|i’m|i've|i’ve|i'd|i’d|im|ive|my|me|mine|myself)(?![\p{L}'’])/iu;
 const DENIES = /(?<![\p{L}])(?:not|no|never|none|nor|neither|don['’]?t|doesn['’]?t|didn['’]?t|haven['’]?t|hasn['’]?t|hadn['’]?t|can['’]?t|cannot|couldn['’]?t|won['’]?t|wouldn['’]?t|isn['’]?t|aren['’]?t|wasn['’]?t|weren['’]?t|lack|lacking|without|yet\s+to)(?![\p{L}])/iu;
 const OWN_CLAUSE_SPLIT = /\s*;\s*|,?\s+(?:but|though|although|however|except)\s+|,?\s+(?:and|so)\s+(?=(?:i|i'm|i’m|i've|i’ve|i'd|im|ive|my)(?![\p{L}]))/iu;
+// R13 (H022 review 3): a clause is theirs only when they are its subject and it states what they know, have or did. "Sam knows Tableau
+// and I know SQL" credits SQL alone; "Sam on my team knows Tableau, I know SQL" the same ("my team" is someone else); "I hate Tableau",
+// "I'm wondering whether to learn Tableau" and "if I learned Python I could switch fields" credit nothing: a feeling, a plan, a wish
+// or a condition states no fact of theirs. An allowlist of the shapes that state one: "I" with a verb of knowing, having or doing, or
+// "my" with a noun of their own record ("my GPA is 3.9", "my background is in reporting").
+const OWN_COMMA_SPLICE = /,\s+(?=(?:i|i'm|i’m|i've|i’ve|i'd|i’d|im|ive)\s)/iu;
+const OWN_LEAD = String.raw`^(?:(?:and|so|also|plus|but|well|yeah|yes|ok|okay|honestly|basically|actually|currently|right now|now)[,]?\s+)*`;
+const OWN_ADV = String.raw`(?:(?:also|already|really|just|mostly|mainly|actually|currently|still|even|personally|definitely|basically|recently|previously|once|both|all)\s+)*`;
+const OWN_VERB = String.raw`(?:know|knew|use|used|have|had|did|do|done|worked|work|built|build|ran|run|led|lead|managed|manage|studied|study|completed|finished|interned|intern|graduated|majored|minored|major|minor|speak|spoke|write|wrote|code|coded|program|programmed|got|earned|hold|held|own|founded|co-founded|started|created|designed|developed|analyzed|analysed|automated|taught|tutored|volunteered|spent|made|shipped|launched|handled|owned|joined|served|maintained|wrote|trained|certified|passed|won|received|ship|handle|maintain|teach|tutor|volunteer|create|design|develop|analyze|analyse|automate|launch|support|supported|report|reported|presented|present|research|researched|tested|test)`;
+const OWN_HAVE_PP = String.raw`(?:'ve|’ve|\s+have|\s+had|'d|’d)\s+${OWN_ADV}(?:been|done|worked|built|run|led|managed|studied|completed|finished|interned|used|known|had|got|gotten|earned|held|founded|started|created|designed|developed|analyzed|analysed|automated|taught|tutored|volunteered|spent|made|shipped|launched|handled|owned|joined|served|maintained|written|trained|passed|won|received|supported|reported|presented|researched|tested|taken)`;
+// (after "I'm" / "I am" / "I was": what they are, never a feeling, a wish or a plan: "I'm wondering", "I'm thinking of", "I'm learning")
+const OWN_BE_NOT = String.raw`(?:wondering|thinking|considering|planning|hoping|trying|looking|interested|curious|unsure|not|debating|deciding|torn|going|gonna|about|learning|starting|tempted|keen|eager|excited|nervous|worried|scared|afraid|confused|lost|stuck|struggling|overwhelmed|hoping|open|willing|down|game|happy|sad|tired|bored|sick|kinda|kind|sort|sorta|maybe|probably|possibly|supposed|meant|told|asked|applying|aiming|targeting|hunting|searching|seeking|dreaming|wishing|wanting|waiting)`;
+const OWN_BE = String.raw`(?:'m|’m|\s+am|\s+was|m)\s+(?!${OWN_BE_NOT}(?![\p{L}]))`;
+const OWN_CAN = String.raw`\s+can\s+(?:${OWN_VERB})`;
+const OWN_I = new RegExp(String.raw`${OWN_LEAD}(?:i|im|ive)(?:${OWN_BE}|(?:${OWN_HAVE_PP}|${OWN_CAN}|\s+${OWN_ADV}${OWN_VERB}(?:s|ed)?)(?![\p{L}]))`, "iu");
+const OWN_MY = new RegExp(String.raw`${OWN_LEAD}my\s+(?:(?:main|core|top|strongest|current|last|previous|first|only|own|day|real)\s+)*(?:skills?|experience|background|degree|major|minor|gpa|school|university|college|job|role|title|internship|internships|work|stack|strengths?|languages?|certifications?|certificates?|projects?|focus|specialty|specialities|specialties|name|email|phone|city|education|training|tools|expertise|history|resume|portfolio|classes|courses|coursework|thesis|research|startup|company|business)\s+(?:is|are|was|were|includes?|included|covers?|covered|spans?|has|had)(?![\p{L}])`, "iu");
+// (a condition, a wish, a question of whether, or a modal anywhere in the clause makes it no statement of fact: "if I learned Python …")
+const OWN_HYPOTHETICAL = /(?<![\p{L}])(?:if|whether|unless|would|could|might|should|wish|maybe|perhaps|someday|hypothetically|supposedly|want\s+to|wanna|plan\s+to|planning|hope\s+to|hoping|going\s+to|gonna|thinking\s+(?:of|about)|considering|wondering|about\s+to|need\s+to\s+learn|have\s+to\s+learn|should\s+learn|(?:hate|hated|dislike|disliked|despise|can['’]?t\s+stand|avoid|avoided|love|loved|like|liked|enjoy|enjoyed|prefer|preferred)\s)(?![\p{L}])/iu;
+export const firstPersonFact = (c: string) => !OWN_HYPOTHETICAL.test(c) && (OWN_I.test(c) || OWN_MY.test(c));
 export function ownStatements(messages: string[]): string[] {
   const out: string[] = [];
   for (const m of messages) {
@@ -178,7 +197,7 @@ export function ownStatements(messages: string[]): string[] {
     for (const x of t.split("\n").flatMap((y) => splitSentences(y))) {
       // (a question states nothing about them)
       if (!FIRST_PERSON.test(x) || /\?\s*["'”’)]*\s*$/.test(x)) continue;
-      for (const c of x.split(OWN_CLAUSE_SPLIT).map((y) => y.trim())) if (c.length > 8 && !DENIES.test(c) && !out.includes(c)) out.push(c);
+      for (const c of x.split(OWN_CLAUSE_SPLIT).flatMap((y) => y.split(OWN_COMMA_SPLICE)).map((y) => y.trim())) if (c.length > 8 && !DENIES.test(c) && firstPersonFact(c) && !out.includes(c)) out.push(c);
     }
   }
   return out;
@@ -377,6 +396,11 @@ const HIRE_DEFINITE = /(?<![\p{L}])hired\s+(?:within|by|in\s+\d|at|on)(?![\p{L}]
 const HIRE_WHEN = /(?<![\p{L}])(?:within|by|in\s+(?:\d+|a|an|one|two|three|four|five|six|a\s+few|few)\s+(?:days?|weeks?|months?|years?)|(?:next|this)\s+(?:week|month|year|quarter|spring|summer|fall|autumn|winter)|soon|right\s+away|immediately|today|tomorrow|for\s+sure|guaranteed|definitely|certainly|surely|will)(?![\p{L}])/iu;
 // (each alternative is a fixed phrase; whitespace runs are single \s+ between literal words, so no input makes it backtrack)
 const OUTCOME_THEM = /(?<![\p{L}])(?:you(?:['’]ve|\s+have|\s+had)?\s+(?:already\s+|just\s+)?(?:applied|submitted|interviewed)|got\s+(?:the|that|this)\s+(?:job|offer|role|position)|heard\s+back|reached\s+out|finalist|final\s+round|next\s+round|moving\s+(?:on\s+)?to\s+the\s+(?:next|final)|shortlisted|short-listed|selected|in\s+the\s+running|already\s+in|called\s+you|emailed\s+you|contacted\s+you|wrote\s+(?:to\s+)?you|got\s+back\s+to\s+you|offered\s+you|you\s+got\s+in)(?![\p{L}])/iu;
+// R13 (deferred from review 4 of #884): an outcome inside a clause about a time still to come, "Once you've applied, I can track it for
+// you.", "When you've heard back, tell me", "If you get the offer, …", states no outcome; it is read without that clause. A past
+// "when/after you applied" and a causal "since you've applied" still state one, and the rest of the sentence is read as before.
+const NOT_YET = /(?<![\p{L}])(?:once|when|whenever|after|as\s+soon\s+as|if|until|till|before)\s+you(?:(?:['’]ve|\s+have)\s+(?:already\s+|just\s+)?(?:applied|submitted|interviewed|heard\s+back|been\s+(?:shortlisted|selected|offered)|got(?:ten)?\s+(?:the|an?|that|this)\s+\p{L}+)|\s+(?:apply|submit|interview|hear\s+back|get\s+(?:the|an?|that|this)\s+\p{L}+|are\s+(?:shortlisted|selected|offered\s+\p{L}+)))(?:\s+(?:to|at|for|from)\s+[\p{L}\p{N}&'’ .-]{1,40}?)?(?=\s*[,;]|\s+(?:i|i['’]ll|i\s+can|we|tell|let|send|text|ping)(?![\p{L}]))/giu;
+const notYet = (t: string) => t.replace(NOT_YET, " ");
 const hireStatus = (t: string) => HIRE.test(t) && (HIRE_DEFINITE.test(t) || HIRE.test(t.replace(HIRE_MODAL, " ")) || HIRE_WHEN.test(t));
 export function saidSubject(clause: string): boolean {
   const t = stripTags(String(clause ?? "")).replace(/\*+/g, "").trim();
@@ -525,7 +549,9 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
     const b = t.trim(), w = /^[\p{L}']+/u.exec(b)?.[0] ?? "";
     return DIRECTIVE.test(w) && plainTalk(`${w.toLowerCase()}${b.slice(w.length)}`, allowed);
   };
-  const free = (t: string) => plain(t) || ownAction(t, known);
+  // (R13: an offer after a clause about a time still to come, "Once you've applied, I can track it for you.", is the offer it is; the
+  // judge still reads the whole sentence)
+  const free = (t: string) => plain(t) || ownAction(t, known) || ((u) => u !== t.trim() && /\p{L}/u.test(u) && (plain(u) || ownAction(u, known)))(notYet(t).replace(/^[\s,;]+/, "").trim());
   // S3 r12e (dev H022, s3sub 52e2025c9 p3): the person's own words are units of the check only (withSaid), never of the drafting
   // ledger, so the draft can never cite them. A sentence the draft tagged with what it could cite ("… your 2 years of reporting is the
   // closest experience to it. [E2]", the empty search's count line) was checked against that unit alone: their words were never
@@ -549,7 +575,7 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
     if (/\p{L}/u.test(text) && !own.has(text) && aboutThem(text) && hireStatus(text) && !/\?\s*["'”’)]*\s*$/.test(text)) { fail(a, b, text, "it states a hiring outcome for the person, which nothing this turn holds"); return carryPast(text); }
     // (S3 r12i, review of ad294137c: an outcome said of them in other words, "you heard back", "you got the job", "you're a finalist",
     // "you're moving to the final round", "they reached out to you", "you applied"; strictly additive: it only ever refuses a sentence)
-    if (/\p{L}/u.test(text) && !own.has(text) && aboutThem(text) && OUTCOME_THEM.test(text) && !/\?\s*["'”’)]*\s*$/.test(text)) { fail(a, b, text, "it states an outcome for the person, which nothing this turn holds"); return carryPast(text); }
+    if (/\p{L}/u.test(text) && !own.has(text) && aboutThem(text) && OUTCOME_THEM.test(notYet(text)) && !/\?\s*["'”’)]*\s*$/.test(text)) { fail(a, b, text, "it states an outcome for the person, which nothing this turn holds"); return carryPast(text); }
     if (!/\p{L}/u.test(text) || own.has(text) || noClaim(text) || personQuestion(text, allowed) || countedQuestion(text)) return carryPast(text);
     if (rec(text) === true) return carryPast(text);
     // The record's verdict comes before the plain-sentence rule: a sentence about the record that the record contradicts fails.

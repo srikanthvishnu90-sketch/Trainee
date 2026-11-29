@@ -1,4 +1,4 @@
--- Architect ruling (2026-11-16, round 2 of ag/runner-strict): the apply VM also drives Ashby (jobs.ashbyhq.com, exact host),
+-- Architect ruling (2026-11-16, round 2 of ag/runner-strict; recorded as D-103, owner approval 2026-11-29): the apply VM also drives Ashby (jobs.ashbyhq.com, exact host),
 -- which reaches the instant before Submit on 10 of 20 sampled postings once the person's answers are in (the strict bench's
 -- answered column). SmartRecruiters (DataDome) and Workday (sign-in) stay on the hand-off path. Real submission still needs the
 -- person's yes to the exact payload, as for every board. workers/career-browser/apply-vm.cjs atsOf holds the same pattern

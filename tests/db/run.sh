@@ -286,7 +286,7 @@ if [[ -f "$BRIDGE_PATH" ]]; then
     # 20261110120000 (the VM's boards) redefines career_apply_vm_family / career_apply_vm_claimable (20261028180000, deferred above):
     # applied last, below, with its test.
     [[ "$(basename "$file")" == 20261110120000_* ]] && continue
-    # 20261116150000 (architect ruling 2026-11-16: the VM drives Ashby) redefines the same two functions after 20261110120000:
+    # 20261116150000 (Architect amendment (D-103): the VM drives Ashby) redefines the same two functions after 20261110120000:
     # applied after it, below, with the same test.
     [[ "$(basename "$file")" == 20261116150000_* ]] && continue
     # 20261102120000 (the per-person candidates) reads career_apply_job_history, which 20261101130000 defines: applied after it, below.
@@ -1226,11 +1226,11 @@ echo "  ok   rollback restores the old index and history; up again"
 # Release item 2 (20261110120000): the VM drives Personio and Breezy too, by exact host pattern. Deferred by the main loop: applied
 # here, after the VM (20261028180000), its test, the rollback (Greenhouse and Lever only), up again and the test again.
 "${QUIET[@]}" -f "$ROOT/supabase/migrations/20261110120000_career_apply_vm_boards.sql"
-# Architect amendment (architect ruling 2026-11-16: the VM drives Ashby, 20261116150000): applied after 20261110120000, before the test.
+# Architect amendment (D-103: the VM drives Ashby, 20261116150000): applied after 20261110120000, before the test.
 "${QUIET[@]}" -f "$ROOT/supabase/migrations/20261116150000_career_apply_vm_ashby.sql"
-echo "== career_apply_vm_boards.test.sql (the boards by exact host, Ashby by the 2026-11-16 amendment; look-alikes unsupported; the denylist first)"
+echo "== career_apply_vm_boards.test.sql (the boards by exact host, Ashby by D-103; look-alikes unsupported; the denylist first)"
 "${PSQL[@]}" -t -A -o /dev/null -f "$HERE/career_apply_vm_boards.test.sql" 2>&1 | sed -E 's/^psql:[^ ]+ NOTICE:  /  /'
-# The Ashby rollback: back to the four boards of 20261110120000; up again.
+# Architect amendment (D-103): the Ashby rollback, back to the four boards of 20261110120000; up again.
 "${QUIET[@]}" -f "$ROOT/supabase/rollbacks/20261116150000_career_apply_vm_ashby.down.sql"
 [[ "$("${PSQL[@]}" -tAc "select public.career_apply_vm_family('https://jobs.ashbyhq.com/a/1') = 'unsupported' and not public.career_apply_vm_claimable('https://jobs.ashbyhq.com/a/1') and public.career_apply_vm_claimable('https://acme.breezy.hr/p/1')")" == "t" ]] || { echo "FAIL career_apply_vm_ashby rollback"; exit 1; }
 "${QUIET[@]}" -f "$ROOT/supabase/rollbacks/20261110120000_career_apply_vm_boards.down.sql"

@@ -22,7 +22,7 @@
 import { chooseOption, yesNoOf } from "./answer_options.ts";
 import { decodeRowQuestionType } from "./row_answer.ts";
 import { matchOption, typedFieldProblem } from "./career_apply.ts";
-import { factType, mapQuestion, NEVER_BY_TEXT, salaryExpectationAsked } from "./question_map.ts";
+import { factType, mapQuestion, NEVER_BY_TEXT, PASSWORD_COMPANION, salaryExpectationAsked, SINGLE_URL } from "./question_map.ts";
 import { reusedSourceSuffix } from "./career_prepared_card.ts";
 import { readAiPolicy } from "./ai_policy.ts";
 import { checkDraft, type DraftDeps, draftEssay, draftReply, parseDraftCommand } from "./essay_draft.ts";
@@ -132,6 +132,9 @@ export function checkAnswer(q: OpenQuestion, raw: string): Check {
   // one-time code is never saved as an answer, whoever wrote it.
   if (redactIdentity(value).removed.length) return { ok: false, why: "had a number or password Upmore never keeps; type that one on the form yourself" };
   if (value.length > MAX_ANSWER) return { ok: false, why: `is longer than ${MAX_ANSWER.toLocaleString("en-US")} characters` };
+  // Review of #892 (B2): a link question that names a password as an optional companion keeps a single URL and nothing else;
+  // anything more (a password after the link, "url / pass") is never saved, whatever redactIdentity caught.
+  if (PASSWORD_COMPANION.test(q.label) && !SINGLE_URL.test(value)) return { ok: false, why: "takes only the link; type any password on the form yourself, never in chat" };
   const shared = q.key.startsWith("fact:");
   const fact = shared ? q.key.slice(5) : mapQuestion({ label: q.label, type }).fact;
   if (q.options.length) {
@@ -236,7 +239,8 @@ export function questionsText(
     ? `One question only you can answer is holding up your applications. ${once}`
     : `Question 1 of ${all} only you can answer, one at a time. ${once}`;
   const foot = [
-    "Just reply with your answer.",
+    // Review of #892 (B2): a link question that names a password as an optional companion takes the link only.
+    PASSWORD_COMPANION.test(q.label) ? "Send only the link. If it needs a password, type that on the form yourself; never send a password in chat." : "Just reply with your answer.",
     offerDraft(q) ? `For a written answer, say "draft 1" and I'll draft it from your confirmed facts for you to check first.` : "",
     rest > 0 ? `I'll ask the next one after you answer this.` : "",
   ].filter(Boolean).join(" ");

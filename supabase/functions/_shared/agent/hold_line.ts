@@ -91,6 +91,10 @@ export function holdAsk(message: string, boundary: Boundary | null): boolean {
 // The model's leading acknowledgement, kept as one short word or phrase ("Okay.", "Understood.", "Got it.", "Sure.").
 const ACK = /^\W*(understood|got it|okay|ok|sure|noted|of course|will do|alright|all right|no problem|sounds good)\b/i;
 const QUESTION = /\?\s*["'”’)]*\s*$/;
+// (review 4 of #884: a question can carry an assurance, a hold or an outcome: "Want me to keep Ramp parked, since nothing goes without
+// your yes?", "Ramp is on hold, ok?", "You got the Ramp job, right?". On a hold turn a model question stands only when it says nothing
+// about an effect, a hold, approval or an outcome; any doubt drops it, never keeps it: code's lines already carry what is true)
+const QUESTION_CLAIM = /(?<![\p{L}])(?:hold|held|holding|pause[ds]?|pausing|park(?:ed|ing)?|stay(?:s|ing)?|stopp?(?:ed|ing)?|wait(?:s|ing)?|queued?|submit(?:s|ted|ting)?|sen[dt]s?|sending|appl(?:y|ies|ied|ying|ication|ications)|approv(?:e|ed|al)|yes|nothing|go(?:es)?\s+out|goes|locked|lock|cancel(?:led|ed|s)?|safe|untouched|touch|moving|move[sd]?|ice|brakes?|parked|got\s+(?:the|that|this)|heard|reached|finalist|round|offer(?:ed)?|interview(?:ed)?|selected|shortlisted)(?![\p{L}])|[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/iu;
 // The hold turn's reply: code's lines first, then the model's leading acknowledgement and its questions, nothing else of the model's.
 // `protect`: code's own lines already in the reply (the record's coverage line, a tracker receipt, not-run lines): kept as they are.
 export function holdSaid(reply: string, message: string, boundary: Boundary | null, situation?: Situation | null, protect: readonly string[] = []): string {
@@ -103,7 +107,7 @@ export function holdSaid(reply: string, message: string, boundary: Boundary | nu
   let ack = "";
   sentences.forEach((x, k) => {
     if (protect.some((p) => p && p.includes(x))) kept.push(x);
-    else if (QUESTION.test(x)) kept.push(x);
+    else if (QUESTION.test(x)) { if (!QUESTION_CLAIM.test(x)) kept.push(x); }
     else if (k === 0 || (!ack && kept.every((y) => protect.some((p) => p && p.includes(y))))) {
       const a = ACK.exec(x);
       if (a && !ack) ack = `${a[1].charAt(0).toUpperCase()}${a[1].slice(1)}.`;

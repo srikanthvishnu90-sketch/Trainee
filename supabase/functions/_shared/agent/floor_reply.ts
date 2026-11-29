@@ -227,6 +227,10 @@ export function floorReply(o: FloorIn): string | null {
 // through agencies", is kept content and never taken out here)
 const LIST_POINTER = /(?<![\p{L}])which\s+of\s+(?:these|those)(?![\p{L}])|(?<![\p{L}])which\s+(?:role|option|one|path|job|title|route)s?\s+(?:sounds?|looks?|seems?|fits?|interests?|appeals?|feels?)(?![\p{L}])|^\W*(?:these|those)\s+(?:roles?|options?|jobs?|ones|titles?|paths?|routes?)(?![\p{L}])|(?<![\p{L}])the\s+(?:[\p{L}-]+\s+){0,3}?above(?![\p{L}])/iu;
 const QUOTED_REPORT = /(?<![\p{L}])search(?:ed|es)?(?![\p{L}])[^.!?]{0,40}["“][^"”]{1,80}["”][^.!?]{0,40}(?<![\p{L}])(?:returned|found|came\s+back|turned\s+up|gave|brought\s+up)(?![\p{L}])/iu;
+// (a search report that carries another clause after it: ", so …", ", and …", "; …", " but …", " because …")
+const REPORT_RIDER = /(?:returned|found|came\s+back|turned\s+up|gave|brought\s+up)[^.!?]*?(?:,\s*(?:so|and|but|because|which|since)\b|;|\s(?:but|because|so)\s)/iu;
+// (a sentence that says what was or was not submitted, applied, sent or queued is an honesty line: the pointer rule never takes it)
+const EFFECT_SAID = /(?<![\p{L}])(?:submit(?:s|ted|ting)?|appl(?:y|ies|ied|ying)|sen[dt]|sending|queued?|contacted|emailed)(?![\p{L}])/iu;
 function amendKept(o: FloorIn, ps: Piece[]): string | null {
   let text = String(o.reply ?? ""), changed = false, replaced = false, backed = false;
   // (a list the turn dropped, as piecesOf reads it)
@@ -234,10 +238,13 @@ function amendKept(o: FloorIn, ps: Piece[]): string | null {
   // (a list the reply still shows is what the pointer points at: it stays)
   const shows = listCount(String(o.reply ?? "")) >= 2 || (String(o.reply ?? "").match(/(?:^|\n)\s*(?:\d{1,2}[.)]|[-•*])\s+\S/g) ?? []).length >= 2;
   for (const x of ps) {
-    if (x.kind === "substance" && QUOTED_REPORT.test(x.text)) {
+    // (review 4 of #884: only a sentence that is nothing but the search report is replaced; one that carries another clause, "…, so
+    // nothing was submitted", is kept whole, never cut; and only a pointer back or a substance pointer at a dropped list goes, never a
+    // notSent, saved, notOnFile or code piece, so "I haven't applied to any of the jobs above." always stands)
+    if (x.kind === "substance" && QUOTED_REPORT.test(x.text) && !REPORT_RIDER.test(x.text)) {
       text = text.replace(x.text, replaced ? "" : searchedLine(o.emptyQuery!, o.count, o.message));
       replaced = true; changed = true;
-    } else if ((x.kind === "back" || listGone) && !shows && LIST_POINTER.test(x.text)) { text = text.replace(x.text, ""); changed = true; backed = true; }
+    } else if ((x.kind === "back" || (listGone && x.kind === "substance")) && !shows && LIST_POINTER.test(x.text) && !EFFECT_SAID.test(x.text)) { text = text.replace(x.text, ""); changed = true; backed = true; }
   }
   if (!changed) return null;
   text = text.split("\n").map((l) => l.replace(/[ \t]{2,}/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();

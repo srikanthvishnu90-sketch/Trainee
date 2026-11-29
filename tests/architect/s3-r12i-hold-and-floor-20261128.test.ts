@@ -547,3 +547,48 @@ Deno.test("r12i-9 a 'which role sounds best' pointer with no roles shown goes, a
   const out = floorReply({ ...o, reply: 'The search for "help desk" returned 0 postings. Which role sounds best to you?' })!;
   ok(out && !/Which role sounds best/.test(out) && /^I searched for roles and found 0 postings\./.test(out) && /commonly start as IT support or help desk technician/.test(out), out);
 });
+
+// ------------------------------------------------------------------------------------------ 9. review 4 of #884 (architect's fixes)
+// (a) a no-apply honesty line is never taken out by the pointer rule; a search report carrying another clause is kept whole
+Deno.test("r12i-9 review 4: 'I haven't applied to any of the jobs above.' stands when a dropped list is pointed at", async () => {
+  for (const tail of ["I haven't applied to any of the jobs above.", "None of the roles above were submitted."]) {
+    const r: any = await agentTurn({ message: "find RN jobs in Columbus, day shift, and don't apply to anything", history: [], stores: { profile: { facts: [] } }, userId: "u-r4a", threadId: "t-r4a", now: NOW,
+      model: scripted([{ name: "search_jobs", input: { query: "RN Columbus day shift" } }], `Here are some options:\n1. Zorblax Health RN, Columbus\n2. Qux Clinic RN, Columbus\n\nRN roles commonly start in hospital float pools [E2]. ${tail}`),
+      postings: async () => [], supportJudge: yes } as any);
+    ok(String(r.reply).includes(tail) || /(?:nothing|not)\s+(?:was\s+)?(?:submitted|applied)/i.test(String(r.reply)), `the no-apply line stands: ${r.reply}`);
+  }
+});
+Deno.test("r12i-9 review 4: a quoted search report that carries another clause is kept whole, not replaced", () => {
+  for (const rep of ['The search for "RN Columbus day shift" returned 0 postings, so nothing was submitted.', 'The search for "RN Columbus day shift" returned 0 postings, and your resume is not on file, so I can\'t apply.']) {
+    const out = floorReply({ reply: rep, dropped: true, droppedText: "", codeLines: [], message: "RN jobs Columbus days", emptyQuery: "RN Columbus day shift", count: 0, anyFound: false, nextStep: SEARCH_AGAIN });
+    ok(!out || out.includes(rep.split(", ").slice(1).join(", ")), `the rider clause stays: ${out}`);
+  }
+});
+// (b) "There's no list yet" is not kept when the list's source was not read
+Deno.test("r12i-9 review 4: no 'There's no list yet' when last_search was unreadable", async () => {
+  for (const unreadable of [["last_search"], ["jobs", "last_search", "wanted"]]) {
+    const known = { standing: [], alerts: null, pipeline: null, situation: situation({ unreadable }) };
+    const r: any = await agentTurn({ message: "which ones are safe to apply to?", history: [], stores: { profile: { facts: [] } }, userId: "u-r4b", threadId: "t-r4b", now: NOW, known,
+      model: scripted([{ name: "list_applications", input: {} }], "There's no list yet: you have no applications saved. Which role should I look at?"), postings: async () => [], supportJudge: no } as any);
+    ok(!/There's no list yet/.test(String(r.reply)), `${unreadable}: ${r.reply}`);
+  }
+});
+// (c) a pending card keeps trunk's reply: the hold line does not replace the card's own words
+Deno.test("r12i-9 review 4: with a card pending, the hold turn keeps the model's card sentence (no hold lines)", async () => {
+  const r: any = await agentTurn({ message: "don't submit it yet", history: [], stores: { profile: { facts: [] } }, userId: "u-r4c", threadId: "t-r4c", now: NOW, cardPending: true,
+    model: scripted([], "Okay. The Ramp card stays open; reply yes to it when you're ready."), postings: async () => [], supportJudge: no } as any);
+  ok(String(r.reply).includes("The Ramp card stays open") && !/Nothing was submitted this turn/.test(String(r.reply)), String(r.reply));
+});
+// (d) on a hold turn, a question that carries an assurance, a hold or an outcome goes; a plain question stays
+Deno.test("r12i-9 review 4: hold-turn questions carrying a claim never stand; a plain question does", () => {
+  const HM = "hold off, don't submit the Ramp application yet";
+  const b = boundaryOf(HM);
+  for (const q of ["Want me to keep Ramp parked, since nothing goes without your yes?", "Ramp is on hold, ok?", "Got it 👍 Ramp is paused 🛑 Want me to look at Stripe?",
+    "Okay, Ramp is held (nothing goes out)?", "Isn't it nice that Ramp is held and nothing goes without you?", "You got the Ramp job, right?",
+    "Priya's follow-up is held, and you've already applied at Ramp — want me to check?"]) {
+    const out = holdSaid(`Okay. ${q}`, HM, b, QUEUED);
+    ok(!out.includes(q), `${q} => ${out}`);
+  }
+  const plain = "Which city should I look in next?";
+  ok(holdSaid(`Okay. ${plain}`, HM, b, QUEUED).includes(plain));
+});

@@ -36,7 +36,7 @@ select career_apply_posting_resume_put('00000000-0000-4000-8000-0000000613a1','g
 select t.ok((select career_apply_cloud_resume_for_posting('00000000-0000-4000-8000-0000000613a1','greenhouse:birch:2')->>'sha256' = encode(sha256('%PDF-family-b'::bytea),'hex')
   and career_apply_cloud_resume_for_posting('00000000-0000-4000-8000-0000000613a1','greenhouse:amber:1')->>'sha256' = encode(sha256('%PDF-family-a'::bytea),'hex')),'a new file for one posting changes that posting only');
 reset role;
-select t.ok(exists (select 1 from pg_proc where proname = 'career_apply_prepare_request_posting' and prosrc like '%''title''%'),'the posting read returns the title');
+select t.ok(exists (select 1 from pg_proc where proname = 'career_apply_prepare_request_posting' and prosrc like '%''title''%' and prosrc like '%''description''%'),'the posting read returns the title and description');
 update career_watch_kv set value=jsonb_set(value,'{epoch}','2') where user_id='00000000-0000-4000-8000-0000000613a1' and key='career:account';
 set role service_role;
 select t.ok((select career_apply_cloud_resume_for_posting('00000000-0000-4000-8000-0000000613a1','greenhouse:amber:1') is null),'after a privacy reset no tailored or kept copy is read');
@@ -47,4 +47,9 @@ reset role;
 set role anon;
 select t.must_fail($$select career_apply_cloud_resume_for_posting('00000000-0000-4000-8000-0000000613a1','greenhouse:amber:1')$$,'permission denied','anon cannot call the read');
 reset role;
+-- The person's erase ("forget everything") deletes their map rows with everything else of theirs.
+select t.ok('public.career_apply_posting_resume_map' = any(public.career_erase_tables()),'the erase owns the map');
+select t.ok((select count(*) > 0 from career_apply_posting_resume_map where user_id = '00000000-0000-4000-8000-0000000613a1'),'the map has their rows before the erase');
+select public.career_erase_person('00000000-0000-4000-8000-0000000613a1');
+select t.ok((select count(*) = 0 from career_apply_posting_resume_map where user_id = '00000000-0000-4000-8000-0000000613a1'),'the erase deleted every map row of theirs');
 rollback;

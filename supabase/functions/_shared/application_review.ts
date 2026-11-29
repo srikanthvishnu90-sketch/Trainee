@@ -139,13 +139,8 @@ export function reviewOf(x: ReviewInput): ReviewItem {
   const resume = /^[0-9a-f]{64}$/.test(sha) ? { label: name, sha12: sha.slice(0, 12) } : null;
   const files = [...(resume ? [`Resume: ${resume.label}`] : []), ...(p.cover_note && typeof p.cover_note === "object" && p.cover_note.text ? ["Cover note (its full text is under the answers)"] : [])];
   if (p.cover_note?.text) answers.push({ question: "Cover note", answer: one(p.cover_note.text, 4000), sensitive: null, source: "Drafted by Trainee; your yes approves this exact text" });
-  // R13 (tailor-batch): the cover letter written for this role, whole, and what the tailored resume shows for the posting's
-  // requirements (each beside the printed line that backs it; the ones not on the person's record named as left off).
-  const letter = p.cover_letter && typeof p.cover_letter === "object" && typeof p.cover_letter.text === "string" && p.cover_letter.text.trim() ? p.cover_letter : null;
-  if (letter) {
-    files.push(`Cover letter: ${one(letter.filename, 120) || "cover letter"} (its full text is under the answers)`);
-    answers.push({ question: "Cover letter", answer: String(letter.text).replace(/[ \t]+/g, " ").trim().slice(0, 4000), sensitive: null, source: "Written by Trainee from your confirmed facts and the posting; your yes approves this exact text" });
-  }
+  // R13 (tailor-batch): what the tailored resume shows for the posting's requirements (each beside the printed line that
+  // backs it; the ones not on the person's record named as left off), derived from the file and checked by the bridge.
   const tl = p.resume_tailoring && typeof p.resume_tailoring === "object" ? p.resume_tailoring : null;
   if (tl && tailored) {
     const met = (Array.isArray(tl.met) ? tl.met : []).map((m: any) => `${one(m?.requirement, 80)}${m?.line ? ` ("${one(m.line, 160)}")` : ""}`).filter(Boolean);
@@ -160,7 +155,7 @@ export function reviewOf(x: ReviewInput): ReviewItem {
     ...(destination ? [`where it is sent: ${destination}`] : []), ...(resume ? [`the resume file ${resume.sha12}`] : []),
     `${answers.length} answer${answers.length === 1 ? "" : "s"}, word for word as shown`, ...(page_fields.length ? [`the fields the employer's page sets: ${page_fields.join(", ")}`] : [])];
   const expires_at = Number.isFinite(Date.parse(String(p.expires_at ?? ""))) ? new Date(Date.parse(p.expires_at)).toISOString() : null;
-  return { id: x.id, job_id: one(p.job_id, 200) || null, employer, role, url, destination, resume, files, answers, unresolved, page_fields, hash12, approvable: !!resume && !unresolved.length, covers: letter ? [...covers, `the cover letter ${String(letter.sha256 ?? "").slice(0, 12)}`] : covers, expires_at, letter: !!p.cover_note?.text,
+  return { id: x.id, job_id: one(p.job_id, 200) || null, employer, role, url, destination, resume, files, answers, unresolved, page_fields, hash12, approvable: !!resume && !unresolved.length, covers, expires_at, letter: !!p.cover_note?.text,
     ...(resume ? { resume_meta: meta } : {}), ...(/^[0-9a-f]{64}$/.test(String(x.payload_hash ?? "")) ? { payload_hash: String(x.payload_hash) } : {}) };
 }
 

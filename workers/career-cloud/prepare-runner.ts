@@ -12,7 +12,7 @@ import { postingSchema, schemaCache } from "../../supabase/functions/_shared/pos
 import { engineRunner, type RunEngine } from "../career-browser/approve-first.ts";
 import { PacedLimiter } from "../career-browser/mass-run.ts";
 import { prepareAhead, type PreparedResume, type ServiceRpc, storedProfile } from "../career-browser/prepare-ahead.ts";
-import { type BatchCache, newBatchCache, tailorForBatch, tailoringRecord } from "../../supabase/functions/_shared/career_batch_tailor.ts";
+import { type BatchCache, newBatchCache, tailorForBatch } from "../../supabase/functions/_shared/career_batch_tailor.ts";
 import { edgeRenderer, type ResumeRenderer } from "../../supabase/functions/_shared/career_tailor.ts";
 
 export function prepareBridge(o: { url: string; id: string; sandbox: string; token: string; fetch?: typeof fetch }) {
@@ -58,7 +58,7 @@ export function keptResume(call: (op: string, extra?: Record<string, unknown>) =
 
 // R13 (tailor-batch): every posting of a batch gets a resume tailored to it from the person's confirmed facts (the trusted
 // profile prepareOne hands this, career_batch_tailor.ts tailorForBatch: the WO-028 engine, the field-and-level format
-// rules, the ATS file rules), and, when the posting asks for one, a cover letter. Rendered here, once per role family
+// rules, the ATS file rules). Rendered here, once per role family
 // (one cache per process, BATCH_CACHE); the file is handed to the bridge, which checks it again against the confirmed
 // record (every printed line) before it keeps it for that posting (career_apply_posting_resume_put) and answers with its
 // hash. A posting that already has its own tailored file ("tailor ... and apply with it") keeps it. When no tailored file
@@ -78,6 +78,9 @@ export function tailoredOrKept(call: (op: string, extra?: Record<string, unknown
     // Their own tailored file for this posting ("tailor ... and apply with it", another file than this one) goes as before.
     if (own && own.posting === posting && (!t.ok || own.sha256 !== t.sha256)) return await kept(c, dir);
     if (!t.ok) { o.log?.(`tailor ${posting}: not tailored (${t.why.slice(0, 160)}); the kept resume goes`); return await kept(c, dir); }
+    // A file byte for byte their base resume is their base resume: never called tailored (architect, #895).
+    const base = await kept({}, dir); // the kept resume itself (no posting: never a posting's tailored copy)
+    if (base && base.sha256 === t.sha256) return base;
     // Already kept for this posting (a second round of the same preparation, after the person's answers): not sent again.
     const already = !!own && own.posting === posting && own.sha256 === t.sha256;
     let b64 = "";
@@ -87,7 +90,7 @@ export function tailoredOrKept(call: (op: string, extra?: Record<string, unknown
     await Deno.mkdir(`${dir}/tailored`, { recursive: true, mode: 0o700 });
     const path = `${dir}/tailored/${t.filename.replace(/[^A-Za-z0-9._-]/g, "_") || "resume.pdf"}`;
     await Deno.writeFile(path, t.pdf, { mode: 0o600 });
-    return { path, sha256: t.sha256, tag: { tailored: true, persona: null }, tailoring: tailoringRecord(t), ...(t.letter ? { cover_letter: t.letter } : {}) };
+    return { path, sha256: t.sha256, tag: { tailored: true, persona: null }, tailoring: t.tailoring };
   };
 }
 

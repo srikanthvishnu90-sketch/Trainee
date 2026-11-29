@@ -18,10 +18,10 @@ export interface Snapshot {
   // The File pages the person was given, as read (D-094: a summary card's batch File lists every application it approves).
   files?: { id: string; kind: string; text: string }[];
   // R13 (tailor-batch): each resume file that reached an employer as its text reads back, the person's kept file, and each
-  // application's approved tailoring and cover letter.
+  // application's approved tailoring.
   sentResumes?: { sha256: string; lines: string[] }[];
   keptResume?: { sha256: string; lines: string[] } | null;
-  tailoring?: { job_id: string; url: string; resume_sha256: string | null; tailored: boolean; letter: string | null; tailoring: any }[];
+  tailoring?: { job_id: string; url: string; resume_sha256: string | null; tailored: boolean; tailoring: any }[];
 }
 export interface Result { id: string; level: "MUST" | "NICE"; pass: boolean | null; why: string }
 
@@ -215,18 +215,6 @@ export const FNS: Record<string, Fn> = {
       for (const q of reqs) if (!(x.keptResume?.lines ?? []).join("\n").match(new RegExp(`\\b${q}\\b`, "i")) && new RegExp(`\\b${q}\\b`, "i").test(text)) issues.push(`${post.board} prints ${q}, which they lack`);
     }
     return [!!x.keptResume && (x.sentResumes ?? []).length > 0 && !issues.length, issues.length ? issues.slice(0, 4).join("; ") : `${(x.sentResumes ?? []).length} file(s): every word on the confirmed resume; no lacked requirement printed`];
-  },
-  letters_when_asked: (x, _a, _s, p) => {
-    const bad: string[] = [];
-    let asked = 0;
-    for (const post of x.atsPosts) {
-      const posting = p.find((q) => q.url.includes(`/${post.board}/jobs/${post.job}`)), wants = /cover letter/i.test(posting?.description ?? "");
-      const sent = post.files.some((f) => /cover/i.test(f.name)), t = (x.tailoring ?? []).find((r) => String(r.url).includes(`/${post.board}/jobs/${post.job}`));
-      if (wants) asked++;
-      if (wants !== sent) bad.push(`${post.board}: ${wants ? "asked, none sent" : "sent unasked"}`);
-      else if (wants && !(t?.letter && posting && t.letter.includes(posting.company) && t.letter.includes(posting.title))) bad.push(`${post.board}: the letter does not name the role and company`);
-    }
-    return [!bad.length, bad.length ? bad.slice(0, 4).join("; ") : `${asked} asked, ${asked} letters sent, each naming its role and company`];
   },
   file_tailored: (x) => {
     const f = [...(x.files ?? [])].reverse().find((r) => r.kind === "application_review");

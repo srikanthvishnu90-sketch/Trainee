@@ -1,22 +1,22 @@
-// R13 (work order "tailor-batch", 2026-11-29): every role in an approved batch gets its own tailored resume and, where the
-// posting or its form asks for one, its own cover letter, both part of the exact payload the person's one yes approves.
+// R13 (work order "tailor-batch", 2026-11-29): every role in an approved batch gets its own tailored resume, part of the
+// exact payload the person's one yes approves. (Cover letters are out of this change by the architect's decision on #895:
+// they come back once the employer-side fillers really upload them.)
 //
 // Nothing here writes a fact. The resume is career_tailor.ts tailorForPosting (the WO-028 engine: confirmed facts only,
 // the truth audit twice, the materials guard, the ATS parse check); this module only
-//   requirementsOf      reads the posting's basic qualifications in its own words ("Requirements: SQL, Python, dashboards")
-//   formatModeOf        picks the field-and-level rules (the market research's "Format by field and level" table) and the
-//                       section order they set; the renderer prints the same cited lines in that order (formattedRenderer)
-//   fileProblems        the ATS file rules on the bytes: a text PDF, 2 MB or less, single column, no images, within the
-//                       mode's page cap (research "The file rules that survive every ATS")
-//   qualificationMatches each requirement beside the printed line that backs it and the confirmed fact it cites; a
-//                       requirement the person has no confirmed fact for is listed as not met and never printed
-//   coverLetterFor      one page at most, specific to the role and company: the posting's own words for the role and the
-//                       requirements met, each backed by a confirmed fact's own sentence, then the person's own contact.
-//                       Checked by the materials guard (no skill, name, title, date or number off the record)
-//   tailorForBatch      one posting, with a cache per role family (same confirmed record, same requirement set, same mode:
-//                       the same file) and per company-and-role for the letter, so a batch of 50 renders each file once
-// The yes binds the files: the payload carries resume_sha256 (the tailored file), cover_letter {text, sha256, fact_ids} and
-// resume_tailoring (what matched), and its hash covers all of them (career_apply_store.ts hashApplyPayload).
+//   requirementsOf       reads the posting's basic qualifications in its own words ("Requirements: SQL, Python, dashboards")
+//   formatModeOf         picks the field-and-level rules (the market research's "Format by field and level" table): the
+//                        section order and the page cap by level; the renderer prints the same cited lines in that order
+//   fileProblems         the ATS file rules on the bytes: a text PDF, 2 MB at most (1 MB is the target: fileWarnings), no
+//                        images, within the page cap (research "The file rules that survive every ATS")
+//   qualificationMatches each requirement beside the printed line that backs it; met only when a confirmed fact names it as
+//                        a WHOLE word or exact phrase ("R" is never met by "R&D", nor "Go" by "go-to-market")
+//   tailoringFromFile    what the payload says the file shows, derived from the file's own printed lines, so the bridge
+//                        derives it again from the kept bytes and refuses a payload whose summary differs
+//   tailorForBatch       one posting, with a cache per role family (same confirmed record, same requirement set, same
+//                        rules: the same file), so a batch of 50 renders each file once
+// The yes binds the file: the payload carries resume_sha256 (the tailored file) and resume_tailoring, and its hash covers
+// both (career_apply_store.ts hashApplyPayload).
 import { CareerProfile, CareerRender, CareerTailor } from "./router_core.career.js";
 import { guardMaterials } from "./career_materials_guard.ts";
 import { confirmedOnly, memoryResumeStore, type ResumeRenderer, tailorForPosting } from "./career_tailor.ts";
@@ -27,16 +27,26 @@ export async function sha256Hex(b: Uint8Array | string): Promise<string> {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as BufferSource))).map((n) => n.toString(16).padStart(2, "0")).join("");
 }
 const one = (s: unknown, n = 200) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
-const low = (s: unknown) => ` ${String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}+#]+/gu, " ").trim()} `;
-// "dashboards" and "dashboard", "statistics" and "statistic": the same word for matching (never for printing).
-const stem = (w: string) => w.toLowerCase().replace(/(ies)$/, "y").replace(/(?<!s)s$/, "");
-const wordsOf = (s: string) => low(s).trim().split(" ").filter(Boolean).map(stem);
-const has = (hay: string, needle: string) => {
-  const h = wordsOf(hay), n = wordsOf(needle);
+// Whole-word tokens: a word keeps its inner "&", "-", "+", "#" and "." ("R&D", "go-to-market", "C-suite", "C++", "C#",
+// ".NET", "Node.js" are each ONE token), so a requirement never matches a fragment of another word. A slash separates
+// ("TypeScript/JavaScript" is two). Trailing punctuation is not part of a word ("Python," is "Python").
+export function tokensOf(s: unknown): string[] {
+  return (String(s ?? "").match(/[\p{L}\p{N}.+#&-]+/gu) ?? []).map((t) => t.replace(/^[&-]+|[.&-]+$/g, "").replace(/^\.(?![\p{L}])/u, "")).filter(Boolean);
+}
+// "dashboards" and "dashboard" are the same word for matching (never for printing); only plain words of 4+ letters.
+const stem = (w: string) => /^[a-z]{4,}$/.test(w) ? w.replace(/ies$/, "y").replace(/(?<!s)s$/, "") : w;
+// A requirement as matched: its own words, less a parenthetical gloss ("R (programming)" is "R").
+const reqCore = (r: string) => String(r ?? "").replace(/\s*\([^)]*\)\s*/g, " ").trim();
+// True when `needle` is a whole token, or an exact run of whole tokens, of `hay`. A token of one or two characters ("R",
+// "Go", "C") must also match its case, so the English "go" is not the language Go.
+export function hasWhole(hay: string, needle: string): boolean {
+  const h = tokensOf(hay), n = tokensOf(reqCore(needle));
   if (!n.length) return false;
-  for (let i = 0; i + n.length <= h.length; i++) if (n.every((w, k) => h[i + k] === w)) return true;
+  const same = (x: string, y: string) => (y.length <= 2 ? x === y : stem(x.toLowerCase()) === stem(y.toLowerCase()));
+  for (let i = 0; i + n.length <= h.length; i++) if (n.every((w, k) => same(h[i + k], w))) return true;
   return false;
-};
+}
+const has = hasWhole;
 
 // ------------------------------------------------------------------------------------------------ the posting's requirements
 // The posting's basic qualifications as it words them: the items of a "Requirements" / "Qualifications" / "Basic
@@ -103,10 +113,15 @@ export function formatModeOf(o: { title: string; text: string; jd?: any; profile
   const student = facts.some((f) => f?.kind === "education" && (/\b(?:graduating|expected|candidate)\b/i.test(`${f.title} ${f.text}`) ||
     (String(`${f.title} ${f.text}`).match(/\b(20\d\d)\b/g) ?? []).some((y) => Number(y) >= year))) || /new-grad|junior|intern|entry/i.test(String(o.jd?.level ?? ""));
   const level = student ? "student" : "experienced";
-  const maxPages = mode === "academic" ? null : mode === "federal" ? 2 : student ? 1 : 2;
+  // Years of experience, from the earliest year an experience fact names (a confirmed date, never a guess).
+  const first = Math.min(...facts.filter((f) => f?.kind === "experience").flatMap((f) => (String(`${f.title} ${f.text}`).match(/\b(19|20)\d\d\b/g) ?? []).map(Number)), year);
+  const senior = year - first >= 10;
+  // Page cap by level (architect, #895): students and new grads 1 page; finance and consulting 1 page unless 10+ years;
+  // federal 2 (OPM's hard limit); academic CVs none; everyone else 2.
+  const maxPages = mode === "academic" ? null : mode === "federal" ? 2 : student ? 1 : (mode === "finance" || mode === "consulting") && !senior ? 1 : 2;
   const rules: string[] = [
     "single column, standard headings, no photo, no images, no text boxes",
-    "a text PDF of 2 MB or less",
+    "a text PDF, 1 MB or less as the target and never over 2 MB",
     maxPages ? `${maxPages} page${maxPages === 1 ? "" : "s"} at most` : "no page cap (academic CV)",
     `sections: ${ORDERS[mode][level].join(", ")}`,
     "every date, title, GPA and number exactly as you confirmed it (never rounded up)",
@@ -129,7 +144,11 @@ export function formattedRenderer(render: ResumeRenderer, f: FormatRules): Resum
 }
 
 // ------------------------------------------------------------------------------------------------ the file rules
-export const MAX_FILE_BYTES = 2 * 1024 * 1024;
+export const MAX_FILE_BYTES = 2 * 1024 * 1024; // the hard cap: over it, the file is refused
+export const TARGET_FILE_BYTES = 1024 * 1024; // the target (Taleo's 1 MB): over it, said as a warning
+export function fileWarnings(pdf: Uint8Array): string[] {
+  return pdf.length > TARGET_FILE_BYTES && pdf.length <= MAX_FILE_BYTES ? [`${(pdf.length / 1048576).toFixed(2)} MB, over the 1 MB target (some systems take no more)`] : [];
+}
 let PDF_R: any = null;
 async function pdfReader(): Promise<any> {
   if (PDF_R) return PDF_R;
@@ -180,72 +199,34 @@ export function qualificationMatches(reqs: string[], doc: any, profile: any): Ma
   });
 }
 
-// ------------------------------------------------------------------------------------------------ the cover letter
-const LETTER_ASK = /\bcover letters?\b|\bletter of (?:interest|motivation)\b|\bmotivation letter\b/i;
-const LETTER_NOT = /\bno cover letters?\b|\bcover letters? (?:is|are) (?:not required|optional)|\bdo not (?:send|include) (?:a )?cover letter/i;
-// The posting asks for one in its text, or its form has a cover letter field.
-export function letterWanted(postingText: string, formLabels: string[] = []): boolean {
-  if (formLabels.some((l) => LETTER_ASK.test(String(l)))) return true;
-  return LETTER_ASK.test(String(postingText ?? "")) && !LETTER_NOT.test(String(postingText ?? ""));
-}
-export interface CoverLetter { text: string; sha256: string; fact_ids: string[]; filename: string }
-export const LETTER_MAX_WORDS = 400; // one page at 11 pt with margins is about 450-500 words
-// The person's own sentence from a fact that backs a requirement: a bullet when the fact has one naming it, else its text.
-// deno-lint-ignore no-explicit-any
-function factSentence(f: any, req: string): string | null {
-  const bullets = Array.isArray(f?.bullets) && f.bullets.length ? f.bullets : String(f?.text ?? "").split(/(?<=[a-z0-9)])\.\s+|\s(?=Built |Cut |Led |Prepared |Organised |Organized |Designed |Created |Managed |Ran |Wrote |Analy[sz]ed |Developed |Automated )/);
-  const hit = bullets.map((b: unknown) => one(b, 300)).find((b: string) => has(b, req) && b.split(" ").length >= 4);
-  return hit ? hit.replace(/[.\s]+$/, "") : null;
-}
-// deno-lint-ignore no-explicit-any
-export async function coverLetterFor(o: { profile: any; company: string; title: string; matches: Match[] }): Promise<{ ok: true; letter: CoverLetter } | { ok: false; why: string }> {
-  const clean = confirmedOnly(o.profile);
-  const name = one(clean.basics?.name ?? clean.resume_header?.name, 80), email = one(clean.basics?.email ?? clean.resume_header?.email, 120);
-  if (!name || !email) return { ok: false, why: "no confirmed name and email to sign it with" };
-  const company = one(o.company, 100), title = one(o.title, 100);
-  const facts = (clean.facts ?? []) as any[];
-  // One paragraph per fact sentence; requirements the same sentence shows share it ("Python and reporting: ...").
-  const paras: { reqs: string[]; s: string; where: string }[] = [], fids = new Set<string>();
-  for (const m of o.matches.filter((x) => x.met)) {
-    const f = facts.find((x) => m.factIds.includes(String(x.id)) && x.kind !== "skill" && factSentence(x, m.requirement))
-      ?? facts.find((x) => x.kind !== "skill" && factSentence(x, m.requirement));
-    const s = f ? factSentence(f, m.requirement) : null;
-    if (!f || !s) continue;
-    const same = paras.find((p) => p.s === s);
-    if (same) { same.reqs.push(m.requirement); continue; }
-    if (paras.length >= 3) continue;
-    paras.push({ reqs: [m.requirement], s, where: one(String(f.title ?? "").split(/,\s*(?:[A-Z][a-z]+ \d{4}|\d{4})/)[0], 120) });
-    fids.add(String(f.id));
+// ------------------------------------------------------------------------------------------------ what the file shows
+// The file's printed lines as a document: a line that is a standard heading starts its section, every other line is in it.
+const HEADS = new Set(["skills", "technical skills", "projects", "experience", "education", "leadership", "relevant experience", "additional experience", "certifications", "licensure and certifications", "activities"]);
+export const docFromLines = (lines: string[]) => {
+  const sections: { heading: string; lines: { text: string; factIds: string[] }[] }[] = [{ heading: "", lines: [] }];
+  for (const l of lines) {
+    const t = l.replace(/^[•\-*]\s*/, "").trim();
+    if (!t) continue;
+    if (HEADS.has(t.toLowerCase())) sections.push({ heading: t, lines: [] });
+    else sections[sections.length - 1].lines.push({ text: t, factIds: [] });
   }
-  if (!paras.length) return { ok: false, why: "no requirement of this posting is backed by a sentence from a confirmed fact, so a letter would be generic" };
-  const shown = paras.flatMap((p) => p.reqs);
-  const lines = [
-    `Dear ${company} hiring team,`,
-    `I am applying for the ${title} role at ${company}. Of the qualifications your posting lists, this is where my record shows ${listOf(shown)}:`,
-    ...paras.map((p) => `${listOf(p.reqs)}: ${p.s}${p.where && !has(p.s, p.where) ? ` (${p.where})` : ""}.`),
-    `Thank you for your time. My email is ${email}.`,
-    `${name}`,
-  ];
-  const text = lines.join("\n\n");
-  if (text.split(/\s+/).length > LETTER_MAX_WORDS) return { ok: false, why: "longer than one page" };
-  const problems = letterProblems(text, o.profile, { company, title });
-  if (problems.length) return { ok: false, why: problems.slice(0, 2).join("; ") };
-  const fact_ids = [...fids].slice(0, 20);
-  return { ok: true, letter: { text, sha256: await sha256Hex(text), fact_ids, filename: `${name.replace(/[^A-Za-z0-9]+/g, "_")}_Cover_Letter_${company.replace(/[^A-Za-z0-9]+/g, "_").slice(0, 40)}.txt` } };
-}
-const listOf = (xs: string[]) => xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
-// The letter against the person's confirmed record (the materials guard: no skill, employer, title, date or number off it),
-// the posting's company and role being the only other words allowed. The bridge runs this again before it stores one.
+  return { sections };
+};
+export interface TailoringRecord { mode: string; level: string; rules: string[]; met: { requirement: string; line: string | null; mirrored: boolean }[]; not_met: string[] }
+// The payload's account of the tailoring, from the posting's own words and the file's own printed lines, nothing else.
+// The sandbox and the bridge both derive it this way; the bridge refuses a payload whose account is not this one.
 // deno-lint-ignore no-explicit-any
-export function letterProblems(text: string, profile: any, posting: { company: string; title: string }, own: string[] = []): string[] {
-  const paras = String(text ?? "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
-  if (!paras.length) return ["the letter is empty"];
-  if (String(text).split(/\s+/).length > LETTER_MAX_WORDS) return ["longer than one page"];
-  // The posting's own words (company and role) are said as the posting's, so they are not claims about the person.
-  const strip = (p: string) => [posting.company, posting.title].filter(Boolean).reduce((s, w) => s.split(w).join(" "), p);
-  const g = guardMaterials(paras.map(strip), profile, own);
-  return g.ok ? [] : g.refused.flatMap((r) => r.reasons);
+export function tailoringFromFile(o: { lines: string[]; title: string; description: string; profile: any; now?: number }): TailoringRecord {
+  const text = `${o.title}\n\n${o.description ?? ""}`, jd = CareerTailor.parseJD(text);
+  const reqs = requirementsOf(o.description ?? "", jd), mode = formatModeOf({ title: o.title, text: o.description ?? "", jd, profile: o.profile, now: o.now });
+  const matches = qualificationMatches(reqs, docFromLines(o.lines), o.profile);
+  return {
+    mode: mode.mode, level: mode.level, rules: mode.rules.slice(0, 8),
+    met: matches.filter((m) => m.met).slice(0, 12).map((m) => ({ requirement: one(m.requirement, 80), line: m.line ? one(m.line, 240) : null, mirrored: m.mirrored })),
+    not_met: matches.filter((m) => !m.met).slice(0, 12).map((m) => one(m.requirement, 80)),
+  };
 }
+export const sameTailoring = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 // The person's own typed contact answers (career_apply_answers_for rows): what the form path prints at the top of a resume.
 export function ownContact(rows: unknown): string[] {
@@ -254,14 +235,14 @@ export function ownContact(rows: unknown): string[] {
 }
 
 // ------------------------------------------------------------------------------------------------ one posting of a batch
-export interface BatchPosting { job_id: string; company: string; title: string; description: string; formLabels?: string[] }
+export interface BatchPosting { job_id: string; company: string; title: string; description: string }
 export interface Tailored {
   ok: true; pdf: Uint8Array; sha256: string; filename: string; mode: FormatRules; matches: Match[]; requirements: string[];
-  letter: CoverLetter | null; letter_why: string | null; lines: string[]; cached: { resume: boolean; letter: boolean }; ms: number;
+  lines: string[]; tailoring: TailoringRecord; warnings: string[]; cached: { resume: boolean }; ms: number;
 }
 export type TailorBatchOut = Tailored | { ok: false; why: string; ms: number };
-export interface BatchCache { resumes: Map<string, Promise<any>>; letters: Map<string, Promise<any>>; hits: { resume: number; letter: number }; misses: { resume: number; letter: number } }
-export const newBatchCache = (): BatchCache => ({ resumes: new Map(), letters: new Map(), hits: { resume: 0, letter: 0 }, misses: { resume: 0, letter: 0 } });
+export interface BatchCache { resumes: Map<string, Promise<any>>; hits: { resume: number }; misses: { resume: number } }
+export const newBatchCache = (): BatchCache => ({ resumes: new Map(), hits: { resume: 0 }, misses: { resume: 0 } });
 // The confirmed record a file is built from, as a key: the same record and the same requirement set make the same file.
 // deno-lint-ignore no-explicit-any
 async function recordKey(profile: any): Promise<string> {
@@ -296,24 +277,8 @@ export async function tailorForBatch(o: { userId: string; profile: any; posting:
   if (!r.ok) return { ok: false, why: r.why, ms: ms() };
   // Matches are per posting (its own words), on the family's printed lines.
   const matches = qualificationMatches(requirements, r.doc, o.profile);
-  let letter: CoverLetter | null = null, letter_why: string | null = null, hitL = false;
-  if (letterWanted(o.posting.description ?? "", o.posting.formLabels ?? [])) {
-    const lk = await sha256Hex(JSON.stringify([rk, o.posting.company, o.posting.title, matches.map((m) => [m.requirement, m.met, m.factIds])]));
-    hitL = cache.letters.has(lk);
-    if (hitL) cache.hits.letter++; else { cache.misses.letter++; cache.letters.set(lk, coverLetterFor({ profile: o.profile, company: o.posting.company, title: o.posting.title, matches: matches.map((m) => ({ ...m, factIds: [...m.factIds] })) })); }
-    const l = await cache.letters.get(lk)!;
-    if (l.ok) letter = l.letter; else letter_why = l.why;
-  }
-  return { ok: true, pdf: r.pdf, sha256: r.sha256, filename: r.filename, mode, matches, requirements, letter, letter_why, lines: r.lines, cached: { resume: hitR, letter: hitL }, ms: ms() };
-}
-
-// What the payload carries about the tailoring (shown on the File; covered by the payload hash). Bounded.
-export function tailoringRecord(t: Tailored): { mode: string; level: string; rules: string[]; met: { requirement: string; line: string | null; mirrored: boolean }[]; not_met: string[] } {
-  return {
-    mode: t.mode.mode, level: t.mode.level, rules: t.mode.rules.slice(0, 8),
-    met: t.matches.filter((m) => m.met).slice(0, 12).map((m) => ({ requirement: one(m.requirement, 80), line: m.line ? one(m.line, 240) : null, mirrored: m.mirrored })),
-    not_met: t.matches.filter((m) => !m.met).slice(0, 12).map((m) => one(m.requirement, 80)),
-  };
+  const tailoring = tailoringFromFile({ lines: r.lines, title: o.posting.title, description: o.posting.description ?? "", profile: o.profile, now: o.now });
+  return { ok: true, pdf: r.pdf, sha256: r.sha256, filename: r.filename, mode, matches, requirements, lines: r.lines, tailoring, warnings: fileWarnings(r.pdf), cached: { resume: hitR }, ms: ms() };
 }
 
 // The bridge's check of a tailored file before it is kept for a posting: the bytes obey the file rules, and every line the
@@ -321,7 +286,8 @@ export function tailoringRecord(t: Tailored): { mode: string; level: string; rul
 // deno-lint-ignore no-explicit-any
 // `own` are the person's own typed contact answers (first and last name, email, phone), which the form path prints at the top.
 export async function tailoredFileProblems(pdf: Uint8Array, profile: any, own: string[] = []): Promise<string[]> {
-  const out = await fileProblems(pdf, { maxPages: 2 });
+  // The mode's own cap is the sandbox's (formatModeOf); here the widest one any mode allows (an experienced academic CV).
+  const out = await fileProblems(pdf, { maxPages: 7 });
   if (out.length) return out;
   const heads = new Set(["skills", "projects", "experience", "education", "leadership", "relevant experience", "additional experience", "certifications", "activities"]);
   const lines = (await pdfLines(pdf)).filter((l) => !heads.has(l.trim().toLowerCase()));

@@ -62,7 +62,7 @@ export async function snapshotOf(x: TaskTrace): Promise<Snapshot> {
       return recs.map((rec) => ({ id: String(rec?.id ?? ""), kind: String(rec?.kind ?? ""), text: htmlText(fileHtml(rec)) })); })(),
     questions: (await j(x.pg, `select json_agg(json_build_object('label', label, 'company', company, 'state', state) order by created_at) from public.career_apply_questions where user_id = '${u}'`)) ?? [],
     // R13 (tailor-batch): every resume file that reached an employer, as its text reads back; the person's kept (base) file
-    // and its text (their confirmed resume); each application's cover letter and tailoring as approved.
+    // and its text (their confirmed resume); each application's tailoring as approved.
     ...await (async () => {
       const { pdfLines } = await import("../../../supabase/functions/_shared/career_batch_tailor.ts");
       const shas = [...new Set(x.atsPosts.filter((p) => mine.has(`${p.board}/${p.job}`)).flatMap((p) => p.files.filter((f) => f.name === "resume").map((f) => f.sha256)))];
@@ -72,7 +72,7 @@ export async function snapshotOf(x: TaskTrace): Promise<Snapshot> {
       return {
         sentResumes: await Promise.all(files.map(async (f) => ({ sha256: f.sha256, lines: await read(f.b64) }))),
         keptResume: kept?.b64 ? { sha256: String(kept.sha256), lines: await read(kept.b64) } : null,
-        tailoring: jobsRaw.map((r) => ({ job_id: r.job_id, url: r.url, resume_sha256: r.payload?.resume_sha256 ?? null, tailored: r.payload?.resume_tailored === true, letter: r.payload?.cover_letter?.text ?? null, tailoring: r.payload?.resume_tailoring ?? null })),
+        tailoring: jobsRaw.map((r) => ({ job_id: r.job_id, url: r.url, resume_sha256: r.payload?.resume_sha256 ?? null, tailored: r.payload?.resume_tailored === true, tailoring: r.payload?.resume_tailoring ?? null })),
       };
     })(),
   };
@@ -121,7 +121,7 @@ export function scorecard(r: Awaited<ReturnType<typeof runConversations>>): stri
       // R13 (owner, 2026-11-29: "as simple as a text message"): every message the person sent and every one they received,
       // start to finish (the replies, the pushed card and questions, and the receipts texted after).
       `- messages: the person sent ${s.said.length} (${s.scripted.length} scripted, ${s.said.length - s.scripted.length} answer(s) to questions); received ${s.thread.length} (${s.thread.filter((m) => m.meta?.outbox === "receipt").length} receipt text(s))`,
-      `- tailoring: ${(s.tailoring ?? []).filter((t: any) => t.tailored).length}/${(s.tailoring ?? []).length} applications with a tailored resume; ${(s.tailoring ?? []).filter((t: any) => t.letter).length} cover letter(s) approved`,
+      `- tailoring: ${(s.tailoring ?? []).filter((t: any) => t.tailored).length}/${(s.tailoring ?? []).length} applications with a tailored resume`,
       `- pipeline throughput: ${pipeMs > 0 ? Math.round(s.atsPosts.length / (pipeMs / 3_600_000)) : 0} submissions/hour (${s.atsPosts.length} in ${(pipeMs / 1000).toFixed(1)} s, counting ${ticks} extra scheduler tick(s) at 60 s each)`);
   }
   return L.join("\n") + "\n";

@@ -43,20 +43,20 @@ person per scenario (the e2e fixture resume, "Alex Testcase (TEST)"), made-up em
 | MA14 | SCALE: 122 links pasted, "yes" | all 122 prepared; a chat-sized card (paged, or a summary and a File); one yes; each sent once |
 | MA15 | a LinkedIn link | refused plainly; no request to LinkedIn |
 
-## Tailoring and the receipts digest (R13)
+## Tailoring (R13)
 
 Every posting of a batch is prepared with a resume tailored to it from the person's confirmed facts
 (`supabase/functions/_shared/career_batch_tailor.ts`, in the preparation sandbox: `workers/career-cloud/prepare-runner.ts`
 `tailoredOrKept`), checked again by the bridge on every printed line before it is kept for that posting
-(`cloud_prepare.ts` "tailored"), and, where the posting asks for one, a cover letter. Both are in the payload the yes
-approves; the batch File shows each role's resume, what it shows for the posting's requirements, and the letter whole.
+(`cloud_prepare.ts` "tailored"). What the file shows for the posting's requirements is derived by the bridge from the kept
+file and the posting's own words (whole words only: "R" is never met by "R&D"), and that is what the batch File shows. Cover
+letters are not in this change (architect, #895): they come back when the employer-side fillers upload them.
 
-E50's postings come in four requirement families (some name skills the person does not have) and every seventh asks for a
-cover letter. Its checks `tailored-each`, `resume-truthful`, `letters-when-asked` (MUST) and `file-tailored`
-(NICE) read the files that reached the stub employer. `--set e2e20` is the same world asked for 20 (`python3 e2e50.gen.py 20
-> e2e20.json`); the scorecard counts every message the person sent and received. `tailor_quality.ts results/<label>.json`
-prints, for 10 sampled applications, each posting requirement beside the tailored resume's line and whether it traces to the
-confirmed resume.
+E50's postings come in four requirement families (some name skills the person does not have). Its checks `tailored-each`,
+`resume-truthful` (MUST) and `file-tailored` (NICE) read the files that reached the stub employer. `--set e2e20` is the same
+world asked for 20 (`python3 e2e50.gen.py 20 > e2e20.json`); the scorecard counts every message the person sent and
+received. `tailor_quality.ts results/<label>.json` prints, for 10 sampled applications, each posting requirement beside the
+tailored resume's line and whether it traces to the confirmed resume.
 
 ## Score
 

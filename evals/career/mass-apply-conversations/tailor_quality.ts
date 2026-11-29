@@ -9,6 +9,10 @@ const run = JSON.parse(await Deno.readTextFile(file));
 const s = run.results.find((r: any) => r.id === "E50")?.snapshot;
 if (!s) { console.log("no E50 snapshot in", file); Deno.exit(2); }
 const e50 = JSON.parse(await Deno.readTextFile(new URL("e2e50.json", import.meta.url)));
+// Every posting of the world the run used (E50's own, the rubric world's and the base task world's), as run.ts reads them.
+const rd = async (u: string) => JSON.parse(await Deno.readTextFile(new URL(u, import.meta.url)));
+const W = await rd("world.json"), B = await rd("../tasks/tasks.json"), E = await rd("../e2e/tasks.json");
+const ALL = [...e50.postings, ...W.postings, ...(W.scale ?? []), ...B.postings, ...(E.extra_postings ?? [])];
 const norm = (t: string) => String(t ?? "").toLowerCase().replace(/[^a-z0-9+#%$. ]+/g, " ").replace(/\s+/g, " ").trim();
 const confirmed = norm((s.keptResume?.lines ?? []).join(" "));
 const rows = (s.tailoring ?? []).filter((t: any) => t.tailored);
@@ -17,7 +21,7 @@ const step = Math.max(1, Math.floor(rows.length / n)), pick = rows.filter((_: an
 const out: string[] = ["| # | Employer | Posting's requirement | Tailored resume line that backs it | Traces to a confirmed fact |", "|---|---|---|---|---|"];
 let lines = 0, traced = 0, lacked = 0, lackedPrinted = 0;
 pick.forEach((t: any, i: number) => {
-  const post = e50.postings.find((p: any) => p.url === t.url);
+  const post = ALL.find((p: any) => p.url === t.url);
   const reqs = (/Requirements: ([^.]*)\./.exec(post?.description ?? "")?.[1] ?? "").split(/,\s*/).filter(Boolean);
   const met = new Map((t.tailoring?.met ?? []).map((m: any) => [String(m.requirement).toLowerCase(), m]));
   const sent = (s.sentResumes ?? []).find((r: any) => r.sha256 === t.resume_sha256);
@@ -35,7 +39,6 @@ pick.forEach((t: any, i: number) => {
       out.push(`| ${i + 1} | ${post?.company ?? "?"} | ${q} | (not on your record: left off${printed ? "; BUT PRINTED" : ""}) | n/a |`);
     }
   }
-  if (t.letter) out.push(`| ${i + 1} | ${post?.company ?? "?"} | (cover letter asked) | ${String(t.letter).split("\n").filter(Boolean).slice(1, 3).join(" / ").slice(0, 220)} | ${post && t.letter.includes(post.company) ? "names role and company" : "NO"} |`);
 });
 console.log(out.join("\n"));
 console.log(`\n${pick.length} applications sampled of ${rows.length} tailored; ${traced}/${lines} matching lines trace word for word to the confirmed resume; ${lacked} requirements they lack, ${lackedPrinted} of them printed.`);

@@ -140,9 +140,10 @@ export interface PrepareBridgeDeps {
   // shown on the card (career_apply_cards.ts withRoles); absent or failing, the card is as before.
   describe?: (user: string, rows: any[]) => Promise<any[]>;
   // R13 (tailor-batch): the sandbox's tailored resume for one posting is checked here and kept for that posting
-  // ("tailored": the file rules, and every line it prints on the person's confirmed record), and a prepared application's
-  // cover letter is checked against that record and the posting's company and role. Absent, "tailored" is refused (the
-  // kept resume goes, as before).
+  // ("tailored": the file rules, and every line it prints on the person's confirmed record); a prepared application that
+  // says its resume is tailored must carry that kept file (never the base resume itself), and what it says the file shows
+  // (resume_tailoring) is derived again here from the kept bytes and the posting's own words. Absent, "tailored" is
+  // refused and a tailored claim is not stored (the kept resume goes, as before).
   tailored?: boolean;
 }
 // D-094: every outcome a sandbox reports is read (before: the first 100), and the row keeps them within its bound (60,000 bytes,
@@ -251,18 +252,19 @@ export async function handlePrepareBridge(op: string, body: any, d: PrepareBridg
             const kept = await resumeFor(d.rpc, user, String(args.p_posting_job_id));
             const problem = preparedCardProblem(payload, args.p_card_lines, kept && typeof kept.filename === "string" ? { filename: kept.filename } : null);
             if (problem) return refuse(422, `card refused: ${problem}`);
-            // R13: a resume said to be tailored is the file kept for this posting, and a cover letter says only what the
-            // person confirmed besides the posting's own company and role (the materials guard), with its hash its text's.
-            if (payload.resume_tailored === true && !(kept?.posting === String(args.p_posting_job_id) && kept?.sha256 === payload.resume_sha256)) return refuse(422, "card refused: the tailored resume is not the file kept for this posting");
-            if (payload.cover_letter !== undefined) {
-              if (!d.tailored) return refuse(422, "card refused: cover letters are not checked here");
-              const { letterProblems, ownContact, sha256Hex } = await import("./career_batch_tailor.ts");
-              const cl = payload.cover_letter, profile = await d.rpc("career_apply_profile_for", { p_user: user });
-              const own = ownContact(await d.rpc("career_apply_answers_for", { p_user: user }).catch(() => []));
-              const bad = !cl || typeof cl.text !== "string" || cl.sha256 !== await sha256Hex(cl.text) ? ["its hash is not its text's"]
-                : letterProblems(cl.text, profile, { company: String(posting.company ?? payload.company ?? ""), title: String(posting.title ?? "") }, own);
-              if (bad.length) return refuse(422, `card refused: the cover letter ${bad.slice(0, 2).join("; ")}`);
-            }
+            // R13: a resume said to be tailored is the file kept for this posting and not the base resume byte for byte; what
+            // the payload says it shows is replaced by the bridge's own derivation from the kept file and the posting (the
+            // payload hash is the database's, over what is stored), so nothing the sandbox wrote about it reaches the File.
+            if (payload.resume_tailored === true) {
+              if (!d.tailored) return refuse(422, "card refused: tailored resumes are not checked here");
+              if (!(kept?.posting === String(args.p_posting_job_id) && kept?.sha256 === payload.resume_sha256)) return refuse(422, "card refused: the tailored resume is not the file kept for this posting");
+              const base = await d.rpc("career_apply_cloud_resume_kept_for", { p_user: user });
+              if (base && base.sha256 === payload.resume_sha256) return refuse(422, "card refused: that file is the base resume, not a tailored one");
+              const { pdfLines, tailoringFromFile } = await import("./career_batch_tailor.ts");
+              const profile = await d.rpc("career_apply_profile_for", { p_user: user });
+              const bytes = Uint8Array.from(atob(String(kept.b64 ?? "")), (ch) => ch.charCodeAt(0));
+              args.p_payload = { ...payload, resume_tailoring: tailoringFromFile({ lines: await pdfLines(bytes), title: String(posting.title ?? ""), description: String(posting.description ?? ""), profile, now: now }) };
+            } else if (payload.resume_tailoring !== undefined) return refuse(422, "card refused: a tailoring summary on a resume that is not tailored");
           }
           // A try names no prepared application from the sandbox: only career_apply_prepare_for (checked above) links one, and
           // never with outcome 'ready' (that is what a stored, checked application records itself).

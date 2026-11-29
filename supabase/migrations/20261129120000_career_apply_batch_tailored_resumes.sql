@@ -9,8 +9,10 @@
 --      is (it is not moved); the person's kept resume stays their kept resume.
 --   3. career_apply_cloud_resume_for_posting: the map's file for that posting first (its bytes, under the person's current
 --      privacy epoch, hash checked), then the old per-posting row, then the kept resume, as before.
---   4. career_apply_prepare_request_posting also returns the posting's title (the bridge checks a cover letter names only
---      the posting's company and role besides the person's confirmed record).
+--   4. career_apply_prepare_request_posting also returns the posting's title and description: the bridge derives what a
+--      tailored resume shows for the posting's own requirements from the kept file itself, never from the sandbox.
+--   The map is erased with the person: it is a career_ table with user_id, so career_erase_tables() names it and
+--   career_erase_person deletes its rows (tests/db/career_apply_posting_resume_map.test.sql checks it).
 -- The send side is unchanged: it reads the approved payload's resume_sha256 (career_apply_cloud_resume).
 -- Idempotent. NOT APPLIED: the owner applies migrations. Rollback: supabase/rollbacks/20261129120000_career_apply_batch_tailored_resumes.down.sql.
 
@@ -69,7 +71,7 @@ $$;
 
 create or replace function public.career_apply_prepare_request_posting(p_id uuid, p_lease uuid, p_posting text) returns jsonb
 language sql stable security definer set search_path = public, pg_temp as $$
- select jsonb_build_object('job_id', p.job_id, 'url', p.url, 'company', p.company, 'title', p.title)
+ select jsonb_build_object('job_id', p.job_id, 'url', p.url, 'company', p.company, 'title', p.title, 'description', p.description)
  from public.career_apply_prepare_requests r join public.career_postings p on p.job_id = p_posting
  where r.id = p_id and r.state = 'running' and p_lease is not null and r.lease_token = p_lease and p_posting = any(r.job_ids)
 $$;

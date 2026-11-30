@@ -1892,10 +1892,16 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       // SLOP-1 (D-024; file_claim_guard.ts): a reply on code's path that names a File as made stands only when a File was made this
       // turn and its link is in the reply; otherwise the claim is rewritten and the reply says no File was made. (The brain's replies
       // are held to their tool calls in agent/loop.ts.)
-      if (out.handler !== "agent") {
+      // Review of #915: the same check runs again on the final text, after the reply writer (below). A document that rides the turn
+      // itself (a tailored resume's PDF) is what was made, so its reply is not held to a File link.
+      const fileClaimCheck = () => {
+        if (out.handler === "agent") return;
+        const r = (out as any).result;
+        if (turnDocuments.length || (Array.isArray(r?.documents) && r.documents.length) || r?.artifact?.pdf) return;
         const g = guardFileClaim(out as any, madeFileLinks);
         if (g.rewritten) { out = g.out as typeof out; agentMeta = { ...(agentMeta || {}), file_claim_rewritten: g.claims.map((c) => c.slice(0, 120)).slice(0, 3) }; }
-      }
+      };
+      fileClaimCheck();
       let taskIntent = null;
       let batchIntent = null;
       const pausedReadback = careerTask && ["status", "reconcile"].includes(careerTask.action) && out.intent === "career_paused" && !ctx._hostPatch;
@@ -1994,6 +2000,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
           agentMeta = { ...(agentMeta || {}), reply_writer: { source: written.source, rejected: written.rejected.slice(0, 8) } };
         }
         await ledger.record(wMeter);
+        fileClaimCheck(); // review of #915: the writer's text is held to the same File-claim rule (its factCheck refuses it first)
       }
       // REPLY SHAPE (_shared/channel_shape.ts): on Telegram with the writer on, the answer is one short paragraph, detail rides as
       // files and links as their own messages (the channel sends them in that order). A turn that shows an exact payload is untouched.

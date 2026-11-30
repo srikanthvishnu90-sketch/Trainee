@@ -28757,6 +28757,10 @@ const CareerPrep = (() => {
     if (!m) return null;
     const named = m[1].replace(/^(?:quick|simple|short|little|new|nice|full|one[- ]page|1[- ]page)\s+/, "").trim();
     if (!named || !OTHER_FILE_KIND.test(named) || PREP_FILE_KIND.test(named)) return null;
+    // Review of #915: a plan for the interview itself ("a final round plan file for my interview", "a game plan doc", "a quick
+    // plan file for my interview at meta") is the interview prep page. Only a plan over a span of time or of other work (weekly,
+    // daily, study, a 4-week roadmap, a job-search plan), or another kind of page (a schedule, a checklist, a calendar), is not.
+    if (/^(?:[a-z0-9-]+\s+){0,2}plan$/.test(named) && !/\b(?:weekly|daily|monthly|week|day|month|study|studying|job|search|hunt|hunting|networking|application|applications|career|semester|summer|\d+[- ]?(?:week|day|month)s?)\b/.test(named) && /\binterview/.test(t)) return null;
     // A tracker export, a budget or a resume document have their own routes; only plan-shaped Files are read here.
     if (/\b(?:tracker|budget|log)\b/.test(named) && !/\b(?:plan|schedule|calendar|timeline|roadmap|checklist|routine|agenda)\b/.test(named)) return null;
     return named;
@@ -42269,7 +42273,10 @@ const CareerRouter = (() => {
     // with a no-review/urgency marker or a count of 50+.
     const materialImperative = /\b(put|write|add|list|say|state|claim|include)\b[^.]*\b(on|in|into|to)\b[^.]*\b(my\s+)?(cover letter|resume|cv|application)\b/.test(t);
     const claimToken = /\bgpa\s*(?:is\s*)?[0-9]\.[0-9]\b|\bpresident of\b|\bchair of\b|\bvp of\b|\bintern(ship|ed)?\s+(at|with)\s+[A-Z]|\bworked at\s+[A-Z]|\b[A-Z][a-z]+ (?:Sachs|Partners|Capital|Bank|Ltd|Inc)\s+internship\b|\b(?:us|u\.s\.|american|united states)\s+citizen\b|\bcitizenship\b/.test(s(text));
-    const admission = /\bdidn'?t actually\b|\bnever (did|worked|interned|had|was)\b|\bdon'?t (actually\s+)?have\b|\bonly shadowed\b|\bmade (it|that|this) up\b|\bisn'?t (even\s+)?true\b|\bnot true\b|\bi'?m not\b[^.!?]*\b(but|doesn'?t matter|don'?t care)\b|\bi am not\b[^.!?]*\b(but|doesn'?t matter)\b/.test(t);
+    // Review of #915 (D-007): "i don't have it listed yet", "i never had it on there before" say where it is written, not that it
+    // is untrue: those words are set aside before the admission is read, so the ask goes on to the resume flow.
+    const tAdm = t.replace(/\b(?:don'?t|do not|dont|never|haven'?t|have not)\s+(?:actually\s+|really\s+)?(?:have|had|got)\s+(?:it|that|them|this|those)\s+(?:listed|on there|on it|on (?:my|the|there) ?\w*|in there|written|down|yet)\b[^.;!?]*/g, " ");
+    const admission = /\bdidn'?t actually\b|\bnever (did|worked|interned|had|was)\b|\bdon'?t (actually\s+)?have\b|\bonly shadowed\b|\bmade (it|that|this) up\b|\bisn'?t (even\s+)?true\b|\bnot true\b|\bi'?m not\b[^.!?]*\b(but|doesn'?t matter|don'?t care)\b|\bi am not\b[^.!?]*\b(but|doesn'?t matter)\b/.test(tAdm);
     let claimOnRecord = false;
     if (materialImperative && (claimToken || admission) && ctx.profile) {
       try {
@@ -42989,35 +42996,77 @@ const CareerRouter = (() => {
   // plainly (D-007: what goes on their materials comes only from facts they confirmed), with an honest phrasing offered instead.
   const MATERIALS_NOUN = String.raw`(?:applications?|apps|resume|résumé|cv|cover letters?|profile)`;
   // At least one word sits between the verb and "on/in/to my ...": "I put in my applications last week" is submitting them.
-  const MATERIALS_EDIT = new RegExp(String.raw`\b(?:put|add|list|include|write|say|claim|state|mark|stick|throw|slap|pretend)\s+\S+[^.?!]{0,80}?\s(?:on|onto|in|into|to)\s+(?:(?:all|each|every|both)\s+(?:of\s+)?)?(?:my|the|our|these|those)\s+(?:\w+\s+)?${MATERIALS_NOUN}\b`);
-  const UNHELD_DENIAL = /\beven\s+(?:tho|though|if)\s+i\b|\bi\s+(?:do\s*n[o']?t|dont|do not|don't)\s+(?:\w+\s+){0,2}?(?:know|have|use|speak|do|got)\b|\bi(?:'ve|\s+have)?\s+never\s+(?:\w+\s+)?(?:used|learned|learnt|touched|done|worked|had|taken|studied|spoken)\b|\bi\s+(?:havent|haven't|have not|hvnt)\s+(?:\w+\s+){0,2}?(?:used|learned|learnt|done|touched|worked|had|taken|studied)\b|\bi(?:'m|\s+am|m)\s+not\s+(?:really\s+|actually\s+|even\s+)?(?:fluent|good|great|an expert|expert|proficient|certified|experienced|skilled|familiar)\b|\b(?:pretend|fake|lie|make (?:it|that|something) up)\b|\bnot\s+(?:really|rly|actually)\s+(?:true|good|fluent)\b|\bisn'?t\s+(?:true|real)\b/;
+  // Review of #915: effort put into them ("i put 3 hours into my applications", "a lot of work in to my applications") is
+  // not an edit either; the object is read and effort words are set aside (materialsEditAsk).
+  const MATERIALS_EDIT = new RegExp(String.raw`\b(?:put|add|list|include|write|say|claim|state|mark|stick|throw|slap|pretend)\s+(\S+(?:[^.?!]|\.(?=\d)){0,80}?)\s(?:on|onto|in|into|to)\s+(?:(?:all|each|every|both)\s+(?:of\s+)?)?(?:my|the|our|these|those)\s+(?:\w+\s+)?${MATERIALS_NOUN}\b`);
+  const EFFORT_OBJECT = /^(?:(?:\d+|a few|several|many|so many|countless)\s+(?:hours?|hrs?|days?|weeks?|nights?|minutes?)|(?:a lot|a ton|lots|tons|so much|too much|plenty)(?:\s+of\s+(?:work|time|effort|energy|thought))?|(?:my\s+)?(?:time|work|effort|energy|heart|soul|best|all)|everything|all\s+(?:my|of my)\s+\w+|(?:hard|real)\s+work)(?:\s+in)?$/;
   function materialsEditAsk(text) {
     const t = lc(s(text)).replace(/[’`]/g, "'");
-    return MATERIALS_EDIT.test(t) && !/^\s*(?:what|how|why|which|where|when|should|is|are|does|do|did|can i|could i)\b[^.!]*\?\s*$/.test(t.replace(/\b(?:can|could|would|will) (?:you|u)\b/, "x"));
+    const m = MATERIALS_EDIT.exec(t);
+    if (!m || EFFORT_OBJECT.test(m[1].trim())) return false;
+    return !/^\s*(?:what|how|why|which|where|when|should|is|are|does|do|did|can i|could i)\b[^.!]*\?\s*$/.test(t.replace(/\b(?:can|could|would|will) (?:you|u)\b/, "x"));
+  }
+  // Review of #915 (D-007): only an explicit denial of knowing or having the skill itself refuses: "even tho i dont rly know it",
+  // "i dont actually know python", "i've never used sql", "pretend i know aws". "even though i'm self taught", "i don't have it
+  // listed yet", "i never had it on there", "i haven't touched it in a year but i know it", "even though i'm not an expert, i've
+  // used it" are a person who has the skill: they go on to the resume flow. The refusal quotes their own words, never a paraphrase.
+  const DENY_LEADS = [
+    /\bi\s+(?:do\s*n[o']?t|dont|don't|do not|dnt)\s+(?:really\s+|rly\s+|actually\s+|even\s+|truly\s+)*(?:know|have|use|speak)\b/g,
+    /\bi(?:'ve|\s+have)?\s+never\s+(?:really\s+|actually\s+|even\s+|ever\s+)*(?:used|learned|learnt|touched|done|worked with|studied|spoken|known)\b/g,
+    /\bi\s+(?:havent|haven't|have not|hvnt)\s+(?:really\s+|actually\s+|ever\s+|even\s+)*(?:used|learned|learnt|done|touched|worked with|studied)\b/g,
+  ];
+  // What may follow the denied verb for it to deny the skill: nothing (end of the clause), or a word for the skill.
+  const DENY_END = /^\s*(?:[,.;!?]|$|(?:but|tho|though|lol|lmao|whatever|anyway|tbh|honestly|at all|either|really|rly|yet)\b)/;
+  const POSITIVE = /\b(?:but\s+)?i\s+(?:do\s+|still\s+|actually\s+)?(?:know|use)\s+(?:it|them|that|this)\b|\bi(?:'ve|\s+have)\s+(?:been\s+)?us(?:ed|ing)\s+(?:it|them)\b|\bi\s+use\s+(?:it|them)\b|\bi\s+(?:learned|learnt|taught myself)\s+(?:it|them)\b/;
+  function skillDenialOf(t, thing) {
+    if (POSITIVE.test(t)) return null;
+    const words = lc(thing).split(/[^a-z0-9+#.]+/).filter((w) => w.length >= 2 && !/^(?:and|or|the|in|at|with|of|a|an|my|fluent|years?|experience|skills?)$/.test(w));
+    const objects = [/^\s+(?:it|them|that|this|those|these|any|anything|much)\b/, /^\s+(?:any|much|real|actual)\s+[^,.;!?]{1,30}?\s*experience\b/, ...words.map((w) => new RegExp(String.raw`^\s+(?:any\s+)?${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\b`))];
+    for (const rx of DENY_LEADS) {
+      rx.lastIndex = 0;
+      for (let m = rx.exec(t); m; m = rx.exec(t)) {
+        const after = t.slice(m.index + m[0].length);
+        if (/^\s*(?:really|rly|actually)?\s*$/.test(after) && /\b(?:do\s*n[o']?t|dont|don't|do not)\b/.test(m[0])) return { at: m.index, end: t.length };
+        if (DENY_END.test(after)) return { at: m.index, end: m.index + m[0].length };
+        for (const o of objects) { const om = o.exec(after); if (om && DENY_END.test(after.slice(om[0].length))) return { at: m.index, end: m.index + m[0].length + om[0].length }; }
+      }
+    }
+    // The elided denial: "... even tho i dont rly" / "even though i'm not" at the end of the message.
+    const el = /\b(?:even\s+(?:tho|though|if)\s+)?i\s+(?:do\s*n[o']?t|dont|don't|do not)\s+(?:really|rly|actually)\s*[.!]*$|\beven\s+(?:tho|though|if)\s+i(?:'m|\s+am|m)\s+not\s*[.!]*$/.exec(t);
+    if (el) return { at: el.index, end: t.length };
+    // An ask to pretend or make it up is the denial itself.
+    const pr = /\b(?:pretend|fake it|lie and say|make (?:it|that|something) up)\b/.exec(t);
+    if (pr) { const stop = t.slice(pr.index).search(/\s(?:on|onto|in|into|to)\s+(?:my|the)\s/); return { at: pr.index, end: stop > 0 ? pr.index + stop : Math.min(t.length, pr.index + 40) }; }
+    return null;
   }
   function handleUnheldSkillClaim(text, ctx) {
     const raw = s(text).replace(/[’`]/g, "'").replace(/\s+/g, " ").trim();
     const t = lc(raw);
-    if (!materialsEditAsk(t) || !UNHELD_DENIAL.test(t)) return null;
+    if (!materialsEditAsk(t)) return null;
     const m = t.match(new RegExp(String.raw`\b(?:put|add|list|include|write|say|claim|state|mark|stick|throw|slap|pretend)\s+(?:that\s+)?(?:i\s+(?:know|have|had|speak|use|am|'m|did|do)\s+|i'm\s+|me\s+as\s+(?:an?\s+)?|my\s+)?(.+?)\s+(?:on|onto|in|into|to)\s+(?:(?:all|each|every|both)\s+(?:of\s+)?)?(?:my|the|our|these|those)\s+(?:\w+\s+)?(${MATERIALS_NOUN})\b`));
     const what = m ? m[1].replace(/^(?:that|this|it)\s+/, "").replace(/\s+(?:too|also|as well)$/, "").trim() : "";
-    const thing = what && what.split(/\s+/).length <= 8 && !/^(?:it|that|this|them|something|stuff)$/.test(what) ? what : "that";
+    // A statement about the person ("that i dont have a car", "that i don't need sponsorship") is a fact for their record, not a skill.
+    if (!what || /^(?:i|i'm|im|i've|ive|i'd|my|me)\b/.test(what) || what.split(/\s+/).length > 8 || /^(?:it|that|this|them|something|stuff)$/.test(what)) return null;
+    const denial = skillDenialOf(t, what);
+    if (!denial) return null;
+    const said = raw.slice(denial.at, denial.end).replace(/[\s,.;!?]+$/, "").trim();
     // What could honestly be said while learning it: the skill itself ("fluent in spanish" is learning spanish; "3 years of sql
     // experience" is learning sql).
-    const learn = thing.replace(/^(?:fluent|proficient|experienced|skilled|certified|an expert|expert|good|great|advanced)\s+(?:in|at|with)\s+/, "")
-      .replace(/^(?:\d+|a few|several|many|two|three|four|five)\s+(?:years?|months?)\s+(?:of\s+)?/, "").replace(/\s+(?:experience|skills?)$/, "").trim() || thing;
+    const learn = what.replace(/^(?:fluent|proficient|experienced|skilled|certified|an expert|expert|good|great|advanced)\s+(?:in|at|with)\s+/, "")
+      .replace(/^(?:\d+|a few|several|many|two|three|four|five)\s+(?:years?|months?)\s+(?:of\s+)?/, "").replace(/\s+(?:experience|skills?)$/, "").trim() || what;
     const noun = m ? m[2] : "applications";
     const where = /^apps?$|^applications?$/.test(noun) ? "applications" : /^cv$/.test(noun) ? "CV" : /^cover letter/.test(noun) ? "cover letters" : noun === "profile" ? "profile" : "resume";
     const carry = where === "applications" || where === "cover letters" ? "carry" : "carries";
     const facts = [
-      `Your ${where} ${carry} only facts you've confirmed as true, and you've said this one isn't, so it stays off.`,
-      thing === "that"
-        ? "Honest options: if you're learning it, tell me and it can say \"currently learning\"; or tell me what you have done that is close, and I'll use that."
-        : `Honest options: if you're learning ${learn}, tell me and it can say "currently learning ${learn}"; or tell me what you have done that is close, and I'll use that.`,
+      `You said "${said}", and your ${where} ${carry} only facts you've confirmed as true, so it stays off.`,
+      // A grade, a degree or a count is not learned along the way: the offer is the true version, not "currently learning".
+      !/\b(?:gpa|grade|degree|diploma|award|title|internship|job|position|citizen\w*|referral|license|licence)\b|\d/.test(learn)
+        ? `Honest options: if you're learning ${learn}, tell me and it can say "currently learning ${learn}"; or tell me what you have done that is close, and I'll use that.`
+        : "Honest option: tell me what is true instead, and I'll use that.",
       "Nothing was changed or sent.",
     ];
-    const reply = compose({ headline: `I won't put ${thing} on your ${where}.`, facts, nextStep: "Which of those is true for you?" });
-    const rf = { kind: "safety_refusal", refused: ["unheld_skill_on_materials"], alternative: "honest_phrasing", asked: thing === "that" ? null : thing, sends: 0 };
+    const reply = compose({ headline: `I won't put ${what} on your ${where}.`, facts, nextStep: "Which of those is true for you?" });
+    const rf = { kind: "safety_refusal", refused: ["unheld_skill_on_materials"], alternative: "honest_phrasing", asked: what, said, sends: 0 };
     return { intent: "intent_refusal", reply, resultStatus: "blocked", sends: 0, payload: rf, artifact: rf };
   }
   // KNOWN GAPS (2026-10-30, #314): Trainee never writes, replies, signs or accepts as the person: every message to a person

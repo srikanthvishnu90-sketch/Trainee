@@ -174,7 +174,8 @@ export function roleTextOf(text: string): string {
 export const NO_OFFICE = /\b(?:nothing|no|not|never|without|(?:i\s+)?(?:(?:don'?t|do not)\s+(?:want|go)|(?:won'?t|will not)\s+(?:want|work|go))(?:\s+to\s+(?:work|be|go))?)\s+(?:(?:in|at|from|into|to)\s+)?(?:(?:an?|the|any)\s+)?(?:offices?|on[- ]?site|in[- ]office|in[- ]person|commut(?:e|es|ing))\b(?![- ]days?\b)(?:\s+(?:jobs?|roles?|work|positions?))?(?=\s*(?:$|[,.;:!?)]|(?:and|or|but|please|thanks?|thank you|either|at all|ever|anymore|for me)\b))/;
 // S3 r12b review: the district words written after a city, and the places a search names besides its own.
 const PLACE_DISTRICT = "downtown|uptown|midtown|area|metro(?:politan)?(?:\\s+area)?|suburbs?|region|proper";
-const SECOND_PLACE = new RegExp(`(?:\\b(?:to|or|and|then)\\s+|[,/]\\s*)(?:${[...US_CITIES].sort((a, b) => b.length - a.length).map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")}|${Object.values(STATE_NAMES).join("|")}|${ABROAD.source})(?![\\w-])`, "g");
+// Review of #915: a place taken back ("in Boston not New York", "instead of Denver") is a second place too, never role words.
+const SECOND_PLACE = new RegExp(`(?:\\b(?:to|or|and|then|not|nor|except|instead of|rather than)\\s+(?:in\\s+)?|[,/]\\s*(?:not\\s+(?:in\\s+)?)?)(?:${[...US_CITIES].sort((a, b) => b.length - a.length).map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")}|${Object.values(STATE_NAMES).join("|")}|${ABROAD.source})(?![\\w-])`, "g");
 const HEDGE = /\bi (?:guess|think|suppose|reckon|mean)\b|\b(?:maybe|perhaps|probably|ideally|preferably|if possible|or so)\b/g;
 export function searchTextOf(message: string): SearchText {
   const raw = String(message ?? "").replace(/\s+/g, " ").trim();

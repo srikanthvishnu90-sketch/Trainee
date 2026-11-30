@@ -80,6 +80,7 @@ export function rewrites(out: { intent?: string | null; reply?: string; parts?: 
 }
 
 import { type ApplySummary, overclaims } from "./apply_status_summary.ts";
+import { fileClaimPieces } from "./agent/loop.ts"; // review of #915: the one File-claim detector
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The verified facts of one turn.
@@ -240,6 +241,12 @@ export function factCheck(text: string, f: TurnFacts, message = ""): string[] {
     out.push(`"${w}" after "${m[0].split(/\s+/)[0]}" reads as a name that is not in the facts`);
   }
   for (const c of positiveClaims(text)) if (!L.claims.has(c)) out.push(`says "${c}" but the facts do not`);
+  // Review of #915 (D-024): a written reply names a File as made only when code's reply did, with the File's link (code's reply
+  // already passed file_claim_guard.ts), and the written reply keeps that link.
+  if (fileClaimPieces(text).length) {
+    const saidLinks = linksIn(f.said ?? "");
+    if (!fileClaimPieces(f.said ?? "").length || !saidLinks.some((u) => linksIn(text).includes(u))) out.push("says a File was made but the facts do not");
+  }
   // Spec 6.5: "applied" (or a confirmed count) only for an evidenced submission, whatever else the facts say.
   if (typeof f.applied_ok === "number") for (const o of overclaims(text, { applied_ok: f.applied_ok } as ApplySummary)) out.push(o);
   const factStems = new Set((L.verbs.match(/[a-z]+/g) ?? []).map(stem));

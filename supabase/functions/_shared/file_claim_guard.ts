@@ -1,61 +1,43 @@
 // SLOP-1 (internal slop test, 2026-11-30, S0017; D-024: every action ends with proof, or the reply says it is unconfirmed). A reply
 // on code's path said "Your one-page interview prep File: 5 questions..." with no File created this turn and no link. The brain's
-// replies are held to their tool calls (agent/loop.ts unbackedClaims); code's replies had no such check. This is that check, for
-// every reply that is not the brain's: a sentence that names a File as made (a "... File:" headline, "I've made / created / built
-// ... File", "here's your File", "the File is ready / attached", "... is in the File") stands only when a File was made this turn
-// AND that File's link is in the reply. Otherwise the claim is rewritten: a "... File:" headline loses the word File (what it
-// lists is still said), any other claiming sentence goes, and the reply says plainly that no File was made. Pure.
-//
-// "File" with a capital F is Trainee's File (a hosted page); "file" in "company file", "on file", "file my taxes" is not, and a
-// sentence that negates the claim ("No File was made", "I couldn't make the File page") or offers it ("Want me to make a File?",
-// "If you say yes, I'll put it in a File") claims nothing.
+// replies are held to their tool calls (agent/loop.ts unbackedClaims); this holds every other reply to the same rule, with the same
+// detector (review of #915: one detector, agent/loop.ts fileClaimPieces, whose negation and conditions are read in the claim's own
+// clause, so "I couldn't find the role but I made your File" still claims one). A piece that names a File, page, PDF or tracker as
+// made stands only when a File was made this turn AND that File's link is in the reply. Otherwise the claim is rewritten: a
+// "... File:" headline loses the word File (what it lists is still said), any other claiming piece goes, and the reply says plainly
+// that no File was made. Pure.
+import { fileClaimPieces } from "./agent/loop.ts";
+import { pieces, rebuild } from "./agent/reply_guards.ts";
+
 export const NO_FILE_LINE = "No File was made this turn, so there is no link to open.";
 
 const HEADLINE = /^((?:(?:your|the|this|a|an|here(?:'s| is) (?:your|the))\s+)?(?:[\w'-]+\s+){0,5}?)Files?\s*:\s*/i;
-const SAID: RegExp[] = [
-  /\bI(?:'ve| have)?\s+(?:just\s+|now\s+|also\s+)?(?:made|created|built|generated|put together|prepared|saved|attached|uploaded|set up)\b[^.!?\n]{0,50}\bFiles?\b/,
-  /\b(?:here(?:'s| is| are))\s+(?:your|the)\s+(?:[\w'-]+\s+){0,4}?Files?\b/i,
-  /\b(?:your|the|this)\s+(?:[\w'-]+\s+){0,4}?Files?\s+(?:is|are|has been|have been)\s+(?:ready|made|attached|linked|below|done|up|live|saved|created)\b/i,
-  /\b(?:is|are)\s+(?:all\s+)?in\s+(?:the|your|this)\s+(?:[\w'-]+\s+){0,2}?Files?\b/i,
-];
-const NEGATED = /\b(?:no|not|never|nothing|none|couldn't|could not|can't|cannot|didn't|did not|won't|wasn't|isn't|unable|failed)\b|n't\b/i;
-const OFFERED = /\b(?:want me to|should i|shall i|do you want|would you like|if you|once you|when you|i can|i could|i'll|i will|let me know)\b|\?\s*$/i;
-// "File" as Trainee's File: capitalized (the product's word), or "file page".
-const PRODUCT_FILE = /\bFiles?\b|\bfile page\b/;
 
-// The sentences of one line, kept with their ends.
-const sentencesOf = (line: string) => line.match(/[^.!?]+(?:[.!?]+|$)/g)?.map((x) => x) ?? [line];
-
-function claims(sentence: string): boolean {
-  const x = sentence.trim().replace(/^(?:[-*•]|\d+[.)])\s+/, "");
-  if (!x || !PRODUCT_FILE.test(x)) return false;
-  if (NEGATED.test(x) || OFFERED.test(x)) return false;
-  if (HEADLINE.test(x) && /\bFiles?\s*:/.test(x)) return true;
-  return SAID.some((rx) => rx.test(x));
-}
-
-// Every sentence of the reply that names a File as made.
+// Every piece of the reply that names a File as made.
 export function fileClaimSentences(reply: string): string[] {
-  const out: string[] = [];
-  for (const line of String(reply ?? "").split("\n")) for (const sn of sentencesOf(line)) if (claims(sn)) out.push(sn.trim());
-  return out;
+  const ps = pieces(String(reply ?? ""));
+  return fileClaimPieces(String(reply ?? "")).map((i) => ps[i].text.trim());
 }
 
 function rewriteText(text: string): string {
-  const lines = String(text ?? "").split("\n").map((line) => sentencesOf(line).map((sn) => {
-    if (!claims(sn)) return sn;
-    const lead = sn.match(/^\s*/)?.[0] ?? "";
-    const body = sn.trim();
+  const ps = pieces(String(text ?? ""));
+  const claimed = new Set(fileClaimPieces(String(text ?? "")));
+  if (!claimed.size) return String(text ?? "").trim();
+  const drop = new Set<number>();
+  for (const i of claimed) {
+    const body = ps[i].text.trim();
     const h = HEADLINE.exec(body);
-    if (h && /\bFiles?\s*:/.test(body)) {
-      // "Your one-page interview prep File: 5 questions and a plan." -> "Your one-page interview prep: 5 questions and a plan."
-      const head = h[1].trim().replace(/\s+(?:one[- ]page|1[- ]page)$/i, "").trim();
+    if (h) {
+      // "Your one-page interview prep File: 5 questions and a plan." -> "Your interview prep: 5 questions and a plan."
+      const head = h[1].trim().replace(/\s+(?:one[- ]page|1[- ]page)$/i, "").replace(/\b(?:one[- ]page|1[- ]page)\s+/i, "").trim();
       const rest = body.slice(h[0].length);
-      return `${lead}${head ? `${head}: ` : ""}${rest}`;
-    }
-    return "";
-  }).join("").replace(/\s{2,}/g, " ").trimEnd());
-  return lines.filter((l, i) => l.trim() || (i > 0 && lines[i - 1].trim())).join("\n").trim();
+      // A headline that is nothing but the File ("File made: ...", "Your File: ...") goes whole.
+      if (!head || /^(?:your|the|this|a|an|here(?:'s| is) (?:your|the))$/i.test(head)) { drop.add(i); continue; }
+      ps[i] = { ...ps[i], text: `${head}: ${rest}` };
+      if (fileClaimPieces(ps[i].text).length) drop.add(i);
+    } else drop.add(i);
+  }
+  return rebuild(ps, drop).trim();
 }
 
 export interface ClaimOut { reply: string; parts?: string[]; [k: string]: unknown }

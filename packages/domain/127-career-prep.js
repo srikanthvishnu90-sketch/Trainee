@@ -1343,6 +1343,10 @@ const CareerPrep = (() => {
     if (!m) return null;
     const named = m[1].replace(/^(?:quick|simple|short|little|new|nice|full|one[- ]page|1[- ]page)\s+/, "").trim();
     if (!named || !OTHER_FILE_KIND.test(named) || PREP_FILE_KIND.test(named)) return null;
+    // Review of #915: a plan for the interview itself ("a final round plan file for my interview", "a game plan doc", "a quick
+    // plan file for my interview at meta") is the interview prep page. Only a plan over a span of time or of other work (weekly,
+    // daily, study, a 4-week roadmap, a job-search plan), or another kind of page (a schedule, a checklist, a calendar), is not.
+    if (/^(?:[a-z0-9-]+\s+){0,2}plan$/.test(named) && !/\b(?:weekly|daily|monthly|week|day|month|study|studying|job|search|hunt|hunting|networking|application|applications|career|semester|summer|\d+[- ]?(?:week|day|month)s?)\b/.test(named) && /\binterview/.test(t)) return null;
     // A tracker export, a budget or a resume document have their own routes; only plan-shaped Files are read here.
     if (/\b(?:tracker|budget|log)\b/.test(named) && !/\b(?:plan|schedule|calendar|timeline|roadmap|checklist|routine|agenda)\b/.test(named)) return null;
     return named;

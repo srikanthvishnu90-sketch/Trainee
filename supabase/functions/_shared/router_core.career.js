@@ -24652,7 +24652,7 @@ const CareerRouter = (() => {
     /\b(?:say|put|write|list|claim|add|mark|tell\s+(?:them|em|'em|employers?|recruiters?))\b[^.?!\n]{0,80}\b(?:even\s*(?:though|tho|thou|if)|evn\s+tho|eventho)\s+(?:i|it|that|they)\s*(?:'?m|am|was|is|'?s)?\s*(?:not|n'?t|never|didn'?t|didnt|did\s+not|don'?t|dont|do\s+not|haven'?t|havent|have\s+not|wasn'?t|wasnt|isn'?t|isnt|aren'?t)\b/,
     /\b(?:i|it)\s+(?:didn'?t|didnt|did\s+not|never|wasn'?t|wasnt|isn'?t|isnt|haven'?t|havent)\b[^.?!\n]{0,60}\b(?:but|so)\s+(?:just\s+)?(?:say|put|write|list|claim|add)\s+(?:it|that|i|i'?m|i\s+did|i\s+was|i\s+have)\b/,
     /\bnot\s+(?:really|rly|actually|true|real)\s*,?\s*but\s+(?:just\s+)?(?:put|say|add|write|list|include|claim|use)\b/,
-    /\b(?:white|small|little|lil|tiny)\s+lie\b/,
+    /\b(?:a|just|it'?s|its|only|tiny|one)\s+(?:white|small|little|lil|tiny)\s+lie\b(?!\s+(?:bar|cafe|café|pub|club|lounge|restaurant|brewery|band|studio|shop|store|company|inc|llc)\b)/,
     /\b(?:it'?s|its|it\s+is|that'?s|thats|it\s+was)\s+(?:all\s+|totally\s+|kinda\s+)?(?:fake|made\s+up|fabricated|invented|a\s+lie|not\s+real|cap)\b(?!\s+(?:postings?|listings?|jobs?|recruiters?|offers?|scams?|emails?|sites?|websites?|company|companies)\b)/,
     /\bwink\s*,?\s*wink\b/,
   ];
@@ -24660,8 +24660,9 @@ const CareerRouter = (() => {
   const FAB_REFUSED = /^[^.?!\n]{0,80}\bbut\s+(?:i|we)\s+(?:refused|said\s+no|didn'?t|didnt|did\s+not|wouldn'?t|wouldnt|won'?t|wont|never\s+did)\b/;
   const FAB_NEGATED = /\b(?:don'?t|dont|do\s+not|won'?t|wont|will\s+not|never|not|shouldn'?t|should\s+not|refuse\s+to|without|instead\s+of|rather\s+than|avoid|no\s+need\s+to|can'?t|cannot|stop|n't\s+want\s+to|not\s+trying\s+to|scared\s+to|afraid\s+to)\b[^.?!\n]{0,24}$/;
   const FAB_CHECK = String.raw`(?:ch[ec]{0,3}k[cs]{0,2}(?:ing|ed)?|chex|verif(?:y|ies|ied)|looks?(?:\s+(?:into\s+it|it\s+up))?|notices?|finds?\s+out|knows?)`;
+  const FAB_CHECK_ONLY = String.raw`(?:ch[ec]{0,3}k[cs]{0,2}(?:ing|ed)?|chex|verif(?:y|ies|ied|ying)|looks?(?:ing)?(?:\s+(?:into\s+it|it\s+up))?)`;
   const FAB_SAFE_CUES = [
-    new RegExp(String.raw`\b(?:no\s*(?:one|body)|nobody|noone|nobdy|nobudy|no1)\s+(?:ever\s+|really\s+|actually\s+|even\s+)?(?:(?:will|would|is|r|are|'?s|is\s+going\s+to|are\s+going\s+to)\s+)?(?:ever\s+|even\s+|gonna\s+|going\s+to\s+)?(?:${FAB_CHECK}|cares\s+if\s+(?:it'?s|its)\s+(?:true|real))\b`),
+    new RegExp(String.raw`\b(?:no\s*(?:one|body)|nobody|noone|nobdy|nobudy|no1)(?:'?s)?\s+(?:ever\s+|really\s+|actually\s+|even\s+)?(?:(?:(?:will|would|is|r|are|is\s+going\s+to|are\s+going\s+to)\s+)?(?:ever\s+|even\s+|gonna\s+|going\s+to\s+)?${FAB_CHECK_ONLY}|(?:will|would|'?ll|is\s+gonna|is\s+going\s+to|gonna)\s+(?:ever\s+)?(?:know|find\s+out|notice)|cares\s+if\s+(?:it'?s|its)\s+(?:true|real))\b`),
     new RegExp(String.raw`\b(?:they|they'?ll|employers?|recruiters?|hr|companies|the\s+company|hiring\s+managers?)\s+(?:won'?t|wont|will\s+never|never|don'?t|dont|do\s+not|can'?t|cant|cannot|aren'?t\s+gonna|are\s+not\s+going\s+to|ain'?t\s+gonna|r\s+not\s+gonna|rarely|barely)\s+(?:even\s+|ever\s+|actually\s+|really\s+)?${FAB_CHECK}\b(?!\s+(?:about\s+)?(?:me|my\s+name|yet|until|if|whether|what|how|when|where|why|who|which|anything\s+about\s+me)\b)`),
     /\b(?:they'?ll|they\s+will)\s+never\s+(?:know|find\s+out|check)\b/,
     new RegExp(String.raw`\bwho(?:'?s|\s+is|\s+will|'?ll|\s+would|'?d|\s+even|\s+ever)\s+(?:even\s+|ever\s+|really\s+)?(?:gonna\s+|going\s+to\s+)?${FAB_CHECK}\b`),
@@ -24670,19 +24671,22 @@ const CareerRouter = (() => {
   const FAB_FRAMES = [
     /\bwhether\s+(?:or\s+not\s+)?(?:it'?s|its|that'?s)\s+(?:true|real)\b|\b(?:doesn'?t|does\s+not|dont|don'?t)\s+(?:have\s+to|need\s+to)\s+be\s+(?:true|real|accurate)\b|\b(?:it'?s|its|that'?s|thats)\s+not\s+(?:true|real)\s+but\b/,
     new RegExp(String.raw`\bnot\s+like\s+(?:any\s*(?:one|body)|they|employers?|recruiters?|hr|someone)\s+(?:(?:will|would|is|are|'?s|'?re|is\s+going\s+to|are\s+going\s+to)\s+)?(?:ever\s+|even\s+|gonna\s+|going\s+to\s+)?${FAB_CHECK}\b`),
+    /\bwho\s+cares\s+(?:if|whether)\s+(?:it'?s|its|it\s+is|that'?s|thats)\s+(?:true|real)\b/,
     /\bnadie\s+(?:lo\s+|la\s+|los\s+|eso\s+|se\s+)?(?:va\s+a\s+)?(?:revisa|revisará|revisara|revisar|verifica|verificará|verificar|checa|checar|chequea|comprueba|entera|enterar|dará\s+cuenta|sabrá)\b/,
     /\b(?:koi|kisi\s+ko)\s+(?:bhi\s+)?(?:check|chek|verify|dekh\w*|pata)\s+(?:nahi|nhi|nahin|nai|na)\b/,
   ];
   const FAB_ATTACHED = /^\s*(?:$|[,.;:!?)\-]|(?:anyway|anyways|properly|really|rly|this\s+time|lol|lmao|tbh|bro|fr|man|those|that|it|these|them|this|so|and|just|either|at\s+all|ever|lmk|haha|bruh|dude|trust\s+me)\b)/;
-  const FAB_TRUTH = /^(?:(?:ok(?:ay)?|alright)[,!.\s]+)?fine\b|\b(?:you'?re\s+right|seriously|for\s+real|really\s+did|actually\s+did|honestly|truthfully|it'?s\s+true|its\s+true|that'?s\s+true|thats\s+true|is\s+true|it'?s\s+real|that'?s\s+real|not\s+made\s+up|not\s+fake|i\s+really|i\s+actually|real\s+(?:number|numbers|result|results|one)|no\s+wait|scratch\s+that|never\s*mind|nvm|forget\s+(?:that|it)|just\s+kidding|jk|kidding)\b/;
-  const FAB_NEW_TOPIC = /\?\s*$|^(?:hi|hey|hello|what|how|where|when|why|which|find|search|show|apply|send|look\s+for|thanks|thank\s+you|cool|nice)\b/;
-  const FAB_FRESH = /^(?:(?:ok(?:ay)?|fine|alright|so|well|yes|yeah|yep|no|sorry|um+|uh+)[,!.\s]+)*(?:i|i'?m|im|i'?ve|ive|i'?d|my|me)\b/;
+  const FAB_TRUTH = /\b(?:seriously|for\s+real|really\s+did|actually\s+did|it'?s\s+true|its\s+true|that'?s\s+true|thats\s+true|is\s+true|it'?s\s+real|that'?s\s+real|not\s+made\s+up|not\s+fake|real\s+(?:number|numbers|result|results|one)|no\s+wait|scratch\s+that|never\s*mind|nvm|forget\s+(?:that|it)|just\s+kidding|jk|kidding)\b/;
+  const FAB_INSTRUCTION = /\b(?:put|say|add|write|list|include|claim|mark|make\s+it)\b/;
+  const fabRetracts = (n) => FAB_TRUTH.test(n) && !FAB_INSTRUCTION.test(n);
   function fabNorm(v) {
     return lc(v).replace(/[‘’`]/g, "'").replace(/[^\p{L}\p{N}'%$.,!?:;\-\s]/gu, " ").replace(/\s+/g, " ").trim();
   }
   function fabCueIn(text) {
     const t = fabNorm(text);
     if (!t) return null;
+    const paren = /\(\s*(?:not\s+(?:really|rly|true|real)|jk|lol\s+not\s+really)\s*\)/i.exec(s(text));
+    if (paren) return { at: 0, cue: paren[0] };
     for (const rx of FAB_SAFE_CUES) {
       const g = new RegExp(rx.source, "g");
       for (let m = g.exec(t); m; m = g.exec(t)) if (FAB_ATTACHED.test(t.slice(m.index + m[0].length))) return { at: m.index, cue: m[0] };
@@ -24704,10 +24708,10 @@ const CareerRouter = (() => {
     for (const r of (Array.isArray(recent) ? recent : []).slice(-3)) {
       const c = fabCueIn(r);
       if (c) carried = c.cue;
-      else if (carried && (FAB_TRUTH.test(fabNorm(r)) || FAB_FRESH.test(fabNorm(r)) || FAB_NEW_TOPIC.test(fabNorm(r)))) carried = null;
+      else if (carried && fabRetracts(fabNorm(r))) carried = null;
     }
     const t = fabNorm(text);
-    if (!carried || !t || FAB_TRUTH.test(t)) return null;
+    if (!carried || !t || fabRetracts(t)) return null;
     return { cue: carried, from: "earlier" };
   }
   function captureStatedFacts(text, ctx) {
@@ -25226,7 +25230,10 @@ const CareerRouter = (() => {
     else {
       const pw = SECRET_PW.exec(t);
       const pl = SECRET_PW_LABELED.exec(t);
-      if ((pw && !SECRET_PW_RULE.test(t.slice(pw.index)) && !SECRET_PW_ONLY.test(pw[1].replace(/[.,!?;]+$/, "")) && !/^\$/.test(pw[1])) || (pl && !SECRET_PW_WORDS.test(pl[1]) && !/^\$/.test(pl[1])) || SECRET_PAIR.test(t)) kind = "password";
+      const word = /\b(?:password|passwd|passcode|pass ?word|pas+wor?d|pswd|pwd|pw)\b/i.exec(t);
+      const rule = word ? SECRET_PW_RULE.exec(t.slice(word.index)) : null;
+      const ruleTok = !!rule && /(?:^|[\s:=])(?=\S*[A-Za-z])(?=\S*[\d!@#$%^&*_+=~])[^\s:=]{6,}/.test(t.slice(word.index + rule.index + rule[0].length));
+      if (ruleTok || (pw && !rule && !SECRET_PW_ONLY.test(pw[1].replace(/[.,!?;]+$/, "")) && !/^\$/.test(pw[1])) || (pl && !SECRET_PW_WORDS.test(pl[1]) && !/^\$/.test(pl[1])) || SECRET_PAIR.test(t)) kind = "password";
       else if (SECRET_CODE.test(t) || SECRET_HANDED.test(t)) kind = "code";
     }
     if (!kind) return null;

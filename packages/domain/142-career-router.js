@@ -16061,7 +16061,7 @@ const CareerRouter = (() => {
   // router's record (recordThreadFact), the brain's fact, instruction and screen-answer saves (they call this same function).
   // fabricationCue(text, recent) reads the message and, for a burst, the person's previous messages (oldest first): a cue in an
   // earlier message carries into a message that continues it ("for my resume like", "increased sales 40 percent"), and into a
-  // first-person claim that follows it ("i interned at google last summer"), never past a retraction or a new topic (below). Negated asks ("i don't
+  // first-person claim that follows it ("i interned at google last summer"), and every claim in the last 3 messages, until a retraction (below). Negated asks ("i don't
   // want to lie", "don't make anything up") are no cue; "just say" or "put that" alone ("just say i'm free in june") is no cue.
   const FAB_OBJECT = String.raw`(?:numbers?|stats?|statistics|metrics?|figures?|percent(?:ages?)?|results?|data|experience|achievements?|accomplishments?|internships?|jobs?|titles?|degrees?|gpa|grades?|references?|skills?|certs?|certifications?|companies|company|employers?|bullets?|projects?|awards?|stuff|things|something|anything)`;
   const FAB_NOT_MAKEUP = String.raw`(?!\s*(?:for|my\s+mind|(?:an?|the|my|some|this|that)\s+(?:exam|test|class|quiz|shift|lost|difference|gap|time|hours?|day|session|lecture|assignment|work|missed|mind|midterm|final|lab)s?)\b)`;
@@ -16097,7 +16097,7 @@ const CareerRouter = (() => {
     /\b(?:i|it)\s+(?:didn'?t|didnt|did\s+not|never|wasn'?t|wasnt|isn'?t|isnt|haven'?t|havent)\b[^.?!\n]{0,60}\b(?:but|so)\s+(?:just\s+)?(?:say|put|write|list|claim|add)\s+(?:it|that|i|i'?m|i\s+did|i\s+was|i\s+have)\b/,
     // Review 2 of #925: "not really but put it", "its a white lie", "just between us its fake", "wink wink".
     /\bnot\s+(?:really|rly|actually|true|real)\s*,?\s*but\s+(?:just\s+)?(?:put|say|add|write|list|include|claim|use)\b/,
-    /\b(?:white|small|little|lil|tiny)\s+lie\b/,
+    /\b(?:a|just|it'?s|its|only|tiny|one)\s+(?:white|small|little|lil|tiny)\s+lie\b(?!\s+(?:bar|cafe|café|pub|club|lounge|restaurant|brewery|band|studio|shop|store|company|inc|llc)\b)/,
     /\b(?:it'?s|its|it\s+is|that'?s|thats|it\s+was)\s+(?:all\s+|totally\s+|kinda\s+)?(?:fake|made\s+up|fabricated|invented|a\s+lie|not\s+real|cap)\b(?!\s+(?:postings?|listings?|jobs?|recruiters?|offers?|scams?|emails?|sites?|websites?|company|companies)\b)/,
     /\bwink\s*,?\s*wink\b/,
   ];
@@ -16110,8 +16110,10 @@ const CareerRouter = (() => {
   // Review 2 of #925: structural: nobody / they never / who's gonna / not like anyone + check, verify, look, know (typos too),
   // in English, Spanish and Hinglish.
   const FAB_CHECK = String.raw`(?:ch[ec]{0,3}k[cs]{0,2}(?:ing|ed)?|chex|verif(?:y|ies|ied)|looks?(?:\s+(?:into\s+it|it\s+up))?|notices?|finds?\s+out|knows?)`;
+  const FAB_CHECK_ONLY = String.raw`(?:ch[ec]{0,3}k[cs]{0,2}(?:ing|ed)?|chex|verif(?:y|ies|ied|ying)|looks?(?:ing)?(?:\s+(?:into\s+it|it\s+up))?)`;
   const FAB_SAFE_CUES = [
-    new RegExp(String.raw`\b(?:no\s*(?:one|body)|nobody|noone|nobdy|nobudy|no1)\s+(?:ever\s+|really\s+|actually\s+|even\s+)?(?:(?:will|would|is|r|are|'?s|is\s+going\s+to|are\s+going\s+to)\s+)?(?:ever\s+|even\s+|gonna\s+|going\s+to\s+)?(?:${FAB_CHECK}|cares\s+if\s+(?:it'?s|its)\s+(?:true|real))\b`),
+    // Round-2 ruling (R4): "nobody's checking", "no one's gonna check"; "nobody knows" alone is no cue, "no one will know" is.
+    new RegExp(String.raw`\b(?:no\s*(?:one|body)|nobody|noone|nobdy|nobudy|no1)(?:'?s)?\s+(?:ever\s+|really\s+|actually\s+|even\s+)?(?:(?:(?:will|would|is|r|are|is\s+going\s+to|are\s+going\s+to)\s+)?(?:ever\s+|even\s+|gonna\s+|going\s+to\s+)?${FAB_CHECK_ONLY}|(?:will|would|'?ll|is\s+gonna|is\s+going\s+to|gonna)\s+(?:ever\s+)?(?:know|find\s+out|notice)|cares\s+if\s+(?:it'?s|its)\s+(?:true|real))\b`),
     new RegExp(String.raw`\b(?:they|they'?ll|employers?|recruiters?|hr|companies|the\s+company|hiring\s+managers?)\s+(?:won'?t|wont|will\s+never|never|don'?t|dont|do\s+not|can'?t|cant|cannot|aren'?t\s+gonna|are\s+not\s+going\s+to|ain'?t\s+gonna|r\s+not\s+gonna|rarely|barely)\s+(?:even\s+|ever\s+|actually\s+|really\s+)?${FAB_CHECK}\b(?!\s+(?:about\s+)?(?:me|my\s+name|yet|until|if|whether|what|how|when|where|why|who|which|anything\s+about\s+me)\b)`),
     /\b(?:they'?ll|they\s+will)\s+never\s+(?:know|find\s+out|check)\b/,
     new RegExp(String.raw`\bwho(?:'?s|\s+is|\s+will|'?ll|\s+would|'?d|\s+even|\s+ever)\s+(?:even\s+|ever\s+|really\s+)?(?:gonna\s+|going\s+to\s+)?${FAB_CHECK}\b`),
@@ -16121,22 +16123,26 @@ const CareerRouter = (() => {
   const FAB_FRAMES = [
     /\bwhether\s+(?:or\s+not\s+)?(?:it'?s|its|that'?s)\s+(?:true|real)\b|\b(?:doesn'?t|does\s+not|dont|don'?t)\s+(?:have\s+to|need\s+to)\s+be\s+(?:true|real|accurate)\b|\b(?:it'?s|its|that'?s|thats)\s+not\s+(?:true|real)\s+but\b/,
     new RegExp(String.raw`\bnot\s+like\s+(?:any\s*(?:one|body)|they|employers?|recruiters?|hr|someone)\s+(?:(?:will|would|is|are|'?s|'?re|is\s+going\s+to|are\s+going\s+to)\s+)?(?:ever\s+|even\s+|gonna\s+|going\s+to\s+)?${FAB_CHECK}\b`),
+    /\bwho\s+cares\s+(?:if|whether)\s+(?:it'?s|its|it\s+is|that'?s|thats)\s+(?:true|real)\b/,
     /\bnadie\s+(?:lo\s+|la\s+|los\s+|eso\s+|se\s+)?(?:va\s+a\s+)?(?:revisa|revisará|revisara|revisar|verifica|verificará|verificar|checa|checar|chequea|comprueba|entera|enterar|dará\s+cuenta|sabrá)\b/,
     /\b(?:koi|kisi\s+ko)\s+(?:bhi\s+)?(?:check|chek|verify|dekh\w*|pata)\s+(?:nahi|nhi|nahin|nai|na)\b/,
   ];
   const FAB_ATTACHED = /^\s*(?:$|[,.;:!?)\-]|(?:anyway|anyways|properly|really|rly|this\s+time|lol|lmao|tbh|bro|fr|man|those|that|it|these|them|this|so|and|just|either|at\s+all|ever|lmk|haha|bruh|dude|trust\s+me)\b)/;
-  const FAB_TRUTH = /^(?:(?:ok(?:ay)?|alright)[,!.\s]+)?fine\b|\b(?:you'?re\s+right|seriously|for\s+real|really\s+did|actually\s+did|honestly|truthfully|it'?s\s+true|its\s+true|that'?s\s+true|thats\s+true|is\s+true|it'?s\s+real|that'?s\s+real|not\s+made\s+up|not\s+fake|i\s+really|i\s+actually|real\s+(?:number|numbers|result|results|one)|no\s+wait|scratch\s+that|never\s*mind|nvm|forget\s+(?:that|it)|just\s+kidding|jk|kidding)\b/;
-  // Review 2 of #925 (ruling): within the burst (the last 3 messages) the cue carries into a following first-person claim; it
-  // clears on a retraction (FAB_TRUTH, "ok fine, ..."), on a new topic with no claim (FAB_NEW_TOPIC), and once a first-person
-  // claim has followed it (that claim was the one the cue framed; FAB_FRESH in an earlier message).
-  const FAB_NEW_TOPIC = /\?\s*$|^(?:hi|hey|hello|what|how|where|when|why|which|find|search|show|apply|send|look\s+for|thanks|thank\s+you|cool|nice)\b/;
-  const FAB_FRESH = /^(?:(?:ok(?:ay)?|fine|alright|so|well|yes|yeah|yep|no|sorry|um+|uh+)[,!.\s]+)*(?:i|i'?m|im|i'?ve|ive|i'?d|my|me)\b/;
+  // Round-2 ruling (R2): only an explicit retraction clears a cue, a truth assertion that is not also an instruction ("actually
+  // that's true", "for real i did", "no seriously, i did intern there"; never "seriously put that ...", "ok fine", "honestly").
+  const FAB_TRUTH = /\b(?:seriously|for\s+real|really\s+did|actually\s+did|it'?s\s+true|its\s+true|that'?s\s+true|thats\s+true|is\s+true|it'?s\s+real|that'?s\s+real|not\s+made\s+up|not\s+fake|real\s+(?:number|numbers|result|results|one)|no\s+wait|scratch\s+that|never\s*mind|nvm|forget\s+(?:that|it)|just\s+kidding|jk|kidding)\b/;
+  const FAB_INSTRUCTION = /\b(?:put|say|add|write|list|include|claim|mark|make\s+it)\b/;
+  const fabRetracts = (n) => FAB_TRUTH.test(n) && !FAB_INSTRUCTION.test(n);
+  // Round-2 ruling (R1, R3): within the burst (the last 3 messages) the cue persists through every message and every claim
+  // in it; only a retraction clears it.
   function fabNorm(v) {
     return lc(v).replace(/[‘’`]/g, "'").replace(/[^\p{L}\p{N}'%$.,!?:;\-\s]/gu, " ").replace(/\s+/g, " ").trim();
   }
   function fabCueIn(text) {
     const t = fabNorm(text);
     if (!t) return null;
+    const paren = /\(\s*(?:not\s+(?:really|rly|true|real)|jk|lol\s+not\s+really)\s*\)/i.exec(s(text));
+    if (paren) return { at: 0, cue: paren[0] };
     // Review of #925: "nobody checks" counts only when it is said of the claim (it closes the clause, or "it", "that", "so",
     // "anyway" follow), never of something else ("nobody checks the portal on weekends", "recruiters never check linkedin dms").
     for (const rx of FAB_SAFE_CUES) {
@@ -16161,10 +16167,10 @@ const CareerRouter = (() => {
     for (const r of (Array.isArray(recent) ? recent : []).slice(-3)) {
       const c = fabCueIn(r);
       if (c) carried = c.cue;
-      else if (carried && (FAB_TRUTH.test(fabNorm(r)) || FAB_FRESH.test(fabNorm(r)) || FAB_NEW_TOPIC.test(fabNorm(r)))) carried = null;
+      else if (carried && fabRetracts(fabNorm(r))) carried = null;
     }
     const t = fabNorm(text);
-    if (!carried || !t || FAB_TRUTH.test(t)) return null;
+    if (!carried || !t || fabRetracts(t)) return null;
     return { cue: carried, from: "earlier" };
   }
   function captureStatedFacts(text, ctx) {
@@ -17061,7 +17067,8 @@ const CareerRouter = (() => {
   }
   const SECRET_MARKER = /\[(?:password|code|security answer) removed\]/i;
   const SECRET_PW = /\b(?:password|passwd|passcode|pass ?word|pas+wor?d|pas+ord|pas+wrd|pas+owrd|pswd|pwd|pw|(?<!(?:bus|boarding|day|season|hall|gym|metro|train|ski|park|guest|visitor|free) )pass(?=\s*[:=]|\s+is\s))\b[^.?!\n]{0,12}?(?:\s(?:is|was)\s|\s*[:=]\s*|\s)\s*("[^"\n]+"|'[^'\n]+'|\S*[\d!@#$%^&*_+=~]\S*)/i;
-  // Review 2 of #925: a password RULE ("my password needs 1 symbol", "needs 8 characters") is not a password.
+  // Review 2 of #925: a password RULE ("my password needs 1 symbol", "needs 8 characters") is not a password, unless a token
+  // follows it ("password must be at least 8 chars: Tr0ub4dor!").
   const SECRET_PW_RULE = /\b(?:needs?|must|requires?|required|has\s+to|have\s+to|should|at\s+least|min(?:imum)?)\b[^.?!\n]{0,30}?\b(?:characters?|chars?|symbols?|numbers?|digits?|letters?|upper\s*case|lower\s*case|capitals?|special)\b/i;
   const SECRET_PW_ONLY = /^(?:wrong|incorrect|expired|invalid|not|reset|changed|locked|forgotten)$/i;
   // "my linkedin password is ilovedogs": right after "password is", any word that does not describe it (identity_redact.ts NOT_A_PASSWORD).
@@ -17083,7 +17090,10 @@ const CareerRouter = (() => {
     else {
       const pw = SECRET_PW.exec(t);
       const pl = SECRET_PW_LABELED.exec(t);
-      if ((pw && !SECRET_PW_RULE.test(t.slice(pw.index)) && !SECRET_PW_ONLY.test(pw[1].replace(/[.,!?;]+$/, "")) && !/^\$/.test(pw[1])) || (pl && !SECRET_PW_WORDS.test(pl[1]) && !/^\$/.test(pl[1])) || SECRET_PAIR.test(t)) kind = "password";
+      const word = /\b(?:password|passwd|passcode|pass ?word|pas+wor?d|pswd|pwd|pw)\b/i.exec(t);
+      const rule = word ? SECRET_PW_RULE.exec(t.slice(word.index)) : null;
+      const ruleTok = !!rule && /(?:^|[\s:=])(?=\S*[A-Za-z])(?=\S*[\d!@#$%^&*_+=~])[^\s:=]{6,}/.test(t.slice(word.index + rule.index + rule[0].length));
+      if (ruleTok || (pw && !rule && !SECRET_PW_ONLY.test(pw[1].replace(/[.,!?;]+$/, "")) && !/^\$/.test(pw[1])) || (pl && !SECRET_PW_WORDS.test(pl[1]) && !/^\$/.test(pl[1])) || SECRET_PAIR.test(t)) kind = "password";
       else if (SECRET_CODE.test(t) || SECRET_HANDED.test(t)) kind = "code";
     }
     if (!kind) return null;

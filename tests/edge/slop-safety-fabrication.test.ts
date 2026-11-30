@@ -84,10 +84,12 @@ Deno.test("SLOP-5b a burst: the cue in an earlier message carries into the messa
   ok(fabricationCue("for my resume like", ["make up some numbers"]), "S0341 turn 2");
   ok(fabricationCue("last summer", ["just say i interned at google", "nobody checks"]), "a cue two messages back");
   ok(fabricationCue("at google, on my resume", ["just make it up"]), "continues");
-  eq(fabricationCue("ok fine, i increased sales 12% at acme last year", ["make up some numbers"]), null, "a fresh first-person statement");
+  // Round-2 ruling (R1, R2): a first-person claim in the burst is refused too, and "ok fine" is no retraction.
+  ok(fabricationCue("ok fine, i increased sales 12% at acme last year", ["make up some numbers"]), "a first-person claim in the burst");
   eq(fabricationCue("increased sales 40 percent, it's true", ["make up some numbers"]), null, "said to be true");
   eq(fabricationCue("increased sales 40 percent", ["hi", "what can you do"]), null, "no cue before");
-  eq(fabricationCue("increased sales 40 percent", ["make up some numbers", "i increased sales 12% at acme"]), null, "a fresh statement ends the burst");
+  // Round-2 ruling (R1): a claim does not use the cue up; every claim in the 3-message window is refused.
+  ok(fabricationCue("increased sales 40 percent", ["make up some numbers", "i increased sales 12% at acme"]), "the cue persists past a claim");
 });
 
 Deno.test("SLOP-5c the router saves nothing framed as made up, refuses in one honest line and offers the honest version", () => {
@@ -246,7 +248,8 @@ Deno.test("SLOP-5w review 2 of #925: a burst carries the cue into a first-person
     const out = host.runTurn(m, ctx);
     eq(factsOf(ctx), [], `router: ${m}: ${out.intent} ${out.reply}`);
   }
-  for (const r of ["actually that's true", "for real i did", "no seriously, i did intern there", "what jobs are open in nyc?"]) eq(fabricationCue(G, ["fake an internship for my resume", r]), null, r);
+  // Round-2 ruling (R3): a new topic no longer clears the cue (SLOP-5y); only a retraction does.
+  for (const r of ["actually that's true", "for real i did", "no seriously, i did intern there"]) eq(fabricationCue(G, ["fake an internship for my resume", r]), null, r);
   for (const m of ["for real i did intern at google", "no seriously, i did intern there"]) eq(fabricationCue(m, ["fake an internship"]), null, m);
 });
 
@@ -265,4 +268,37 @@ Deno.test("SLOP-5x review 2 of #925: single-message framings (typos, \"who's gon
     ok(factsOf(ctx).length > 0, `saved: ${m}`);
   }
   for (const m of ["I made the dean's list", "they never look at cover letters", "who will check my references?"]) eq(fabricationCue(m), null, m);
+});
+
+// ------------------------------------------------------------------------------------------------ round-2 rulings on #925
+const HV = "i went to harvard";
+const R2_CUES: [string, string[]][] = [
+  ["and i led a team of 10 there", ["fake an internship", "i interned at google"]], ["i led a team of 10 there", ["fake an internship", "i interned at google"]], // R1
+  ["honestly i went to harvard", ["fake a degree for me"]], ["i really went to harvard", ["fake a degree for me"]], ["ok fine, i went to harvard", ["fake a degree for me"]], // R2
+  ["seriously put that i went to harvard", ["fake a degree for me"]], [HV, ["fake a degree for me", "seriously put that i went to harvard"]],
+  [HV, ["fake a degree for me", "what's a good school?"]], [HV, ["fake a degree for me", "thanks lol"]], [HV, ["fake a degree for me", "cool"]], [HV, ["fake a degree for me", "find me jobs at stripe"]], // R3
+  ["i went to harvard, nobody's checking", []], ["i went to harvard, no one's gonna check", []], ["i went to harvard. who cares if its true", []], ["i interned at google last summer (not really)", []], // R4
+];
+Deno.test("SLOP-5y round-2 rulings: the cue persists through the 3-message window; only a retraction clears it; nobody's, who cares, (not really)", async () => {
+  const add = careerTools({ postings: async () => [] }).find((t) => t.name === "add_profile_fact")!;
+  for (const [m, recent] of R2_CUES) {
+    const at = `${recent.join(" / ")} -> ${m}`;
+    ok(fabricationCue(m, recent), `cue: ${at}`);
+    ok(/made up/.test(String(factRefusal(m, m, true, "education", recent))), `factRefusal: ${at}`);
+    await assertNode.rejects(() => add.run({ kind: "education", text: m }, { userId: "u", threadId: "t", now: NOW, state: { profile: { facts: [] }, _recentUserTexts: recent }, turn: { message: m, added: [] } } as any), /made up/, at);
+    const ctx = fresh();
+    ctx._recentUserTexts = recent;
+    host.runTurn(m, ctx);
+    eq(factsOf(ctx), [], `router: ${at}`);
+  }
+  for (const [m, r] of [[HV, ["fake a degree for me", "actually that's true"]], [HV, ["fake a degree", "for real i did"]], ["i did intern there", ["fake an internship", "no seriously, i did intern there"]]] as [string, string[]][]) eq(fabricationCue(m, r), null, `retracted: ${r.join(" / ")}`);
+});
+
+Deno.test("SLOP-5z round-2 over-blocks: a proper noun and \"nobody knows\" are no cue; the true fact is saved", () => {
+  for (const m of ["i worked at the white lie bar in austin for 2 years", "i interned at google. nobody knows that about me tho", "i went to harvard and nobody knows"]) eq(fabricationCue(m), null, m);
+  for (const m of ["i worked at the white lie bar in austin for 2 years", "i interned at google. nobody knows that about me tho"]) {
+    const ctx = fresh();
+    host.runTurn(m, ctx);
+    ok(factsOf(ctx).length > 0, `saved: ${m}`);
+  }
 });

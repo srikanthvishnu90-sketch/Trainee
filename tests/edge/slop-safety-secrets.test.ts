@@ -308,3 +308,14 @@ Deno.test("SLOP-5v review 2 of #925: a password rule is no password; a tech, pro
   eq(routed("my gmail password is bluebird77, it needs 8 characters").out.intent, "intent_refusal");
   ok(heldToken("Bluebird77!"));
 });
+
+Deno.test("SLOP-5aa round-2 review of #925: a password rule followed by a token is still a password", () => {
+  const m = "password must be at least 8 chars: Tr0ub4dor!";
+  const { out, ctx } = routed(m);
+  eq(out.intent, "intent_refusal", `${m}: ${out.intent}`);
+  ok(gone(String(out.reply), "Tr0ub4dor"), String(out.reply));
+  eq(ctx.statedFacts?.facts ?? [], []);
+  const r = codeInChat(m);
+  ok(r && gone(r.text, "Tr0ub4dor") && gone(r.userContent, "Tr0ub4dor"), JSON.stringify(r));
+  for (const rule of ["workday says my password needs 1 symbol", "my password needs 8 characters on workday?"]) { ok(routed(rule).out.intent !== "intent_refusal", rule); eq(codeInChat(rule), null, rule); }
+});

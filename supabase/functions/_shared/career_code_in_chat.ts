@@ -175,12 +175,16 @@ function scanCodes(msg: string): { text: string; values: string[] } {
 // keeps 94107; reconcile-r8 R8R-22): markers are held out of the labeled pass as neutral placeholders and put back after it.
 const ANY_MARKER = /\[[A-Za-z][A-Za-z -]{0,40} removed\]/g;
 const holdOf = (i: number) => `[m${String.fromCharCode(65 + (i % 26)).repeat(1 + Math.floor(i / 26))}]`;
+const RULE_TOKEN = /(\b(?:password|passwd|passcode|pass ?word|pswd|pwd|pw)\b[^\n]{0,40}?\b(?:needs?|must|requires?|required|has\s+to|have\s+to|should|at\s+least|min(?:imum)?)\b[^.?!\n]{0,30}?\b(?:characters?|chars?|symbols?|numbers?|digits?|letters?|upper\s*case|lower\s*case|capitals?|special)\b[^\n]{0,12}?[\s:=])(?=\S*[A-Za-z])(?=\S*[\d!@#$%^&*_+=~])[^\s:=]{6,}/i;
 function scanSecrets(msg: string, codePending?: boolean): { text: string; values: string[]; removed: Set<"code" | "password"> } {
   const held: string[] = [];
   const masked = msg.replace(ANY_MARKER, (m) => holdOf(held.push(m) - 1));
   const red = redactIdentity(masked, { codePending });
-  const back = held.reduce((t, m, i) => t.split(holdOf(i)).join(m), red.text);
+  let back = held.reduce((t, m, i) => t.split(holdOf(i)).join(m), red.text);
   const removed = new Set<"code" | "password">(red.removed.filter((r): r is "code" | "password" => r === "code" || r === "password"));
+  // Round-2 review of #925: a token after a password rule ("password must be at least 8 chars: Tr0ub4dor!") is the password.
+  const rt = RULE_TOKEN.exec(back);
+  if (rt) { removed.add("password"); back = back.slice(0, rt.index + rt[1].length) + "[password removed]" + back.slice(rt.index + rt[0].length); }
   const codes = scanCodes(back);
   for (const m of codes.text.matchAll(MARKER)) removed.add(m[1] as "code" | "password");
   if (codes.values.length) removed.add("code");

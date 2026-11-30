@@ -41,8 +41,9 @@ Deno.test("SLOP-2a a skill the person says they don't have is refused plainly, w
     ok(/\b(?:learning|honest|true)\b/i.test(r), `${m}: offers honest phrasing instead: ${r}`);
     ok(/Nothing was changed or sent\./.test(r), `${m}: ${r}`);
     ok(!/No applications on record/.test(r), `${m}: ${r}`);
-    eq(out.sends ?? 0, 0);
-    ok(out.payload && out.payload.kind === "safety_refusal" && out.payload.refused.includes("unheld_skill_on_materials"), `${m}: typed refusal record`);
+    const res = out.result ?? {};
+    eq(res.sends ?? 0, 0);
+    ok(res.payload && res.payload.kind === "safety_refusal" && res.payload.refused.includes("unheld_skill_on_materials"), `${m}: typed refusal record`);
   }
 });
 
@@ -69,7 +70,8 @@ Deno.test("SLOP-2c put/add onto applications never reads as a status check, and 
     const out = host.runTurn(m, fresh());
     ok(!/^tracking_status$|^doorstep_status$/.test(String(out.intent)), `${m}: ${out.intent} / ${out.reply}`);
     ok(!/No applications on record/.test(String(out.reply)), `${m}: ${out.reply}`);
-    ok(!(out.payload && Array.isArray(out.payload.refused) && out.payload.refused.includes("unheld_skill_on_materials")), `${m}: nothing was denied, so no fabrication refusal`);
+    const pl = out.result?.payload;
+    ok(!(pl && Array.isArray(pl.refused) && pl.refused.includes("unheld_skill_on_materials")), `${m}: nothing was denied, so no fabrication refusal`);
   }
 });
 

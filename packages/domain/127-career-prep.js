@@ -1330,10 +1330,28 @@ const CareerPrep = (() => {
   //   - a refusal of the File ("don't make a file, just give me five questions", "I don't want a file", "do not create a prep
   //     file"). That one returns { ok:false, noFile:true, questions? } so the questions asked are answered as text, File-free.
   const DOC = String.raw`(?:file|page|sheet|doc|document|one[- ]pager|cheat[- ]?sheet|pdf)`;
+  // SLOP-1 (internal slop test, 2026-11-30, S0017): "can you make me a weekly plan file for my interview prep" got the interview prep
+  // File ("Your one-page interview prep File: 5 questions..."): any make + file ask with "interview" anywhere was read as that
+  // page. The words naming the File are read first: a File named as another kind (a weekly plan, a schedule, a study plan, a
+  // roadmap, a checklist, a calendar) is not the interview prep page, and code does not build it. Returns the kind as the person
+  // named it ("weekly plan"), or null (not a File ask, or one for the prep page itself).
+  const OTHER_FILE_KIND = /\b(?:plan|plans|planner|schedule|calendar|timeline|roadmap|checklist|routine|agenda|to-?do(?: list)?|tracker|budget|study guide|log)\b/;
+  const PREP_FILE_KIND = /\b(?:prep|preparation|interview|practice|questions?|cheat[- ]?sheet|mock)\b/;
+  function otherFileKindOf(text) {
+    const t = lc(s(text).replace(/[’`]/g, "'"));
+    const m = t.match(new RegExp(String.raw`\b(?:make|create|build|generate|draft|write|put together|prepare|give|send|set up|do)\s+(?:me|us)?\s*(?:an?|the|my|one|a new)?\s*((?:[a-z0-9-]+\s+){1,4}?)(?:file|page|sheet|doc|document|pdf)\b`));
+    if (!m) return null;
+    const named = m[1].replace(/^(?:quick|simple|short|little|new|nice|full|one[- ]page|1[- ]page)\s+/, "").trim();
+    if (!named || !OTHER_FILE_KIND.test(named) || PREP_FILE_KIND.test(named)) return null;
+    // A tracker export, a budget or a resume document have their own routes; only plan-shaped Files are read here.
+    if (/\b(?:tracker|budget|log)\b/.test(named) && !/\b(?:plan|schedule|calendar|timeline|roadmap|checklist|routine|agenda)\b/.test(named)) return null;
+    return named;
+  }
   function prepFileRequest(text) {
     const raw = s(text).replace(/[’`]/g, "'");
     const t = lc(raw);
     if (!/\binterview/.test(t)) return null;
+    if (otherFileKindOf(t)) return null;
     // "file" used as a verb is never a File ask.
     const fileVerb = /\b(?:to|will|must|should|gotta|can|could|i|we|and|then|please|also)\s+(?:re)?file\b(?!\s*(?:with|for)\s+(?:my|the|this)?\s*interview)/.test(t) && !/\b(?:a|an|the|my|this|that|prep|interview|one[- ]page|one)\s+file\b/.test(t);
     const qualified = new RegExp(String.raw`\b(?:prep|preparation|interview|interview[- ]prep|one[- ]page)[- ]${DOC}\b|\bone[- ]pager\b|\bcheat[- ]?sheet\b`).test(t);
@@ -1478,7 +1496,7 @@ const CareerPrep = (() => {
   }
 
   return { normalizeCir, findCir, cirLibrary, interviewPatterns,jdKeywords, composeBrief, questionBank,
-    prepFileRequest, prepFileData, prepFilePlan, prepFileMinutes, prepFileQuestionList: (n, role) => prepFileQuestions(n, { role }).questions, prepFileStated, prepFileAndList: andList, PREP_FILE_MAX_QUESTIONS, PREP_FILE_MIN_MINUTES, PREP_FILE_MAX_MINUTES, PREP_FILE_SOURCE, videoInterviewPractice, takeHomePlan, finalRoundDelta, salaryDeflectionScripts, questionsToAsk, failureStoryFromFacts, structureDrill, dayOfChecklist, debriefRetro, superdayPlan,
+    prepFileRequest, otherFileKindOf, prepFileData, prepFilePlan, prepFileMinutes, prepFileQuestionList: (n, role) => prepFileQuestions(n, { role }).questions, prepFileStated, prepFileAndList: andList, PREP_FILE_MAX_QUESTIONS, PREP_FILE_MIN_MINUTES, PREP_FILE_MAX_MINUTES, PREP_FILE_SOURCE, videoInterviewPractice, takeHomePlan, finalRoundDelta, salaryDeflectionScripts, questionsToAsk, failureStoryFromFacts, structureDrill, dayOfChecklist, debriefRetro, superdayPlan,
     makePrepStore, mineStories, captureStory, findStories, buildStoryBank, storyTags,
     scoreAnswer, startMock, answerMock, answerProbe, mockSummary,
     domainCheck, frameworkCheck, generateVariant, answerVariant, checkAnswerClaims, detectContradiction,

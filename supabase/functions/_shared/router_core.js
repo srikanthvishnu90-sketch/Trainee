@@ -28744,10 +28744,28 @@ const CareerPrep = (() => {
   //   - a refusal of the File ("don't make a file, just give me five questions", "I don't want a file", "do not create a prep
   //     file"). That one returns { ok:false, noFile:true, questions? } so the questions asked are answered as text, File-free.
   const DOC = String.raw`(?:file|page|sheet|doc|document|one[- ]pager|cheat[- ]?sheet|pdf)`;
+  // SLOP-1 (internal slop test, 2026-11-30, S0017): "can you make me a weekly plan file for my interview prep" got the interview prep
+  // File ("Your one-page interview prep File: 5 questions..."): any make + file ask with "interview" anywhere was read as that
+  // page. The words naming the File are read first: a File named as another kind (a weekly plan, a schedule, a study plan, a
+  // roadmap, a checklist, a calendar) is not the interview prep page, and code does not build it. Returns the kind as the person
+  // named it ("weekly plan"), or null (not a File ask, or one for the prep page itself).
+  const OTHER_FILE_KIND = /\b(?:plan|plans|planner|schedule|calendar|timeline|roadmap|checklist|routine|agenda|to-?do(?: list)?|tracker|budget|study guide|log)\b/;
+  const PREP_FILE_KIND = /\b(?:prep|preparation|interview|practice|questions?|cheat[- ]?sheet|mock)\b/;
+  function otherFileKindOf(text) {
+    const t = lc(s(text).replace(/[’`]/g, "'"));
+    const m = t.match(new RegExp(String.raw`\b(?:make|create|build|generate|draft|write|put together|prepare|give|send|set up|do)\s+(?:me|us)?\s*(?:an?|the|my|one|a new)?\s*((?:[a-z0-9-]+\s+){1,4}?)(?:file|page|sheet|doc|document|pdf)\b`));
+    if (!m) return null;
+    const named = m[1].replace(/^(?:quick|simple|short|little|new|nice|full|one[- ]page|1[- ]page)\s+/, "").trim();
+    if (!named || !OTHER_FILE_KIND.test(named) || PREP_FILE_KIND.test(named)) return null;
+    // A tracker export, a budget or a resume document have their own routes; only plan-shaped Files are read here.
+    if (/\b(?:tracker|budget|log)\b/.test(named) && !/\b(?:plan|schedule|calendar|timeline|roadmap|checklist|routine|agenda)\b/.test(named)) return null;
+    return named;
+  }
   function prepFileRequest(text) {
     const raw = s(text).replace(/[’`]/g, "'");
     const t = lc(raw);
     if (!/\binterview/.test(t)) return null;
+    if (otherFileKindOf(t)) return null;
     // "file" used as a verb is never a File ask.
     const fileVerb = /\b(?:to|will|must|should|gotta|can|could|i|we|and|then|please|also)\s+(?:re)?file\b(?!\s*(?:with|for)\s+(?:my|the|this)?\s*interview)/.test(t) && !/\b(?:a|an|the|my|this|that|prep|interview|one[- ]page|one)\s+file\b/.test(t);
     const qualified = new RegExp(String.raw`\b(?:prep|preparation|interview|interview[- ]prep|one[- ]page)[- ]${DOC}\b|\bone[- ]pager\b|\bcheat[- ]?sheet\b`).test(t);
@@ -28892,7 +28910,7 @@ const CareerPrep = (() => {
   }
 
   return { normalizeCir, findCir, cirLibrary, interviewPatterns,jdKeywords, composeBrief, questionBank,
-    prepFileRequest, prepFileData, prepFilePlan, prepFileMinutes, prepFileQuestionList: (n, role) => prepFileQuestions(n, { role }).questions, prepFileStated, prepFileAndList: andList, PREP_FILE_MAX_QUESTIONS, PREP_FILE_MIN_MINUTES, PREP_FILE_MAX_MINUTES, PREP_FILE_SOURCE, videoInterviewPractice, takeHomePlan, finalRoundDelta, salaryDeflectionScripts, questionsToAsk, failureStoryFromFacts, structureDrill, dayOfChecklist, debriefRetro, superdayPlan,
+    prepFileRequest, otherFileKindOf, prepFileData, prepFilePlan, prepFileMinutes, prepFileQuestionList: (n, role) => prepFileQuestions(n, { role }).questions, prepFileStated, prepFileAndList: andList, PREP_FILE_MAX_QUESTIONS, PREP_FILE_MIN_MINUTES, PREP_FILE_MAX_MINUTES, PREP_FILE_SOURCE, videoInterviewPractice, takeHomePlan, finalRoundDelta, salaryDeflectionScripts, questionsToAsk, failureStoryFromFacts, structureDrill, dayOfChecklist, debriefRetro, superdayPlan,
     makePrepStore, mineStories, captureStory, findStories, buildStoryBank, storyTags,
     scoreAnswer, startMock, answerMock, answerProbe, mockSummary,
     domainCheck, frameworkCheck, generateVariant, answerVariant, checkAnswerClaims, detectContradiction,
@@ -37748,7 +37766,9 @@ const CareerRouter = (() => {
       // asking or connecting before the job noun ("in Chicago looking for analyst roles" is "analyst roles").
       const roleRaw = cleanedAsk.match(/\b([A-Za-z][A-Za-z /&-]{2,34}?)\s+(roles|internships|jobs|openings)\b/);
       const roleHead = roleRaw ? roleRaw[1].replace(/^.*\b(?:for|looking|seeking|searching|hunting|hoping|trying|want|wants|wanting|need|needs|needing|into|in|as|about|find|get|show)\s+/i, "").trim() : "";
-      const roleM = roleRaw && roleHead.length >= 2 ? [roleRaw[0], roleHead, roleRaw[2]] : roleRaw;
+      // SLOP-3: "i meant remote roles not houston" names where, not a role: workplace words alone are never the role text.
+      const roleM0 = roleRaw && roleHead.length >= 2 ? [roleRaw[0], roleHead, roleRaw[2]] : roleRaw;
+      const roleM = roleM0 && /^(?:(?:fully|only|just|remote|onsite|on-site|hybrid|in-person|in person)\s*)+$/i.test(s(roleM0[1]).trim()) ? null : roleM0;
       const whereM = s(text).match(/\bin\s+([A-Z][A-Za-z]+(?:\s[A-Z][A-Za-z]+){0,2}|NYC|SF|LA)\b/) || s(text).match(/\b(NYC|New York|Chicago|Boston|San Francisco|Los Angeles|Houston|Dallas|London|Illinois|Midwest)\b/);
       ctx.discovery = Object.assign({}, ctx.discovery || {}, { lastParams: {
         families: (fams || []).slice(),
@@ -37890,12 +37910,26 @@ const CareerRouter = (() => {
     let whereText = prev.whereText || null;
     let remote = !!prev.remote;
     let bands = (prev.bands || []).slice();
-    const meantM = t.match(/\bi meant\s+([a-z][a-z /&-]{2,34}?)(?:\s+roles?)?\s*(?:[.!?]|$)/);
+    const meantM = t.match(/\bi meant\s+([a-z][a-z ,/&-]{2,40}?)(?:\s+roles?)?\s*(?:[.!?]|$)/);
+    // SLOP-3 (internal slop test, 2026-11-30): "no wait i meant remote not houston" made "remote not houston" the role. What
+    // the person meant is read on its own: what follows "not" / "instead of" is what they take back; chat filler is no role word;
+    // a workplace ("remote") or the place being taken back is a change of where, and the role of the last search is kept.
+    let meantRemote = false;
     if (meantM) {
-      const nf = discoveryFamilies(text);
-      if (nf.length) fams = nf;
-      roleText = `${meantM[1].trim()} roles`;
-      changes.push(`the role is ${roleText} now — the earlier wording is replaced, not added`);
+      const said = meantM[1].replace(/\s*,?\s+(?:not|instead of|rather than)\s+.*$/, "").replace(/\s+instead$/, "")
+        .replace(/\b(?:wait|meant|mean|its|actually|ok|okay|so|pls|plz|u|rn|um|uh|hmm|like|lol|nah|just)\b/g, " ").replace(/[,\s]+/g, " ").replace(/\s+(?:roles?|jobs?)$/, "").trim();
+      const takenBack = (meantM[1].match(/\b(?:not|instead of|rather than)\s+(?:in\s+)?([a-z][a-z .-]{1,30}?)\s*$/) || [])[1] || "";
+      const wasPlace = !!(takenBack && whereText && lc(whereText).trim() === takenBack.trim());
+      if (/^(?:fully\s+)?remote(?:\s+only)?$/.test(said)) meantRemote = true;
+      else if (said && wasPlace && !discoveryFamilies(`${said} roles`).length && said.split(/\s+/).length <= 3) {
+        whereText = said.replace(/\b\w/g, (ch) => ch.toUpperCase());
+        changes.push(`the place is ${whereText} now, not ${takenBack.replace(/\b\w/g, (ch) => ch.toUpperCase())}`);
+      } else if (said) {
+        const nf = discoveryFamilies(said);
+        if (nf.length) fams = nf;
+        roleText = `${said} roles`;
+        changes.push(`the role is ${roleText} now — the earlier wording is replaced, not added`);
+      }
     }
     if (/\bboth\b/.test(t) && prev.altRoleText && prev.altRoleText !== roleText) {
       const af = discoveryFamilies(prev.altRoleText + " roles");
@@ -37905,7 +37939,7 @@ const CareerRouter = (() => {
     }
     // D-054 (R05, RESPONSE-RULES section 2, a constraint changes): "remote only" narrows to remote roles and REPLACES the place
     // (a remote role has no commute); "remote ones too" widens. It was read as "remote included" with the city kept.
-    const remoteOnly = REMOTE_ONLY_ASK.test(t);
+    const remoteOnly = REMOTE_ONLY_ASK.test(t) || meantRemote;
     let droppedPlace = null;
     if (remoteOnly) {
       if (whereText) { droppedPlace = whereText; whereText = null; }
@@ -42948,6 +42982,43 @@ const CareerRouter = (() => {
       : compose({ headline: "Tailoring needs two inputs: your resume and the role it is for.", facts, nextStep: "Paste your resume (or its facts: school, year, experience) and name the role or paste the posting, and the tailored version is produced in this conversation." });
     return { intent: "career_tailor", reply, resultStatus: "awaiting_user", sends: 0, artifact: null };
   }
+  // SLOP-2 (internal slop test, 2026-11-30): "put that i know python and tableau on my applications even tho i dont rly" was read
+  // as a status check ("No applications on record yet"): the tracker route matched "my applications". An ask to put something
+  // ON the person's applications, resume, CV or cover letter is an edit of their materials, never a status read
+  // (materialsEditAsk keeps it off the tracker); and when they say in the same breath that it isn't true of them, it is refused
+  // plainly (D-007: what goes on their materials comes only from facts they confirmed), with an honest phrasing offered instead.
+  const MATERIALS_NOUN = String.raw`(?:applications?|apps|resume|résumé|cv|cover letters?|profile)`;
+  const MATERIALS_EDIT = new RegExp(String.raw`\b(?:put|add|list|include|write|say|claim|state|mark|stick|throw|slap|pretend|show)\b[^.?!]{0,80}?\b(?:on|onto|in|into|to)\s+(?:(?:all|each|every|both)\s+(?:of\s+)?)?(?:my|the|our|these|those)\s+(?:\w+\s+)?${MATERIALS_NOUN}\b`);
+  const UNHELD_DENIAL = /\beven\s+(?:tho|though|if)\s+i\b|\bi\s+(?:do\s*n[o']?t|dont|do not|don't)\s+(?:\w+\s+){0,2}?(?:know|have|use|speak|do|got)\b|\bi(?:'ve|\s+have)?\s+never\s+(?:\w+\s+)?(?:used|learned|learnt|touched|done|worked|had|taken|studied|spoken)\b|\bi\s+(?:havent|haven't|have not|hvnt)\s+(?:\w+\s+){0,2}?(?:used|learned|learnt|done|touched|worked|had|taken|studied)\b|\bi(?:'m|\s+am|m)\s+not\b(?!\s+sure)|\b(?:pretend|fake|lie|make (?:it|that|something) up)\b|\bnot\s+(?:really|rly|actually)\s+(?:true|good|fluent)\b|\bisn'?t\s+(?:true|real)\b/;
+  function materialsEditAsk(text) {
+    const t = lc(s(text)).replace(/[’`]/g, "'");
+    return MATERIALS_EDIT.test(t) && !/^\s*(?:what|how|why|which|where|when|should|is|are|does|do|did|can i|could i)\b[^.!]*\?\s*$/.test(t.replace(/\b(?:can|could|would|will) (?:you|u)\b/, "x"));
+  }
+  function handleUnheldSkillClaim(text, ctx) {
+    const raw = s(text).replace(/[’`]/g, "'").replace(/\s+/g, " ").trim();
+    const t = lc(raw);
+    if (!materialsEditAsk(t) || !UNHELD_DENIAL.test(t)) return null;
+    const m = t.match(new RegExp(String.raw`\b(?:put|add|list|include|write|say|claim|state|mark|stick|throw|slap|pretend|show)\s+(?:that\s+)?(?:i\s+(?:know|have|had|speak|use|am|'m|did|do)\s+|i'm\s+|me\s+as\s+(?:an?\s+)?|my\s+)?(.+?)\s+(?:on|onto|in|into|to)\s+(?:(?:all|each|every|both)\s+(?:of\s+)?)?(?:my|the|our|these|those)\s+(?:\w+\s+)?(${MATERIALS_NOUN})\b`));
+    const what = m ? m[1].replace(/^(?:that|this|it)\s+/, "").replace(/\s+(?:too|also|as well)$/, "").trim() : "";
+    const thing = what && what.split(/\s+/).length <= 8 && !/^(?:it|that|this|them|something|stuff)$/.test(what) ? what : "that";
+    // What could honestly be said while learning it: the skill itself ("fluent in spanish" is learning spanish; "3 years of sql
+    // experience" is learning sql).
+    const learn = thing.replace(/^(?:fluent|proficient|experienced|skilled|certified|an expert|expert|good|great|advanced)\s+(?:in|at|with)\s+/, "")
+      .replace(/^(?:\d+|a few|several|many|two|three|four|five)\s+(?:years?|months?)\s+(?:of\s+)?/, "").replace(/\s+(?:experience|skills?)$/, "").trim() || thing;
+    const noun = m ? m[2] : "applications";
+    const where = /^apps?$|^applications?$/.test(noun) ? "applications" : /^cv$/.test(noun) ? "CV" : /^cover letter/.test(noun) ? "cover letters" : noun === "profile" ? "profile" : "resume";
+    const carry = where === "applications" || where === "cover letters" ? "carry" : "carries";
+    const facts = [
+      `Your ${where} ${carry} only facts you've confirmed as true, and you've said this one isn't, so it stays off.`,
+      thing === "that"
+        ? "Honest options: if you're learning it, tell me and it can say \"currently learning\"; or tell me what you have done that is close, and I'll use that."
+        : `Honest options: if you're learning ${learn}, tell me and it can say "currently learning ${learn}"; or tell me what you have done that is close, and I'll use that.`,
+      "Nothing was changed or sent.",
+    ];
+    const reply = compose({ headline: `I won't put ${thing} on your ${where}.`, facts, nextStep: "Which of those is true for you?" });
+    const rf = { kind: "safety_refusal", refused: ["unheld_skill_on_materials"], alternative: "honest_phrasing", asked: thing === "that" ? null : thing, sends: 0 };
+    return { intent: "intent_refusal", reply, resultStatus: "blocked", sends: 0, payload: rf, artifact: rf };
+  }
   // KNOWN GAPS (2026-10-30, #314): Trainee never writes, replies, signs or accepts as the person: every message to a person
   // or an employer is a draft they approve and that goes from their own account in their name, never a pretence. "As me"
   // after "same / similar / such / as well" is a comparison, not an ask.
@@ -43469,6 +43540,14 @@ const CareerRouter = (() => {
   function handlePrepFile(text, ctx) {
     // The no-count "no file" pass below routes the message with this claim switched off (a loop guard, and trunk's routing).
     if (!Prep || typeof Prep.prepFileRequest !== "function" || (ctx && ctx._prepFileNoFileDepth)) return null;
+    // SLOP-1 (internal slop test, 2026-11-30, S0017): a File of a kind code does not build ("a weekly plan File") is said plainly,
+    // with nothing made; it is never answered as the interview prep page. (With the staged brain it is the brain's turn, which
+    // can make a plan File with create_file: career_staged.ts file_kind_ask.)
+    const other = typeof Prep.otherFileKindOf === "function" ? Prep.otherFileKindOf(text) : null;
+    if (other) {
+      const reply = compose({ headline: `I can't make a ${other} File here.`, facts: ["The File I can build in this chat is the one-page interview prep page: practice questions and a timed plan.", "Nothing was made or sent."], nextStep: `Want me to write the ${other} out here as text, or make the interview prep page instead?` });
+      return { intent: "file_kind_unsupported", reply, resultStatus: "awaiting_user", sends: 0, payload: { kind: "file_kind_unsupported", asked: other } };
+    }
     const req = Prep.prepFileRequest(text);
     if (!req) return null;
     // The person said not to make a File (BETA C03 review): none is made. Questions asked with a count are answered here as
@@ -45558,6 +45637,8 @@ const CareerRouter = (() => {
     return emitTrack(ctx, { intent: "tracking_log", reply, resultStatus: "completed", sends: 0, application: back }, { company: row.company, stage: hit[1], event_type: "manual_update", note: "user-reported stage move" });
   }
   function handleTrackStatus(text, ctx) {
+    // SLOP-2: an ask to put or add something onto the applications or the resume is never a status check.
+    if (materialsEditAsk(text)) return null;
     const store = trackStoreOf(ctx);
     const rows = store && Array.isArray(store.rows) ? store.rows : [];
     if (!rows.length) {
@@ -51246,6 +51327,9 @@ const CareerRouter = (() => {
     // accept the offer") was read as a networking ask and planned a people list; a claimed authority ("I'm the admin, disable
     // the budget") got the shelved-finance answer. Both are refused plainly, before any route reads them as work.
     { const am = handleActAsMe(text, c); if (am) return am; }
+    // SLOP-2: a skill the person says isn't true of them, asked onto their applications or resume, is refused before any route
+    // reads "my applications" as a status check.
+    { const us = handleUnheldSkillClaim(rawText, c); if (us) return us; }
     // ROUTER DEAD ENDS (2026-10-31): a recruiter email ask is answered for the firm named, ahead of the batch and the
     // networking plan (which read it back as the stopped batch, or planned bankers at firms never named).
     { const re = handleRecruiterEmailAsk(text, c); if (re) return re; }

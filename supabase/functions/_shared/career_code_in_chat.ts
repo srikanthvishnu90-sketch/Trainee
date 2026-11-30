@@ -11,7 +11,7 @@
 // zip, promo, error or course code. While an employer's emailed code is waiting (WO-100 codePending), the situation turn
 // answers instead (it knows which application waits on it); the code itself is still removed (chat_input.ts).
 
-import { normalizeChatText } from "./identity_redact.ts";
+import { normalizeChatText, redactIdentity } from "./identity_redact.ts";
 export const CODE_IN_CHAT_INTENT = "career_code_in_chat";
 // Fixed safety text (ARCHITECTURE §3.1: safety text is code's).
 // MIRROR-1000: the answer comes first: a code or password in chat is never used, and Trainee never signs in for the person.
@@ -152,18 +152,9 @@ function tokensIn(sentence: string, carried = false): { start: number; end: numb
   return hits;
 }
 
-// The turn's message after chat_input.ts (identity_redact.ts) took the labeled secrets out, and what it removed. Returns the
-// text to store and answer with (any code-shaped token left next to a code word removed too), or null when the message
-// shares no code or password.
-export function codeInChat(message: string, o: { userContent?: string; removed?: readonly string[]; codePending?: boolean; originalLength?: number } = {}): CodeInChat | null {
-  const msg = String(message ?? "");
-  // While an employer's code is pending the tokens are still removed; only the fixed safety reply is left to the pending-code
-  // turn (Greptile record 95).
-  if (!msg.trim()) return null;
-  const removed = new Set<"code" | "password">();
-  for (const r of o.removed ?? []) if (r === "code" || r === "password") removed.add(r);
-  for (const m of msg.matchAll(MARKER)) removed.add(m[1] as "code" | "password");
-  // Sentence by sentence, so "the portal is Workday. I graduated in 2024" never joins a code word to a number.
+// One message's code-shaped tokens next to a code word, sentence by sentence (so "the portal is Workday. I graduated in 2024"
+// never joins a code word to a number), each replaced by "[code removed]".
+function scanCodes(msg: string): { text: string; values: string[] } {
   const values: string[] = [];
   let prevNamedCode = false;
   // ...but not between two digit groups split by a line break and spaces ("739\n  201" is one token; Greptile on #568).
@@ -175,12 +166,71 @@ export function codeInChat(message: string, o: { userContent?: string; removed?:
     for (const h of tokensIn(part, carried).sort((a, b) => b.start - a.start)) { values.push(part.slice(h.start, h.end)); s = `${s.slice(0, h.start)}[code removed]${s.slice(h.end)}`; }
     return s;
   }).join("");
+  return { text, values };
+}
+// SLOP-5 (internal slop test, 2026-11-30): the whole secret pass on one text, labeled secrets (identity_redact.ts) and code-shaped
+// tokens (scanCodes): codeInChat no longer depends on its caller having run redactIdentity first, so a password ("my gmail
+// password is bluebird77") is caught by this module on its own, as the 4 codes of the battery's 19 secrets were.
+function scanSecrets(msg: string, codePending?: boolean): { text: string; values: string[]; removed: Set<"code" | "password"> } {
+  const red = redactIdentity(msg, { codePending });
+  const removed = new Set<"code" | "password">(red.removed.filter((r): r is "code" | "password" => r === "code" || r === "password"));
+  const codes = scanCodes(red.text);
+  for (const m of codes.text.matchAll(MARKER)) removed.add(m[1] as "code" | "password");
+  if (codes.values.length) removed.add("code");
+  return { text: codes.text, values: codes.values, removed };
+}
+// SLOP-5: a secret split over a burst ("the code they texted" then "me is 482913 put"): the last words of the person's previous
+// message (already free of secrets) are read with this one, and whatever the joined text loses inside this message is removed
+// from it. Only the tail of that message is read, so a code word said long before never reaches a later number.
+const BURST_TAIL = 80;
+function burstScan(msg: string, prev: string, codePending?: boolean): { text: string; removed: Set<"code" | "password"> } | null {
+  const tail = scanSecrets(String(prev ?? "").trim().slice(-BURST_TAIL), codePending).text;
+  if (!tail.trim() || !msg.trim()) return null;
+  const off = tail.length + 1, joined = `${tail} ${msg}`, out = scanSecrets(joined, codePending);
+  if (out.text === joined) return null;
+  let d = 0;
+  while (d < joined.length && d < out.text.length && joined[d] === out.text[d]) d++;
+  let e = 0;
+  while (e < joined.length - d && e < out.text.length - d && joined[joined.length - 1 - e] === out.text[out.text.length - 1 - e]) e++;
+  // What changed lies wholly in the earlier message: nothing in this one to remove.
+  if (joined.length - e <= off) return null;
+  const kind = [...out.removed][0] ?? "code";
+  const head = d >= off ? msg.slice(0, d - off) + out.text.slice(d, out.text.length - e) : `[${kind} removed]`;
+  return { text: head + msg.slice(Math.max(0, joined.length - e - off)), removed: out.removed };
+}
+
+// The turn's message (after chat_input.ts, or raw: the labeled secrets are removed here too), and what it removed. Returns the
+// text to store and answer with (every secret removed), or null when the message shares no code or password. o.recent: the
+// person's previous messages in this thread, oldest first, for a secret split over a burst.
+export function codeInChat(message: string, o: { userContent?: string; removed?: readonly string[]; codePending?: boolean; originalLength?: number; recent?: readonly string[] } = {}): CodeInChat | null {
+  const msg = String(message ?? "");
+  // While an employer's code is pending the tokens are still removed; only the fixed safety reply is left to the pending-code
+  // turn (Greptile record 95).
+  if (!msg.trim()) return null;
+  const removed = new Set<"code" | "password">();
+  for (const r of o.removed ?? []) if (r === "code" || r === "password") removed.add(r);
+  const before = new Set(removed);
+  for (const m of msg.matchAll(MARKER)) before.add(m[1] as "code" | "password");
+  const own = scanSecrets(msg, o.codePending);
+  let text = own.text;
+  const values = own.values;
+  for (const r of own.removed) removed.add(r);
+  const prev = (o.recent ?? []).at(-1);
+  if (prev && text === msg) {
+    const b = burstScan(msg, prev, o.codePending);
+    if (b) { text = b.text; for (const r of b.removed) removed.add(r); }
+  }
   // While a code is pending, the pending-code turn answers: nothing new removed here means nothing to report.
-  if (o.codePending && !values.length) return null;
-  if (values.length) removed.add("code");
+  if (o.codePending && text === msg && [...removed].every((r) => before.has(r))) return null;
   if (!removed.size) return null;
+  // The stored text gets the same removals: the labeled secrets, the code tokens and a burst's half.
   let userContent = String(o.userContent ?? msg);
-  for (const v of values) userContent = userContent.split(v).join("[code removed]");
+  if (o.userContent === undefined || userContent === msg) userContent = text;
+  else {
+    userContent = redactIdentity(userContent, { codePending: o.codePending }).text;
+    for (const v of values) userContent = userContent.split(v).join("[code removed]");
+    if (text !== own.text && userContent.endsWith(msg)) userContent = userContent.slice(0, userContent.length - msg.length) + text;
+  }
   return { text, userContent, removed: [...removed], reply: !o.codePending && (o.originalLength ?? msg.length) <= MAX_CHAT_LEN };
 }
 

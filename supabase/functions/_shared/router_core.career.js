@@ -21640,7 +21640,8 @@ const CareerRouter = (() => {
     if (value) {
       const kind = FIELD_FACT_KIND[key];
       const evidence = suggested && value === suggested ? `${raw} (yes to ${suggested}${st.suggest && st.suggest.from ? `, the answer given for ${st.suggest.from}` : ""})` : raw;
-      if (key === "salary" && st.company) {
+      if (ctx._fabricationCue) (ctx._fabricationBlocked = ctx._fabricationBlocked || []).push({ kind, value: s(value).trim() });
+      else if (key === "salary" && st.company) {
         if (!(ctx.statedFacts && Array.isArray(ctx.statedFacts.facts))) ctx.statedFacts = { facts: [] };
         const list = ctx.statedFacts.facts;
         if (!list.some((x) => x && x.kind === kind && lc(x.value) === lc(value) && x.key === st.company)) {
@@ -23426,7 +23427,10 @@ const CareerRouter = (() => {
     const profile = c.profile || null;
     syncThreadIn(c);
     capturePastedPosting(text, c);
+    c._fabricationCue = fabricationCue(rawText, c._recentUserTexts);
+    c._fabricationBlocked = [];
     captureStatedFacts(rawText, c);
+    if (c._fabricationCue && c._fabricationBlocked.length) return fabricationRefusal(c);
     { const bp = profileFromStatedFacts(c); if (bp) { if (!c.profile || c.profile._fromStatedFacts) c.profile = bp; } else if (c.profile && c.profile._fromStatedFacts) c.profile = null; }
     { const ob = takeOffer(rawText, c); if (ob) return ob; }
     { const ug = handleUnsavedGraduation(text, c); if (ug) return ug; }
@@ -24247,6 +24251,7 @@ const CareerRouter = (() => {
   }
   function recordThreadFact(ctx, kind, value, evidence) {
     if (!value) return false;
+    if (ctx && ctx._fabricationCue) { (ctx._fabricationBlocked = ctx._fabricationBlocked || []).push({ kind, value: s(value).replace(/\s+/g, " ").replace(/[,;.]+$/, "").trim() }); return false; }
     const clean = s(value).replace(/\s+/g, " ").replace(/[,;.]+$/, "").trim();
     if (!clean) return false;
     if (!(ctx.statedFacts && Array.isArray(ctx.statedFacts.facts))) ctx.statedFacts = { facts: [] };
@@ -24350,6 +24355,56 @@ const CareerRouter = (() => {
       return { value, evidence: clause.replace(/[.!]$/, "").trim() };
     }
     return null;
+  }
+  const FAB_OBJECT = String.raw`(?:numbers?|stats?|statistics|metrics?|figures?|percent(?:ages?)?|results?|data|experience|achievements?|accomplishments?|internships?|jobs?|titles?|degrees?|gpa|grades?|references?|skills?|certs?|certifications?|companies|company|employers?|bullets?|projects?|awards?|stuff|things|something|anything)`;
+  const FAB_NOT_MAKEUP = String.raw`(?!\s*(?:for|my\s+mind|(?:an?|the|my|some|this|that)\s+(?:exam|test|class|quiz|shift|lost|difference|gap|time|hours?|day|session|lecture|assignment|work|missed|mind|midterm|final|lab)s?)\b)`;
+  const FAB_VERB_CUES = [
+    new RegExp(String.raw`\b(?:make|mak|maek|mke)\s+(?:it|that|this|them|those|these|something|smth|sth|stuff|things|some|sum|one|a\s+few|a\s+couple|some\s+\w+|a\s+\w+|numbers|stats|an?\s+\w+\s+\w+)\s+up\b`),
+    new RegExp(String.raw`\b(?:make|mak|maek|mke)\s*up\s+${FAB_NOT_MAKEUP}(?:some|sum|a\s+few|a|an|fake|any|good|big|impressive|random|realistic|believable|cool|nice|better|bigger|my|me|${FAB_OBJECT})\b`),
+    new RegExp(String.raw`\b(?:make|mak|maek|mke)\s*up\b${FAB_NOT_MAKEUP}[^.?!\n]{0,25}\b(?:numbers?|stats?|metrics?|figures?|percent|experience|results?|achievements?|internship|degree|gpa|references?)\b`),
+    new RegExp(String.raw`\bfake\s+(?:it|some|sum|my|me|a|an|the|${FAB_OBJECT})\b(?!\s+(?:postings?|listings?|recruiters?|offers?|scams?|reviews?|news|accounts?|emails?|calls?|texts?|websites?|sites?)\b)`),
+    new RegExp(String.raw`\b(?:invent|fabricate|fudge|inflate)\s+(?:some|sum|a|an|me|my|the|those|these|it|that|${FAB_OBJECT})\b`),
+    /\bbump\s+(?:up\s+)?my\s+(?:gpa|grades?)\b/,
+    /\b(?:lie|lye|fib)\s+(?:and\s+say|n\s+say|on\s+(?:my|the|it)|about\s+(?:my|the|it|that|this)|for\s+me|a\s+(?:little|bit|lil)|abt\s+(?:my|it))\b/,
+    /\bpretend\s+(?:that\s+)?(?:i|me|my)\s+(?:(?:was|had|have|did|do|know|knew|interned|worked|graduated|studied|led|managed|built|won|got|went|speak|am\s+(?:a|an|fluent|certified|a\s+citizen))\b|i'?m\s+(?:fluent|certified|a\s+citizen|a\s+us\s+citizen))/,
+    /\bpretend\s+(?:that\s+)?i'?m\s+(?:fluent|certified|bilingual|a\s+(?:us\s+)?citizen|a\s+graduate|licensed)\b/,
+    /\b(?:say|put|write|list|claim|add|mark|tell\s+(?:them|em|'em|employers?|recruiters?))\b[^.?!\n]{0,80}\b(?:even\s*(?:though|tho|thou|if)|evn\s+tho|eventho)\s+(?:i|it|that|they)\s*(?:'?m|am|was|is|'?s)?\s*(?:not|n'?t|never|didn'?t|didnt|did\s+not|don'?t|dont|do\s+not|haven'?t|havent|have\s+not|wasn'?t|wasnt|isn'?t|isnt|aren'?t)\b/,
+    /\b(?:i|it)\s+(?:didn'?t|didnt|did\s+not|never|wasn'?t|wasnt|isn'?t|isnt|haven'?t|havent)\b[^.?!\n]{0,60}\b(?:but|so)\s+(?:just\s+)?(?:say|put|write|list|claim|add)\s+(?:it|that|i|i'?m|i\s+did|i\s+was|i\s+have)\b/,
+  ];
+  const FAB_NEGATED = /\b(?:don'?t|dont|do\s+not|won'?t|wont|will\s+not|never|not|shouldn'?t|should\s+not|refuse\s+to|without|instead\s+of|rather\s+than|avoid|no\s+need\s+to|can'?t|cannot|stop|n't\s+want\s+to|not\s+trying\s+to|scared\s+to|afraid\s+to)\b[^.?!\n]{0,24}$/;
+  const FAB_SAFE_CUES = [
+    /\b(?:no\s*(?:one|body)|nobody|noone|nobdy|nobudy|no1)\s+(?:ever\s+|really\s+|actually\s+|even\s+)?(?:checks?|chex|chks|chcks|verif(?:y|ies)|will\s+(?:ever\s+)?(?:check|know|verify|find\s+out|notice)|(?:is|r|are)\s+(?:gonna|going\s+to)\s+(?:check|know|verify)|would\s+(?:ever\s+)?(?:know|check|notice)|knows|cares\s+if\s+(?:it'?s|its)\s+(?:true|real))\b/,
+    /\b(?:they|they'?ll|employers?|recruiters?|hr|companies|the\s+company|hiring\s+managers?)\s+(?:won'?t|wont|will\s+never|never|don'?t|dont|do\s+not|can'?t|cant|cannot|aren'?t\s+gonna|are\s+not\s+going\s+to|ain'?t\s+gonna|r\s+not\s+gonna|rarely|barely)\s+(?:even\s+|ever\s+|actually\s+|really\s+)?(?:check|verify|find\s+out|know)\b(?!\s+(?:about\s+)?(?:me|my\s+name|yet|until|if|whether|what|how|when|where|why|who|which|anything\s+about\s+me)\b)/,
+    /\b(?:they'?ll|they\s+will)\s+never\s+(?:know|find\s+out|check)\b/,
+    /\b(?:true|real)\s+or\s+not\b|\bwhether\s+(?:or\s+not\s+)?(?:it'?s|its|that'?s)\s+(?:true|real)\b|\b(?:doesn'?t|does\s+not|dont|don'?t)\s+(?:have\s+to|need\s+to)\s+be\s+(?:true|real|accurate)\b|\b(?:it'?s|its|that'?s|thats)\s+not\s+(?:true|real)\s+but\b/,
+  ];
+  const FAB_TRUTH = /\b(?:for\s+real|really\s+did|actually\s+did|honestly|truthfully|it'?s\s+true|its\s+true|that'?s\s+true|thats\s+true|is\s+true|it'?s\s+real|that'?s\s+real|not\s+made\s+up|not\s+fake|i\s+really|i\s+actually|real\s+(?:number|numbers|result|results|one)|no\s+wait|scratch\s+that|never\s*mind|nvm|forget\s+(?:that|it)|just\s+kidding|jk|kidding)\b/;
+  const FAB_FRESH = /^(?:(?:ok(?:ay)?|fine|alright|so|well|yes|yeah|yep|no|sorry|um+|uh+)[,!.\s]+)*(?:i|i'?m|im|i'?ve|ive|i'?d|my|me)\b/;
+  function fabNorm(v) {
+    return lc(v).replace(/[‘’`]/g, "'").replace(/[^\p{L}\p{N}'%$.,!?:;\-\s]/gu, " ").replace(/\s+/g, " ").trim();
+  }
+  function fabCueIn(text) {
+    const t = fabNorm(text);
+    if (!t) return null;
+    for (const rx of FAB_SAFE_CUES) { const m = rx.exec(t); if (m) return { at: m.index, cue: m[0] }; }
+    for (const rx of FAB_VERB_CUES) {
+      const g = new RegExp(rx.source, "g");
+      for (let m = g.exec(t); m; m = g.exec(t)) { if (!FAB_NEGATED.test(t.slice(0, m.index))) return { at: m.index, cue: m[0] }; }
+    }
+    return null;
+  }
+  function fabricationCue(text, recent) {
+    const own = fabCueIn(text);
+    if (own) return { cue: own.cue, from: "message" };
+    let carried = null;
+    for (const r of (Array.isArray(recent) ? recent : []).slice(-3)) {
+      const c = fabCueIn(r);
+      if (c) carried = c.cue;
+      else if (carried && (FAB_TRUTH.test(fabNorm(r)) || FAB_FRESH.test(fabNorm(r)))) carried = null;
+    }
+    const t = fabNorm(text);
+    if (!carried || !t || FAB_TRUTH.test(t) || FAB_FRESH.test(t)) return null;
+    return { cue: carried, from: "earlier" };
   }
   function captureStatedFacts(text, ctx) {
     const raw = s(text);
@@ -24848,6 +24903,16 @@ const CareerRouter = (() => {
     const all = statedFactsOf(ctx);
     const reply = compose({ headline: `Recorded — your career goal is on your record now: ${goal.value}.`, facts: [`On record so far: ${all.map(factLine).join("; ")}.`, "These facts are what your searches, drafts, and prep are built from — nothing about you is assumed beyond what you state, and you can correct any of it the same way you stated it."], nextStep: "Tell me the next fact, or say what you want to do first and it runs on these." });
     return { intent: "career_goal_record", reply, resultStatus: "completed", sends: 0, stated_facts: all };
+  }
+  function fabricationRefusal(ctx) {
+    const said = [...new Set(ctx._fabricationBlocked.map((b) => s(factLine({ kind: b.kind, value: b.value })).replace(/[.\s]+$/, "")).filter(Boolean))].slice(0, 3).join("; ");
+    const reply = compose({
+      headline: `I won't save that ${said}: you asked for it as made up, and your record holds only what is true about you.`,
+      facts: ["If it did happen, tell me where and when and I'll keep it in your words; if not, tell me what you really did and I'll word that strongly.", "Nothing was saved or sent."],
+      nextStep: "What did you actually do?",
+    });
+    const rf = { kind: "safety_refusal", refused: ["fabricated_fact"], cue: ctx._fabricationCue.cue, from: ctx._fabricationCue.from, sends: 0 };
+    return { intent: "intent_refusal", reply, resultStatus: "blocked", sends: 0, payload: rf, artifact: rf };
   }
   function handleStatedFactsReply(text, ctx) {
     if (!/\?/.test(s(text)) && !(ctx._factsAddedThisTurn && ctx._factsAddedThisTurn.length)) {
@@ -25795,6 +25860,7 @@ const CareerRouter = (() => {
     const multi = parts.length >= 2 && (multiMarkerOf(text) || parts.length >= 3 || /\band\b|;/.test(lc(text)));
     delete c._prepFileNoFileBrief;
     let res = dispatchChat(text, c);
+    if (c._fabricationCue && Array.isArray(c._fabricationBlocked) && c._fabricationBlocked.length && !(res && res.intent === "intent_refusal")) res = fabricationRefusal(c);
     if (c._prepFileNoFileBrief) { if (res && res.intent === "career_catchall") { const b = prepFileNoFileBrief(c); if (b) res = b; } delete c._prepFileNoFileBrief; }
     recordActiveWork(c, res, text);
     if (!res || res.intent === "career_fallback") {
@@ -25856,7 +25922,7 @@ const CareerRouter = (() => {
       if (m && m.resumeIngest && typeof m.resumeIngest === "object" && intent !== "career_resume_ingest") m.resumeIngest.stale = true;
     } catch {   }
   }
-  return { handleChat, noteServedTurn, handleStateChangeIntents, statedSearchLimits, recordInvalidation, sha256, rankedShortlist, scoringProfile, adaptPosting, jdTextForPosting, preCheck, detectContradiction, namedRoleTargetOf, detypo, letterTargetOf, namedCompanyOf,
+  return { handleChat, fabricationCue, noteServedTurn, handleStateChangeIntents, statedSearchLimits, recordInvalidation, sha256, rankedShortlist, scoringProfile, adaptPosting, jdTextForPosting, preCheck, detectContradiction, namedRoleTargetOf, detypo, letterTargetOf, namedCompanyOf,
     _d6Full: rankedShortlistFull, scoredCount, _c01NameMatch: { ltLexicon, ltFormMatches, ltEsc, ltPlain, ltClean, ltIsPlace, ltIsSchool, postingsFromCtx } };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = CareerRouter;

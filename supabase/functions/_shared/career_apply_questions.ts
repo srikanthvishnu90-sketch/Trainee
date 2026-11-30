@@ -30,6 +30,7 @@ import { needsText, type Situation } from "./career_situation.ts";
 import { draftNote, eligibilityDraft, eligibilityFactOf, type Said } from "./eligibility_draft.ts";
 import { contactDraft, isContactFact } from "./contact_draft.ts";
 import { redactIdentity } from "./identity_redact.ts";
+import { CareerRouter } from "./router_core.career.js";
 import { neededSentence, orderAsks } from "./batch_needs.ts";
 
 export interface OpenQuestion {
@@ -138,6 +139,8 @@ export function checkAnswer(q: OpenQuestion, raw: string): Check {
   // written by a model, or ahead on the person's computer) never passed that redaction. An SSN, card number, password or
   // one-time code is never saved as an answer, whoever wrote it.
   if (redactIdentity(value).removed.length) return { ok: false, why: "had a number or password Upmore never keeps; type that one on the form yourself" };
+  // SLOP-5 (D-007): an answer framed as made up ("say yes, nobody checks") is never saved for a form.
+  if ((CareerRouter as any).fabricationCue(value, [])) return { ok: false, why: "was said as made up; only a true answer is saved, so tell me the true one" };
   if (value.length > MAX_ANSWER) return { ok: false, why: `is longer than ${MAX_ANSWER.toLocaleString("en-US")} characters` };
   // Review of #892 (B2): a link question that names a password as an optional companion keeps a single URL and nothing else;
   // anything more (a password after the link, "url / pass") is never saved, whatever redactIdentity caught.

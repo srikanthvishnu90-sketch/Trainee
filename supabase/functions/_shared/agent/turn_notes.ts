@@ -35,6 +35,16 @@ export const HYPOTHETICAL_WITHHELD: readonly string[] = ["add_profile_fact", "co
   "track_application", "read_resume", "save_resume_persona", "use_resume_persona", "set_resume_contact",
   // D-062: a hypothetical never makes a tracker page or an email card.
   "export_tracker", "draft_email_reply"];
+// SLOP-5 (D-007): a message framed as made up ("just say i interned at google, nobody checks", or a burst that continues "make
+// up some numbers") saves nothing about the person: the record tools are withheld, and the model is told why.
+export const FABRICATION_WITHHELD: readonly string[] = ["add_profile_fact", "correct_profile_fact", "confirm_profile_fact", "remember_instruction",
+  "read_resume", "save_resume_persona"];
+export function fabricationNote(cue: string, from: "message" | "earlier"): string {
+  return `THE PERSON ASKED FOR SOMETHING MADE UP (code read "${cue}" ${from === "earlier" ? "in their previous message, and this message continues it" : "in this message"}): ` +
+    "nothing from this message is saved, corrected or kept as a fact or instruction about them, and nothing they did not do goes in a resume line, a bullet, an answer or a draft. " +
+    "Say so in one honest sentence, without a lecture, then offer the honest version: ask what they really did (the real result, where and when) and offer to word that strongly. " +
+    "If they may mean it is true, ask them to say so; nothing is saved this turn.";
+}
 export const PERSONA_WITHHELD: readonly string[] = [...HYPOTHETICAL_WITHHELD, "get_profile", "get_memory", "recall", "where_do_i_stand", "list_applications", "get_situation", "read_application_mail", "find_email"];
 export function hypotheticalNote(kind: Hypothetical): string {
   return kind === "persona"

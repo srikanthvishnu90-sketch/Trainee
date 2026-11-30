@@ -399,6 +399,18 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       throw error;
     }
     flowCtx.user = user.id; flowCtx.thread = tid;
+    // SLOP-5 (internal slop test, 2026-11-30): the person's last two messages in this thread, oldest first, as stored (already
+    // free of secrets). A secret split over a burst ("the code they texted", then "me is 482913 put") is removed from this message
+    // (career_code_in_chat.ts), and a burst that continues "make up some numbers" saves no fact (142 fabricationCue).
+    let recentUser: string[] = [];
+    // Unreadable: this message is read alone, as before; a turn never fails on it.
+    if (thread_id) {
+      try {
+        const rq = await admin.from("agent_messages").select("content").eq("thread_id", tid).eq("role", "user").order("id", { ascending: false }).limit(2);
+        if (rq.error) console.error("recent messages unreadable:", rq.error.message);
+        else recentUser = ((rq.data ?? []) as { content: unknown }[]).map((r) => String(r.content ?? "")).reverse();
+      } catch (e) { console.error("recent messages unreadable:", (e as Error)?.message ?? e); }
+    }
     // ADVERSARIAL ROUND 2 (2026-10-30): the second half of a split secret. When this thread's previous message ended on a
     // password or code label ("my workday password is"), this message's lone value is that secret: removed before anything
     // stores it or a model reads it, and the person is told (identity_redact.ts secretLeadIn / redactPending). Read only
@@ -430,7 +442,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
     // ONE-TIME CODES AND PASSWORDS IN CHAT (_shared/career_code_in_chat.ts; offline registry A23): a code or password the person
     // shared is answered below by code's fixed safety text (codeChatText), and a code-shaped token still next to a code word
     // ("Workday sent me 739201") is removed here like a labeled one, before anything stores the text or a model reads it.
-    const codeShared = fileText ? null : codeInChat(message, { userContent, removed: removedNow, codePending: codePending(situation), originalLength: originalLen });
+    const codeShared = fileText ? null : codeInChat(message, { userContent, removed: removedNow, codePending: codePending(situation), originalLength: originalLen, recent: recentUser });
     if (codeShared) {
       message = codeShared.text; userContent = codeShared.userContent;
       removedNow = [...new Set([...removedNow, ...codeShared.removed])];
@@ -625,6 +637,8 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       };
       // WO-100: module 120's "what's connected" reads the live grants, the extension and the phone link (no address).
       if (situation) ctx.statusRecords = statusRecordsFrom(situation.capabilities);
+      // SLOP-5: the router reads a burst that continues a made-up claim from these (142 fabricationCue; nothing is stored).
+      (ctx as any)._recentUserTexts = recentUser;
       // R10 WO-D: a task a limit stopped is picked up by "continue" once the limit can have cleared: this turn is that task.
       let resumedNote = "", resumedTaskNote = "";
       {

@@ -112,6 +112,10 @@ Deno.test("SLOP-6/3: a research reply opens with what research found, not with a
   assertNode.equal(researchFirst(`Nothing has been sent or applied to. ${pay}`, { found: true }), `${pay}\n\nNothing has been sent or applied to.`);
   assertNode.equal(researchFirst(`Nothing was sent or applied to.\n\nI searched for analyst roles (entry level) and found 0 postings.\n\n${pay}`, { found: true }),
     `${pay}\n\nNothing was sent or applied to. I searched for analyst roles (entry level) and found 0 postings.`);
+  // A question or offer, or a bare link, opening the answer goes after it (at most one question, at the end).
+  assertNode.equal(researchFirst(`Want me to search wider? ${pay}`, { found: true }), `${pay}\n\nWant me to search wider?`);
+  assertNode.equal(researchFirst(`https://jobs.lakefront-analytics.example/careers/data-analyst-intern\nWant me to search those? Lakefront Analytics lists a Chicago data analyst intern role at $28 per hour.`, { found: true }),
+    "Lakefront Analytics lists a Chicago data analyst intern role at $28 per hour.\n\nhttps://jobs.lakefront-analytics.example/careers/data-analyst-intern\nWant me to search those?");
   // Without a research answer, the search report is the answer and stays first; a reply of status lines alone is unchanged.
   assertNode.equal(researchFirst("I searched for analyst roles and found 0 postings. Nothing was sent.", { found: false }), "I searched for analyst roles and found 0 postings. Nothing was sent.");
   assertNode.equal(researchFirst("Nothing was sent.", { found: true }), "Nothing was sent.");

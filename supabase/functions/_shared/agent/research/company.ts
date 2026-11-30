@@ -163,16 +163,34 @@ const parse = (raw: string) => parseDraft(raw).value;
 // Slop-6: what the brief may say about the person's side. `said` is everything the person typed in this conversation (the loop's
 // turn.typed); without it, the ask itself. The role question asks which role they are INTERVIEWING for, so it is asked only when they
 // said they have an interview: "research brightwater bank for me" says no such thing (S0860, S0001: both judges read the question as
-// an assumed interview).
-export const saidInterview = (said: string) => /\binterview/i.test(String(said ?? ""));
-// A sentence in Trainee's words that states the person's role, level, interview or plans (S0404: "so the analyst role is best
-// understood as ..."; S0860: "the analyst role sits in the finance team"): it stands only when the person named the role (and, for an
-// interview, said they have one). A page's own sentence in quotation marks is the page's, not this.
-const PERSON_ROLE = /(?<![\p{L}])(?:(?:the|this|that|your|their)\s+(?:[\p{L}-]+\s+){0,2}(?:role|position|job|internship|opening|level|seniority)|your\s+(?:team|plans?|background|experience|skills?|career|candidacy|application)|you(?:'re|’re|\s+are|'ll|’ll|\s+will|\s+would|'d|’d)\s+(?:be\s+)?(?:interviewing|applying|joining|working|hired|starting|moving|aiming|targeting))(?![\p{L}])/iu;
-const PERSON_INTERVIEW = /(?<![\p{L}])(?:your|the|this|their)\s+(?:[\p{L}-]+\s+){0,2}interviews?(?![\p{L}])|you(?:'re|’re|\s+are)\s+interviewing/iu;
-export function assumesPerson(text: string, o: { role: string | null; interview: boolean }): boolean {
+// an assumed interview). Review of #939: a sentence that negates it ("I don't have an interview yet") says they have none.
+const INTERVIEW_WORD = /(?<![\p{L}])(?:interview\p{L}*|final round|phone screen|recruiter call|onsite)(?![\p{L}])/iu;
+const NEGATED_INTERVIEW = /(?<![\p{L}])(?:no|not|never|without|haven['’]?t|hasn['’]?t|don['’]?t|doesn['’]?t|didn['’]?t|isn['’]?t|aren['’]?t|dont|havent)(?![\p{L}])[^.!?\n]{0,40}(?:interview|final round|phone screen|recruiter call|onsite)/iu;
+export const saidInterview = (said: string) => String(said ?? "").split(/(?<=[.!?])\s+|\n+/).some((x) => INTERVIEW_WORD.test(x) && !NEGATED_INTERVIEW.test(x));
+// Review of #939: the role is the person's only when its words are in what they typed; a role the model put in the tool call is none.
+export const roleSaid = (role: string, said: string) => { const have = contentWords(said), want = [...contentWords(role)]; return want.length > 0 && want.every((w) => have.has(w)); };
+// A sentence in Trainee's words that states something about the person they did not give (S0404: "so the analyst role is best
+// understood as ..."; S0860: "the analyst role sits in the finance team"; review of #939: "You'd start on the finance team", "Since
+// you're entry level", "your Tableau experience", "You're a strong fit", "since you have a final round"). Three kinds:
+//   ROLE_REF   a role spoken of as theirs ("the analyst role"): stands when they named the role, or when a page backs the sentence
+//              (`backed`: the judge or a kept line; "The internship program runs every summer." is the company's);
+//   DIRECT     a statement to or about them (what they will do there, their level, fit, experience or plans): stands only when they
+//              named the role and said they have an interview, and never on a page's word;
+//   INTERVIEW  their interview: stands when they said they have one.
+// A page's own sentence in quotation marks is the page's, not this.
+const ROLE_REF = /(?<![\p{L}])(?:the|this|that|their)\s+(?:[\p{L}-]+\s+){0,2}(?:role|position|job|opening|internship)(?!\s+(?:market|board|posting|page|description|listing|program|programme|fair)s?(?![\p{L}]))(?![\p{L}])/iu;
+const DIRECT = [
+  /(?<![\p{L}])you(?:['’]ll|['’]d|\s+will|\s+would|\s+could|\s+might|\s+can\s+expect\s+to)(?![\p{L}])/iu,
+  /(?<![\p{L}])as\s+an?\s+(?:[\p{L}-]+\s+){0,2}?(?:new\s+grad|grad|graduate|intern|student|junior|senior|entry[- ]level\p{L}*|hire|candidate|applicant|analyst|engineer|developer|associate)(?![\p{L}])/iu,
+  /(?<![\p{L}])(?:since|because|as|now\s+that|given\s+that|if)\s+you(?:['’]re|['’]ve|\s+are|\s+have|\s+had|\s+got)(?![\p{L}])/iu,
+  /(?<![\p{L}])you(?:['’]re|\s+are)\s+(?:a|an|the|entry|junior|senior|new|early|strong|well|good|great|qualified|ready|likely|interviewing|applying|joining|working|hired|starting|moving|aiming|targeting)(?![\p{L}])/iu,
+  /(?<![\p{L}])you(?:\s+have|['’]ve|\s+got)\s+(?:a|an|the|your|some|strong|good|solid|final|first|second|\d)(?![\p{L}])/iu,
+  /(?<![\p{L}])your\s+(?:[\p{L}+#.-]+\s+){0,2}(?:experience|skills?|background|projects?|degree|resume|résumé|portfolio|level|role|team|plans?|career|candidacy|application|fit|strengths?|internship|major|gpa|school)(?![\p{L}])/iu,
+];
+const PERSON_INTERVIEW = /(?<![\p{L}])(?:your|the|this|their)\s+(?:[\p{L}-]+\s+){0,2}(?:interviews?|final round|phone screen|onsite)(?![\p{L}])|you(?:['’]re|\s+are)\s+interviewing/iu;
+export function assumesPerson(text: string, o: { role: string | null; interview: boolean; backed?: boolean }): boolean {
   const t = String(text ?? "").replace(/"[^"]*"|“[^”]*”/g, " ");
-  return (!o.role && PERSON_ROLE.test(t)) || (!o.interview && PERSON_INTERVIEW.test(t));
+  return (!o.role && !o.backed && ROLE_REF.test(t)) || ((!o.role || !o.interview) && DIRECT.some((re) => re.test(t))) || (!o.interview && PERSON_INTERVIEW.test(t));
 }
 export async function researchCompany(i: { company: string; role?: string | null; question: string; focus?: Focus; audience?: string | null; plan: SearchPlan; deps: MarketDeps; now: number; fileLinks?: string[]; format?: "file" | "inline"; facts?: string[]; said?: string }): Promise<CompanyResult> {
   let format: "file" | "inline" = i.format === "inline" ? "inline" : "file";
@@ -180,7 +198,8 @@ export async function researchCompany(i: { company: string; role?: string | null
   const NUMW: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
   const qm = /\b(\d{1,2}|two|three|four|five|six|seven|eight|nine|ten)\s+(?:good\s+|interview\s+|grounded\s+|specific\s+)*questions\b/i.exec(String(i.question ?? ""));
   const wanted = qm ? (NUMW[qm[1].toLowerCase()] ?? Number(qm[1])) : null;
-  const company = squash(i.company).slice(0, 80), role = squash(i.role ?? "").slice(0, 80) || null, focus: Focus = FOCI.includes(i.focus as Focus) ? i.focus as Focus : "all";
+  const role0 = squash(i.role ?? "").slice(0, 80) || null, role = role0 && (i.said === undefined || roleSaid(role0, i.said)) ? role0 : null;
+  const company = squash(i.company).slice(0, 80), focus: Focus = FOCI.includes(i.focus as Focus) ? i.focus as Focus : "all";
   const interview = saidInterview(i.said ?? i.question);
   const audience = squash(i.audience ?? "").slice(0, 40) || null, ask = role || !interview ? null : "role" as const;
   const found = await i.deps.search.search(i.plan);
@@ -413,7 +432,7 @@ export async function researchCompany(i: { company: string; role?: string | null
   } else { notes.push("answered inline: research files are not switched on here"); format = "inline"; }
   const area = focus === "all" ? "" : ` The person asked to go deeper on ${focus === "questions" ? `the questions${audience ? ` for the ${audience}` : ""}` : `the ${focus}`}: talk about that area only.`;
   if (format === "inline") return done({ kind: "company", status: "ok", format, company, role, ask, focus, audience, title, frame, business, developments, competitors, role_asks, questions, unknowns, sources, products, project: { ties, missing }, five, wanted, unread, file_url, dropped, notes, audit, interview,
-    note: `${i.format === "inline" ? "The person asked for the answer in chat." : !i.deps.publish || notes.includes("answered inline: the brief could not be saved") ? "No File could be made, so the answer is in chat." : "The brief is short, so it is answered in chat and no File was made."} Write three to five short sentences from the lines above only: what the company does and what someone in this role would work on, each sentence ending with its source numbers like [1]. Write no link, no question list and no source list: code adds the interview questions, what the sources cannot establish and the numbered sources after your text.${roleAsk}` } as CompanyResult);
+    note: `${i.format === "inline" ? "The person asked for the answer in chat." : !i.deps.publish || notes.includes("answered inline: the brief could not be saved") ? "No File could be made, so the answer is in chat." : "The brief is short, so it is answered in chat and no File was made."} Write three to five short sentences from the lines above only: what the company does${role ? " and what someone in this role would work on" : ""}, each sentence ending with its source numbers like [1]. Write no link, no question list and no source list: code adds the interview questions, what the sources cannot establish and the numbered sources after your text.${roleAsk}` } as CompanyResult);
   return done({ kind: "company", status: "ok", format, company, role, ask, focus, audience, title, frame, business, developments, competitors, role_asks, questions, unknowns, sources, products, project: { ties, missing }, five, wanted, unread, file_url, dropped, notes, audit, interview,
     note: `Reply in two or three plain sentences: the most useful themes for the interview, drawn only from the lines above, and that the brief with its sources is in the file${file_url ? "" : " (no file was made: say so)"}.${area} Write no link and no figure that is not in a line above.${roleAsk}` } as CompanyResult);
 }
@@ -467,7 +486,9 @@ export function enforceCompanyReply(reply: string, r: CompanyResult, checked = f
     }
     const plain = s.replace(/\s*\[\d+\]/g, "").trim();
     // Slop-6: a sentence in Trainee's words never states the person's role, level, interview or plans they did not give.
-    if (!sameAsLine(s) && assumesPerson(plain, { role: r.role, interview: r.interview ?? !!r.ask })) return false;
+    // (review of #939: a sentence a page backs is the page's: the judge passed it (the supported path) or it agrees with a kept line)
+    const backed = (checked && FAIL_CLOSED.support) || sameAsLine(s) || facts.some((f) => agrees(plain, f.text, f.text));
+    if (assumesPerson(plain, { role: r.role, interview: r.interview ?? !!r.ask, backed })) return false;
     if (!(numbersIn(plain).every((n) => nums.some((x) => numEq(x, n))) && specifics(plain).names.every((n) => word(n, known)))) return false;
     if (!figureMeaningKept(plain, lines) || !initiativeStated(plain, all)) return false;
     if (!inline) return true;

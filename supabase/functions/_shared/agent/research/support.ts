@@ -422,6 +422,8 @@ const ENTITY: Record<string, string> = { mdash: "—", ndash: "–", amp: "&", n
 const decoded = (t: string) => t.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, e: string) => e[0] === "#" ? (() => { const n = /^#x/i.test(e) ? parseInt(e.slice(2), 16) : Number(e.slice(1)); return n > 31 && n < 0x10ffff ? String.fromCodePoint(n) : " "; })() : ENTITY[e.toLowerCase()] ?? m);
 // A posting's pay field ("Pay: $28/hr.", "Salary range: $85,000 - $95,000"): see indexPages.
 const PAY_FIELD = /^(?:pay|base pay|pay range|salary|salary range|compensation|wage|hourly rate|rate)\s*:\s*\S/i;
+const PAY_HEAD = /^(?:pay|base pay|pay range|salary|salary range|compensation|wage|hourly rate)\s*:?$/i;
+const MONEY = /(?:[$€£]\s?\d|\d\s?(?:usd|eur|gbp)\b)/i;
 const nameRe = (n: string) => new RegExp(`(?<![\\p{L}\\p{N}])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu");
 const clip = (t: string, n: number) => t.length > n ? `${t.slice(0, n - 1)}…` : t;
 // The end of a long text is what leads into the next unit: it is kept, and the start is cut.
@@ -570,12 +572,19 @@ export function indexPages(pages: { text: string; title?: string; url?: string; 
       if (parts.length === 1 && !bullet && (/:$/.test(body) || hashes > 0 || (!/[.!?]$/.test(body) && body.split(" ").length <= 12 && !/\d/.test(body)))) heads = hashes ? [...heads.slice(0, hashes - 1), body] : [...heads, body].slice(-3);
     }
     // Slop-6 (salary_research: "Pay: $28/hr." on a posting page was no unit at all: too short to quote, and naming no employer, role
-    // or place, so no drafted pay line could stand on it): a field line that holds only a pay figure has no subject of its own; it is
-    // read as one unit with the page's sentence right before it ("Lakefront Analytics is hiring a Data Analyst Intern in Chicago, IL.
-    // Pay: $28/hr."), both the page's own words, in order. The judge still decides what that unit states.
-    for (let k = 1; k < raw.length; k++) {
-      const u = raw[k], b = raw[k - 1];
-      if (PAY_FIELD.test(u.text) && /\d/.test(u.text) && u.text.length <= 80 && !u.bullet && !u.note && !u.header && b.line !== u.line && !b.bullet && !b.note && !b.header && /[.!]["')\]]*$/.test(b.text) && !PAY_FIELD.test(b.text)) raw[k] = { ...u, text: `${b.text} ${u.text}` };
+    // or place, so no drafted pay line could stand on it): a field that holds only a pay figure has no subject of its own. Its subject
+    // is the posting, so it is read as one unit with the posting's own title line, the line of the page that is its title ("Data
+    // Analyst Intern at Lakefront Analytics: Pay: $28/hr."). Never with the sentence before it (review of #939: "The team also hires
+    // Senior Data Analysts in New York." would pin the pay on them), and never with a title that carries a money figure of its own.
+    // A "Pay range" heading over a figure line is the same field. With no title line on the page, nothing is joined. The judge still
+    // decides what the unit states.
+    const titleLine = raw.find((x) => title && squash(x.text).toLowerCase() === squash(title).toLowerCase() && !MONEY.test(x.text))?.text ?? null;
+    if (titleLine) for (let k = 0; k < raw.length; k++) {
+      const u = raw[k], b = k > 0 ? raw[k - 1] : null;
+      if (u.bullet || u.note || u.header || u.text.length > 80) continue;
+      const field = PAY_FIELD.test(u.text) && MONEY.test(u.text) ? u.text
+        : b && PAY_HEAD.test(b.text) && b.line !== u.line && MONEY.test(u.text) && !/[\p{L}]{4,}/u.test(u.text.replace(/\b(?:usd|per|hour|hourly|year|yearly|annually|annual|month|week|plus|bonus|equity)\b/gi, "")) ? `${b.text.replace(/:\s*$/, "")}: ${u.text}` : null;
+      if (field) raw[k] = { ...u, text: `${titleLine}: ${field}` };
     }
     const top = raw.slice(0, 2).map((x) => x.text);
     const notes = raw.map((x, k) => ({ x, k })).filter(({ x }) => QUALIFIES.test(x.text) || DATE_LINE.test(x.text) || x.note);

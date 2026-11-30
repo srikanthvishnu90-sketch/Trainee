@@ -97,13 +97,17 @@ export async function enforceResearchReply(o: { reply: string; result: Ok; messa
 // search's line came before the research): a research reply opens with what research found. A leading sentence that only says
 // nothing was sent or applied for, and (when research kept an answer) one that only reports a job search that found nothing, a
 // question or offer to the person ("Want me to search ...?", slop-b6-1 S0047 S0461 S0542), or a bare link line, is moved after
-// the rest, as its own last paragraph; nothing is reworded or dropped. A reply that is only such lines is unchanged.
+// the rest, as its own last paragraph; nothing is reworded or dropped. A reply that is only such lines, or a reply to research that
+// kept no answer, is unchanged.
 const NOT_SENT_LINE = /^(?:nothing|no application|no message|no email)\b[^.!?\n]{0,60}(?<![\p{L}])(?:sent|submitted|applied)(?![\p{L}])[^.!?\n]{0,40}[.!]$/iu;
 const EMPTY_SEARCH_LINE = /^(?:i\s+(?:also\s+)?searched|i\s+checked|(?:my|the)\s+(?:live\s+)?search)\b[^\n]{0,160}?(?<![\p{L}\p{N}])(?:0|no|zero|none)(?![\p{L}\p{N}])[^.!?\n]{0,30}(?:postings?|roles?|jobs?|openings?|results?)?[^.!?\n]{0,60}[.!]$/iu;
 export function researchFirst(reply: string, o: { found: boolean }): string {
   const paras = String(reply ?? "").split(/\n{2,}/);
   const moved: string[] = [];
-  const lead = (s: string) => NOT_SENT_LINE.test(s) || (o.found && (EMPTY_SEARCH_LINE.test(s) || /\?["”)]?$/.test(s) || /^https?:\/\/\S+$/.test(s)));
+  // (review of #939: nothing moves when research kept no answer, since the status line may then be the reply's point; and a
+  // clarification of what was asked, "Did you mean ...?", stays first)
+  if (!o.found) return reply;
+  const lead = (s: string) => !/(?<![\p{L}])did\s+you\s+mean(?![\p{L}])/iu.test(s) && (NOT_SENT_LINE.test(s) || EMPTY_SEARCH_LINE.test(s) || /\?["”)]?$/.test(s) || /^https?:\/\/\S+$/.test(s));
   while (paras.length) {
     const first = paras[0].split("\n"), sents = first[0].split(/(?<=[.!?])\s+(?=\S)/);
     if (!sents.length || !lead(sents[0].trim())) break;

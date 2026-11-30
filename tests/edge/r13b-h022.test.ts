@@ -23,6 +23,8 @@ const DRAFTS = [
   "All of what you listed matches what data analyst work commonly involves: SQL for database queries, Excel for spreadsheets, Tableau for dashboards, and your 2 years of reporting for the reporting side [E4].",
   // (traced at 91f7a8c1b: "SQL is a database query language" made SQL an employer subject, carried into every later sentence)
   "All of what you listed matches typical data analyst work: SQL is a database query language, Excel a spreadsheet, Tableau a dashboard tool, and your 2 years of reporting lines up with recurring reporting [E4].",
+  // (traced at 3ea88503a: the skills listed without "your" in the first clause, "its" the field's in the second)
+  "SQL, Excel and Tableau all match what data analyst work commonly involves: a query language, a spreadsheet and a dashboard tool, and your 2 years of reporting relates to its recurring reporting [E4].",
   // (a count of the clause's own list, and "each one": shapes from the full dev pass at b682e03fa)
   "All four of your skills match: SQL, Excel, Tableau and 2 years of reporting line up with the query language, spreadsheets, dashboard tool and recurring reporting data analyst work commonly involves [E4].",
   "Data analyst work commonly involves a query language, spreadsheets, a dashboard tool and recurring reporting, and your SQL, Excel, Tableau and 2 years of reporting cover each one [E4].",

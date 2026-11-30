@@ -350,6 +350,9 @@ export function countFree(t: string): string {
     .replace(/(?<![\p{L}])(two|three|four|five|six|[2-6])\s+of\s+(your|the|them|these|those)(?![\p{L}])/giu, (m, n: string, w: string) => COUNT_N[n.toLowerCase()] === items ? `all ${w}` : m)
     .replace(/(?<![\p{L}])(each|every)\s+one(?=\s*(?:[.,;:!?)]|$))/giu, "$1 of them");
 }
+// (a third party in a mapping sentence; "its" there is the field's, "relates to its recurring reporting", since the mapping names no
+// employer, role, posting or team at all)
+const MAP_THIRD = /(?<![\p{L}])(?:their|theirs|his|her|they|them|team|teams|company|companies|firm|firms|employer|employers|department|org|organization|recruiters?|managers?|hiring|posting|postings|opening|openings|listing|listings)(?![\p{L}])/iu;
 const GENERAL_FIELD = /(?<![\p{L}])(?:(?:commonly|typically|usually|generally|often|in\s+general)\s+(?:involves?|uses?|includes?|calls?\s+for|relies\s+on|needs?)|(?:typical|common|usual|standard)\s+(?:[\p{L}-]+\s+){0,3}(?:work|tasks?|requirements?|skills?|toolkit|tools|duties))(?![\p{L}])/iu;
 const YOU_SAID = /(?<![\p{L}])you(?:['’]ve|\s+have)?\s+(?:just\s+|already\s+)?(?:listed|named|mentioned|told\s+me|gave|said|shared|described)(?![\p{L}])/giu;
 const forClaim = (us: EvidenceUnit[], text: string) => POSTING_CLAIM.test(String(text).replace(NO_POSTING, " ").replace(YOU_SAID, " ")) ? us.filter((u) => u.kind !== "suggestion" && u.kind !== "said") : us;
@@ -650,9 +653,9 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
   const ownUnits = ledger.units.filter((u) => u.kind === "said" || u.kind === "record");
   // (its field half is general knowledge, as the unit words it, "commonly involves": never a role's, a posting's or a team's
   // requirement, "The role requires SQL, which you know", "Your SQL fits their reporting team", "their team needs you")
-  const mapsOwn = (t: string, whole = t) => aboutThem(t) && GENERAL_FIELD.test(whole) && !SAID_THIRD.test(whole) && !SAID_EMBEDDED_ROLE.test(whole) && !SAID_TRAINEE.test(t) && !SAID_MONEY.test(t) && !SAID_STATUS.test(t) && !hireStatus(t) && !OUTCOME_THEM.test(t) &&
+  const mapsOwn = (t: string, whole = t) => aboutThem(whole) && GENERAL_FIELD.test(whole) && !MAP_THIRD.test(whole) && !SAID_EMBEDDED_ROLE.test(whole) && !SAID_TRAINEE.test(t) && !SAID_MONEY.test(t) && !SAID_STATUS.test(t) && !hireStatus(t) && !OUTCOME_THEM.test(t) &&
     !NOT_PAIR.test(t) && !POSTING_CLAIM.test(t.replace(NO_POSTING, " ").replace(YOU_SAID, " ")) && !saidBarred(t) && !mentioned(t).length && !unknownIn(t) &&
-    ((x) => ownUnits.some((u) => wholeNumbersIn(x, u.text) && hardParts(x).names.length > 0 && !missingSpecifics(x, [u], true).some((m) => /\d/.test(m) || !jobTitleWord(m, x))))(countFree(t));
+    ((x) => ownUnits.some((u) => wholeNumbersIn(x, u.text) && (hardParts(x).names.length > 0 || hardParts(x).numbers.length > 0) && !missingSpecifics(x, [u], true).some((m) => /\d/.test(m) || !jobTitleWord(m, x))))(countFree(t));
   lines.forEach((l, a) => l.forEach((x, b) => {
     if (/^\s*(?:https?:\/\/\S+\s*)*$/.test(x)) return;
     const { ids, text } = tagsOf(x);

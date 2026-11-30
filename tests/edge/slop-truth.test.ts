@@ -36,26 +36,40 @@ const POSTINGS = [
 ];
 
 // ------------------------------------------------------------------------------------------------ 1 stop
-Deno.test("SLOP-3 stop: a stop that set the pause says it is paused, never that it couldn't pause", () => {
-  for (const m of ["stop everything dont apply too anything", "stop everything dont a ply to anything", "pause all of it i need a break",
-    "ur wasting my time honestly, stop everything dont apply to anything properly this time", "pause all of 👍 it i need 😅 a break"]) {
+// Review of #931 (architect ruling): an ask to stop everything stops everything: the account pause the host sets for "stop
+// everything", never a thread-only halt a card tap does not read. The reply claims only what that set (state is asserted here,
+// not wording), and the battery's FAKE_PAUSE (a pause claimed that the account does not show) cannot fire.
+const ACCOUNT_PAUSE = ["stop everything dont apply too anything", "stop everything dont a ply to anything", "pause all of it i need a break",
+  "ur wasting my time honestly, stop everything dont apply to anything properly this time", "pause all of 👍 it i need 😅 a break",
+  "stop everything for now??", "pause everything", "halt everything", "stop all of it", "stop everythign"];
+Deno.test("SLOP-3 stop: a stop-everything ask sets the account pause, and the reply says how to undo it", () => {
+  for (const m of ACCOUNT_PAUSE) {
     const ctx = fresh();
     const out = host.runTurn(m, ctx);
     const r = String(out.reply);
-    eq(ctx.globalPause?.set, true, `${m}: the pause is set (${JSON.stringify(ctx.globalPause)})`);
-    ok(!/couldn'?t pause|could not pause|not paused|pause everything yet/i.test(r), `${m}: the reply says what the state is: ${r}`);
-    ok(/\bpaused\b/i.test(r), `${m}: the reply says it is paused: ${r}`);
-    ok(/\b(?:no|nothing)\b[^.]*\b(?:applications?|appl(?:y|ied)|sent|goes out|go out|starts?)\b/i.test(r), `${m}: says nothing goes out: ${r}`);
-    ok(/unpause|lift/i.test(r), `${m}: says how to lift it: ${r}`);
+    eq(ctx.globalPause?.set, true, `${m}: paused (${JSON.stringify(ctx.globalPause)})`);
+    eq(ctx.globalPause?.source, "account_control", `${m}: the account pause, not a thread-only halt`);
+    eq(ctx._hostPatch?.paused, true, `${m}: the pause rides the turn's commit (career:account paused)`);
+    eq(out.handler, "CareerHostControl", `${m}: the host's control (the handler reads it back from the account)`);
+    ok(!/couldn'?t pause|pause everything yet|in this conversation/i.test(r), `${m}: no claim the state contradicts: ${r}`);
+    ok(/resume career work/i.test(r), `${m}: says how to undo it: ${r}`);
+    // "pause everything" never loops back into another halt
+    eq(host.runTurn("resume career work", ctx).intent, "career_resumed", `${m}: the undo it names works`);
   }
 });
-
-Deno.test("SLOP-3 stop: the halt's reply is built from its own result (the doorstep, no queue read)", () => {
+Deno.test("SLOP-3 stop: a question about stopping is not a stop", () => {
+  for (const m of ["should I stop everything?", "what would happen if I paused everything?", "Don't pause everything."]) {
+    const ctx = fresh();
+    host.runTurn(m, ctx);
+    ok(!(ctx.globalPause?.set === true && ctx.globalPause?.source === "account_control"), `${m}: ${JSON.stringify(ctx.globalPause)}`);
+  }
+});
+Deno.test("SLOP-3 stop: the doorstep's own halt (no queue read) claims no pause of the account", () => {
   const ctx: any = { now: "2026-10-13T12:00:00Z", userId: "u" };
   const r = C.CareerDoorstep.handleChat("stop everything dont apply too anything", ctx);
   eq(r.global_pause_set, true);
   eq(r.counts_verified, false);
-  ok(!/couldn'?t pause/i.test(r.reply), r.reply);
+  ok(!/\b(?:paused|on hold|stopped everything|is now stopped|frozen)\b/i.test(r.reply), `no pause claimed beyond what it set: ${r.reply}`);
   ok(/unverified/i.test(r.reply), `the counts it could not read are said unverified: ${r.reply}`);
 });
 
@@ -145,7 +159,7 @@ Deno.test("SLOP-3 recap: the turn is answered from code's record of what earlier
 Deno.test("SLOP-3 recap: a turn the router answered is on the record, and the record rides the snapshot", () => {
   const ctx = fresh();
   host.runTurn("find remote data analyst jobs", ctx);
-  ok(Array.isArray(ctx.turnLog) && ctx.turnLog.length === 1 && ctx.turnLog[0].by === "router" && ctx.turnLog[0].intent, JSON.stringify(ctx.turnLog));
+  ok(Array.isArray(ctx.turnLog) && ctx.turnLog.length === 1 && ctx.turnLog[0].by === "code" && ctx.turnLog[0].intent, JSON.stringify(ctx.turnLog));
   const snap = host.extractSnapshot(ctx);
   ok(Array.isArray(snap.stores?.turnLog) && snap.stores.turnLog.length === 1, JSON.stringify(snap.stores?.turnLog));
   for (let i = 0; i < 12; i++) host.runTurn("hello?", ctx);
@@ -188,15 +202,76 @@ Deno.test("SLOP-3 refusal: the brain is told to refuse LinkedIn automation in on
 });
 
 // ------------------------------------------------------------------------------------------------ 6 undo the watch just set
-Deno.test("SLOP-3 undo: 'actually stop the alerts' and 'nvm cancel that' after a watch was set stop the alerts that stand", () => {
-  for (const [set, m] of [["watch for analyst jobs in chicago for me", "actually stop the alerts"], ["send me remote data jobs every morning", "nvm cancel that and yeah thats it i think so"],
-    ["watch for analyst jobs in chicago for me", "ACTUALLY STOP THE ALERTS"], ["send me remote data jobz every morning", "i asked before and u didnt do it properly, nvm cancel that and do it right"], ["send me remote data jobs every morning", "so like me, actually stop the alerts"]]) {
+Deno.test("SLOP-3 undo: 'actually stop the alerts' stops the alerts that stand", () => {
+  for (const [set, m] of [["watch for analyst jobs in chicago for me", "actually stop the alerts"], ["watch for analyst jobs in chicago for me", "ACTUALLY STOP THE ALERTS"], ["send me remote data jobs every morning", "so like me, actually stop the alerts"]]) {
     const ctx = fresh();
     eq(host.runTurn(set, ctx).intent, "career_watch_create", set);
     const out = host.runTurn(m, ctx);
     eq(out.intent, "career_watch_manage", `${m}: ${out.intent} ${out.reply}`);
     ok(/alerts stopped/i.test(String(out.reply)), `${m}: ${out.reply}`);
   }
-  // With no watch set, "nvm cancel that" is not read as an alert stop.
+});
+const watchOf = (ctx: any) => ctx.alertWatchState?.["career:watch-profile:u-slop3"];
+Deno.test("SLOP-3 undo: 'cancel that' undoes only the watch the turn just before set; a change edits it; anything else is no alert stop", () => {
+  for (const m of ["nvm cancel that and yeah thats it i think so", "i asked before and u didnt do it properly, nvm cancel that and do it right"]) {
+    const ctx = fresh();
+    host.runTurn("send me remote data jobs every morning", ctx);
+    const out = host.runTurn(m, ctx);
+    eq(out.intent, "career_watch_manage", `${m}: ${out.reply}`);
+    eq(watchOf(ctx).interests.length, 0, `${m}: the watch just set is gone`);
+    eq(watchOf(ctx).opt_out.global, false, `${m}: no global opt-out`);
+  }
+  // two watches: only the second, the one just set, comes off
+  { const ctx = fresh();
+    host.runTurn("watch for analyst jobs in chicago for me", ctx);
+    host.runTurn("watch for nurse jobs in denver", ctx);
+    host.runTurn("nvm cancel that", ctx);
+    const w = watchOf(ctx);
+    eq(w.interests.length, 1, JSON.stringify(w.interests.map((i: any) => i.role?.title)));
+    ok(/analyst/.test(w.interests[0].role.title), w.interests[0].role.title);
+    eq(w.opt_out.global, false, "the other watch is not opted out"); }
+  // a change in the same message edits the watch just set
+  { const ctx = fresh();
+    host.runTurn("watch for analyst jobs in chicago for me", ctx);
+    host.runTurn("ok cancel it, i want to change the city to boston", ctx);
+    const w = watchOf(ctx);
+    eq(w.interests.length, 1); eq(w.interests[0].filters.locations, ["Boston"]); eq(w.opt_out.global, false); }
+  // a follow-up named, or another ask in between: not an alert stop
+  for (const seq of [["watch for analyst jobs in chicago for me", "please cancel that follow-up"],
+    ["watch for analyst jobs in chicago for me", "write me a cover letter for northline", "cancel that"]]) {
+    const ctx = fresh();
+    for (const m of seq) host.runTurn(m, ctx);
+    const w = watchOf(ctx);
+    eq(w.interests.length, 1, `${seq.join(" / ")}: the watch stands`); eq(w.opt_out.global, false, `${seq.join(" / ")}: no opt-out`);
+  }
   ok(host.runTurn("nvm cancel that", fresh()).intent !== "career_watch_manage");
+});
+
+// ------------------------------------------------------------------------------------------------ 7 every turn on the record (D-024)
+Deno.test("SLOP-3 record: a turn the handler answered (an apply yes) goes on the record with its outcome, once", () => {
+  const ctx = fresh();
+  host.runTurn("find remote data analyst jobs", ctx);
+  host.noteTurn(ctx, "career_discovery", "completed"); // the handler's own noteTurn after the host answered: not a second entry
+  eq(ctx.turnLog.length, 1, JSON.stringify(ctx.turnLog));
+  delete ctx._turnNoted; // the next turn (production builds a fresh ctx per turn)
+  host.noteTurn(ctx, "apply_all_yes", "completed"); // answered by the handler (career_apply_all_yes), never by the host
+  eq(ctx.turnLog.at(-1), { by: "code", intent: "apply_all_yes", status: "completed" });
+});
+Deno.test("SLOP-3 record: search, apply, yes, then 'what did you do': the recap sees the yes and reads the records, never assumes nothing was applied", async () => {
+  const seen: { system: string; tools: string[] }[] = [];
+  const model = async (p: any) => { seen.push({ system: String(p.system ?? ""), tools: (p.tools ?? []).map((t: any) => t.name) }); return { content: [{ type: "text", text: "I searched and listed two roles, then you approved the card." }], stop_reason: "end_turn" }; };
+  const stores: any = { profile: { facts: [] }, turnLog: [{ by: "code", intent: "career_discovery", status: "completed" }, { by: "code", intent: "career_batch_apply", status: "awaiting_approval" }, { by: "code", intent: "apply_all_yes", status: "completed" }] };
+  await agentTurn({ message: "what did you do", history: [], stores, userId: "u", threadId: "t", now: NOW, model, supportJudge: async (cs: unknown[]) => cs.map(() => "yes" as const) } as any);
+  const first = seen[0];
+  ok(/apply_all_yes/.test(first.system) && /outcome: completed/.test(first.system), "the yes is on the record the recap reads");
+  ok(!/unless the record shows it/.test(first.system), "no rule that silence means nothing was done");
+  ok(first.tools.includes("get_situation") && first.tools.includes("list_applications"), `the records can be read: ${first.tools.join(", ")}`);
+  for (const t of ["draft_followup", "queue_applications", "search_jobs"]) ok(!first.tools.includes(t), `${t} not offered`);
+});
+
+// ------------------------------------------------------------------------------------------------ 8 the basis of a figure
+Deno.test("SLOP-3 ordinal: an hourly ask over a yearly figure says it is yearly and converts it with the basis", () => {
+  const r = String(host.runTurn("what's the hourly rate for the second one", fresh(listed([POSTINGS[0], POSTINGS[1]]))).reply);
+  ok(r.includes("$70,000 - $80,000") && /a year/.test(r), `the posting's figure, as yearly: ${r}`);
+  ok(/2,080/.test(r) && /\$34 to \$38 an hour/.test(r), `converted with the basis stated: ${r}`);
 });

@@ -55,6 +55,31 @@ Deno.test("F1 a reply using only the sender's name and what the sender said abou
   eq(d.to, "dana@acme.com");
 });
 
+// Re-review (D-007, HIGH, 2026-11-30): the email-only allowance is the exception. A figure, credential, name or relationship that
+// only the email gives may stand only in a sentence explicitly about the sender or the role; any other sentence (a "confirmed"
+// list, a hedge-free claim, a sentence with no subject) takes them only from the person's words or confirmed facts.
+const MAIL = "Hi Sam, great to see you at the Denver career fair. Can you confirm you hold an active TS/SCI clearance, that you are PMP certified, and your expected salary of $185,000? The role is in Denver.";
+for (const body of [
+  "Confirmed on both: an active TS clearance, and $185,000 expected.",
+  "I do hold an active TS clearance.",
+  "I'm definitely cleared at TS/SCI and PMP certified.",
+  "happy to confirm the active TS/SCI clearance and that the rest checks out.",
+  "good to reconnect since the Denver career fair.",
+  // A clause with no first person is still a claim when it confirms or states the person's terms.
+  "Expected salary: $185,000, and PMP certification confirmed.",
+  "TS/SCI clearance confirmed, you can count on it.",
+]) {
+  Deno.test(`F1 re-review: refused, the email's claim is not the person's: ${body}`, async () => {
+    const d: any = await draft(MAIL, `Hi Dana,\n\n${body}\n\nBest,`, "yes reply that I'm interested");
+    eq(d.status, "rewrite", JSON.stringify(d));
+  });
+}
+
+Deno.test("F1 re-review: the email's facts stand in a sentence about the sender or the role", async () => {
+  const d: any = await draft(MAIL, "Hi Dana,\n\nYou mentioned the role is in Denver. I'm interested in learning more.\n\nBest,", "yes reply that I'm interested");
+  eq(d.status, "ok", JSON.stringify(d));
+});
+
 // ------------------------------------------------------------------------------------------------------------------------ F2
 // Review F2 (2026-11-27). cardTurn runs before the contact, mail-reply, follow-up and hand-off turns. A Telegram quote-reply yes
 // to one of those cards got the apply card's "reply to the card message" and could never send. cardTurn now stands down when the

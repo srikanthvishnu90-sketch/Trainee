@@ -14,7 +14,9 @@
 //              its sender's name and subject (`named`) and its text (`context`) may supply who is written to, the subject and what
 //              the sender stated about the role or company. They never license history (a meeting, a referral, a relationship),
 //              and a sentence that claims something about the person ("I have", "I hold", "I confirm", "my ...") takes its
-//              figures, names and borrowed words only from the person's own words or confirmed facts.
+//              figures, names and borrowed words only from the person's own words or confirmed facts. Re-review (2026-11-30): the
+//              email-only allowance is the exception: only a clause explicitly about the sender or the role (you/your, the role,
+//              the team, the job's terms; nothing in the first person) may use what only the email gives.
 // Nothing is sent from here: the draft is shown, and sending remains the exact-payload approval flow (D-MS-1).
 import { numbersIn, numEq, specifics } from "./agent/research/guard.ts";
 
@@ -33,7 +35,9 @@ export const HISTORY: { kind: string; claim: RegExp; said: RegExp }[] = [
   { kind: "a meeting or conversation", claim: new RegExp(String.raw`\b(?:(?:great|nice|good|lovely|wonderful)\s+(?:meeting|to\s+meet|talking|speaking|chatting|to\s+(?:talk|speak|chat))|when\s+we\s+(?:met|spoke|talked|chatted)|(?:our|the)\s+(?:call|chat|conversation|coffee|meeting|catch[\s-]?up)\b|as\s+(?:we\s+)?(?:discussed|mentioned|agreed)|as\s+promised|following\s+up\s+on\s+our|you\s+(?:mentioned|said|told\s+me)` +
     // D-067 (live-6 C13: "thanks again for walking me through the [role]", in a first message to a recruiter): a thank-you for time
     // or an explanation given, "thanks again", "it was great to ...", "enjoyed our ..." each claim a past exchange.
-    String.raw`|walk(?:ing|ed)?\s+me\s+through|thanks?(?:\s+you)?\s+again\b|(?:thanks?(?:\s+you)?|grateful|appreciate(?:d)?)\s+(?:so\s+much\s+)?for\s+(?:explaining|getting\s+back|the\s+(?:insight|update|walkthrough))|(?:it\s+was|it's\s+been)\s+(?:great|good|nice|lovely|a\s+pleasure)\s+(?:to\s+)?(?:meet|talk|speak|chat|connect|hear)|enjoyed\s+(?:our|meeting|talking|speaking|chatting|connecting|learning)|(?:like|as)\s+you\s+(?:explained|walked|described|showed)|since\s+we\s+(?:last\s+)?(?:spoke|talked|met|connected))`, "i"), said: /\b(?:met|meet|meeting|call|called|spoke|speak|talked|talk|chat(?:ted)?|coffee|conversation|interview(?:ed|s)?|walked\s+me\s+through)\b/i },
+    String.raw`|walk(?:ing|ed)?\s+me\s+through|thanks?(?:\s+you)?\s+again\b|(?:thanks?(?:\s+you)?|grateful|appreciate(?:d)?)\s+(?:so\s+much\s+)?for\s+(?:explaining|getting\s+back|the\s+(?:insight|update|walkthrough))|(?:it\s+was|it's\s+been)\s+(?:great|good|nice|lovely|a\s+pleasure)\s+(?:to\s+)?(?:meet|talk|speak|chat|connect|hear)|enjoyed\s+(?:our|meeting|talking|speaking|chatting|connecting|learning)|(?:like|as)\s+you\s+(?:explained|walked|described|showed)|since\s+we\s+(?:last\s+)?(?:spoke|talked|met|connected)` +
+    // Re-review (D-007, 2026-11-30): "good to reconnect", "since the Denver career fair" each claim a past exchange too.
+    String.raw`|re-?connect(?:ing|ed)?\b|(?:since|from|at|after)\s+the\s+(?:[A-Za-z'-]+\s+){0,3}(?:career\s+fair|fair|conference|event|meetup|info(?:rmation)?\s+session|mixer))`, "i"), said: /\b(?:met|meet|meeting|call|called|spoke|speak|talked|talk|chat(?:ted)?|coffee|conversation|interview(?:ed|s)?|walked\s+me\s+through)\b/i },
   { kind: "an interview", claim: /\b(?:(?:the|my|our|today's|yesterday's)\s+interview|interviewing\s+me|for\s+(?:the\s+)?interview|taking\s+the\s+time\s+to\s+interview)\b/i, said: /\binterview/i },
   { kind: "an offer", claim: /\b(?:(?:the|your|an?|this)\s+(?:job\s+|generous\s+|kind\s+)?offer\b(?!\s+(?:any|some)\s+feedback)|offered\s+me|extend(?:ed|ing)\s+(?:me\s+)?an?\s+offer)/i, said: /\boffer(?:ed)?\b/i },
   { kind: "a referral or introduction", claim: /\b(?:referr(?:al|ed|ing)|recommended\s+(?:me|that\s+i)|suggested\s+(?:i|that\s+i)\s+(?:reach|contact|write|email)|told\s+me\s+to\s+(?:reach|contact|write)|put\s+(?:me\s+)?in\s+touch|introduc(?:ed|tion))\b/i, said: /\b(?:refer|referr|recommend|introduc|put\s+me\s+in\s+touch|suggested\s+i)/i },
@@ -74,6 +78,22 @@ function initialsOf(n: string, support: string): boolean {
 
 // Review F1 (D-007): a sentence that states something about the person. Wanting, thanking and being available are not claims.
 const SELF_CLAIM = /\b(?:my|mine|myself)\b|\bI\s+(?:have|hold|held|had|confirm|own|earn|earned|make|made|possess|bring|led|lead|built|managed|worked|graduated|studied|completed|did|can\s+confirm|currently)\b|\bI(?:'|’)ve\b|\bI(?:\s+am|'m|’m)\s+(?!(?:interested|excited|happy|glad|keen|looking|eager|thrilled|delighted|available|free|sorry|afraid|writing|reaching|following|replying|responding|grateful|open|still|very|really|so|definitely|not)\b)/i;
+// Re-review (D-007, HIGH, 2026-11-30): in a reply to an email the email-only allowance is the exception. A clause may use a figure,
+// credential, name or word that only the email gives when it is explicitly about the sender or the role: it speaks of "you"/"your",
+// the role, the team, the company or the job's setup, says nothing in the first person and confirms, holds or has nothing. Every other clause (a "Confirmed on
+// both: ..." list, "happy to confirm ...", "good to reconnect since ...", a claim with no subject) is held to the person's own words
+// and confirmed facts, exactly as a claim about the person is.
+const FIRST_PERSON = /\b(?:I|I'm|I’m|I've|I’ve|I'd|I’d|I'll|I’ll|me|my|mine|myself)\b/i;
+const ABOUT_THEM = /\b(?:you|your|yours|role|position|job|opening|posting|team|company|setup|hybrid|remote|onsite|on-site|location|office|hiring|process)\b/i;
+const CLAIM_WORD = /\b(?:confirm(?:ed|ing)?|hold(?:ing)?|have|has|cleared|certified|licensed|possess(?:es)?|own)\b/i;
+const clausesOf = (t: string) => t.split(/[;:]\s*|,\s*(?=(?:and|but|so|plus|as\s+well\s+as)\b)|\s+(?=(?:and|but)\s+(?:I|my|me)\b)/i).map((c) => c.trim()).filter(Boolean);
+// A time the sender proposed ("Tuesday at 3pm works for me") is the reply's own business, not a fact about the person: weekday
+// and month names and clock times or dates may come from the email in any clause (the send is still the person's yes to it).
+const WHEN_WORD = /^(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|noon|midnight)$/i;
+const WHEN = /\b\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)|\b\d{1,2}:\d{2}\b|\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+\d{1,2}(?:st|nd|rd|th)?\b/gi;
+const whenNums = (t: string) => (t.match(WHEN) ?? []).flatMap((w) => w.match(/\d+/g) ?? []);
+// In a reply to an email "you mentioned" / "you said" / "you wrote" recalls that email, not a meeting.
+const EMAIL_RECALL = /\b(?:as\s+)?you\s+(?:mentioned|said|noted|wrote|told\s+me)\b/gi;
 // Words a reply to an email may share with it whatever it claims: the email's own business, not facts about the person.
 const SHARED = new Set(["about", "confirm", "confirmed", "confirming", "after", "again", "available", "before", "being", "best", "could", "email", "great", "happy", "hello", "interest", "interested", "looking", "message", "might", "note", "opportunity", "position", "reaching", "regards", "reply", "role", "should", "thank", "thanks", "their", "there", "these", "they", "this", "those", "time", "very", "what", "when", "where", "which", "while", "will", "with", "would", "your", "yours", "from", "have", "that", "team", "know", "glad", "like", "just", "also", "more", "some", "than", "then", "them", "were", "been", "into", "here", "hear", "back", "work", "working", "week", "today", "tomorrow"]);
 const wordsOf = (t: string) => new Set((String(t).toLowerCase().match(/\p{L}[\p{L}'’-]*/gu) ?? []).map((w) => w.replace(/['’]s$/, "")).filter((w) => w.length >= 4));
@@ -97,16 +117,18 @@ export function checkFollowup(i: FollowupIn, o: { said: string; facts: string[];
   if (body.length > 1500) problems.push("the draft is over 1,500 characters; keep it short");
   for (const e of body.match(EMAIL) ?? []) if (!low.includes(e.toLowerCase())) problems.push(`it writes the address ${e}, which the person never gave; never guess an address`);
   const plain = body.replace(PLACEHOLDER, " ");
+  const recalled = context ? plain.replace(EMAIL_RECALL, " ") : plain;
   for (const h of HISTORY) {
-    const m = h.claim.exec(plain);
+    const m = h.claim.exec(recalled);
     if (!m) continue;
     if (!h.said.test(o.said) && !o.facts.some((f) => h.said.test(f))) problems.push(`"${m[0]}" states ${h.kind} the person never mentioned; remove it, do not invent history`);
     else if (TIED.has(h.kind) && !pastWith(h.said, to, [o.said, ...o.facts])) problems.push(`"${m[0]}" states ${h.kind} with ${to || "the recipient"} that has not happened yet or was with someone else; thank or recall only a past event the person had with ${to || "them"}`);
   }
   // A sentence claiming something about the person is checked against their own words only; any other sentence may also use what
   // the email's sender wrote (without an email, `own` and `support` are the same text).
-  const self = (t: string) => !context || SELF_CLAIM.test(t);
-  const pieces = context ? plain.split(/(?<=[.!?])\s+|\n+/).map((t) => t.trim()).filter(Boolean) : [plain];
+  // A clause that confirms, holds or has something is a claim, whoever its subject seems to be ("TS clearance confirmed, you can count on it").
+  const self = (t: string) => !context || SELF_CLAIM.test(t) || FIRST_PERSON.test(t) || CLAIM_WORD.test(t) || !ABOUT_THEM.test(t);
+  const pieces = context ? plain.split(/(?<=[.!?])\s+|\n+/).flatMap(clausesOf).map((t) => t.trim()).filter(Boolean) : [plain];
   const nums = { own: numbersIn(own), all: numbersIn(support) };
   const word = (n: string, from: string) => new RegExp(`(?<![\\p{L}\\p{N}])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(from);
   // D-065: a possessive is its name ("Google's" when they typed "google"): the draft tool is the only path for a draft, and it
@@ -115,11 +137,12 @@ export function checkFollowup(i: FollowupIn, o: { said: string; facts: string[];
   const ownWords = wordsOf(own), mailWords = wordsOf(context);
   for (const t of pieces) {
     const mine = self(t), from = mine ? own : support;
-    for (const n of numbersIn(t)) if (!(mine ? nums.own : nums.all).some((x) => numEq(x, n))) problems.push(context && mine && nums.all.some((x) => numEq(x, n)) ? `the figure "${n.raw}" about the person comes only from the email, not the person's words or confirmed facts` : `the figure "${n.raw}" is not in the person's words or confirmed facts`);
-    for (const n of specifics(t).names) if (!word(n, from) && !word(bare(n), from) && !signOff(n) && !initialsOf(bare(n), from)) problems.push(context && mine && (word(n, support) || word(bare(n), support)) ? `the name "${n}" in a claim about the person comes only from the email, not the person's words or confirmed facts` : `the name "${n}" is not in the person's words or confirmed facts`);
+    const times = whenNums(t);
+    for (const n of numbersIn(t)) if (!(mine && !times.includes(n.raw) ? nums.own : nums.all).some((x) => numEq(x, n))) problems.push(context && mine && nums.all.some((x) => numEq(x, n)) ? `the figure "${n.raw}" about the person comes only from the email, not the person's words or confirmed facts` : `the figure "${n.raw}" is not in the person's words or confirmed facts`);
+    for (const n of specifics(t).names) if (!word(n, WHEN_WORD.test(bare(n)) ? support : from) && !word(bare(n), from) && !signOff(n) && !initialsOf(bare(n), from)) problems.push(context && mine && (word(n, support) || word(bare(n), support)) ? `the name "${n}" in a claim about the person comes only from the email, not the person's words or confirmed facts` : `the name "${n}" is not in the person's words or confirmed facts`);
     // A claim about the person that borrows the email's words ("I hold an active clearance" for "do you hold an active clearance?")
     // repeats the sender's claim as the person's own.
-    const borrowed = context && mine ? [...wordsOf(t)].filter((w) => mailWords.has(w) && !ownWords.has(w) && !SHARED.has(w)) : [];
+    const borrowed = context && mine && (SELF_CLAIM.test(t) || FIRST_PERSON.test(t) || CLAIM_WORD.test(t)) ? [...wordsOf(t)].filter((w) => mailWords.has(w) && !ownWords.has(w) && !SHARED.has(w) && !WHEN_WORD.test(w)) : [];
     if (borrowed.length) problems.push(`"${t.slice(0, 80)}" states something about the person in the email's words (${borrowed.slice(0, 4).map((w) => `"${w}"`).join(", ")}) that the person never said or confirmed; write only what they said or confirmed`);
   }
   if (problems.length) return { status: "rewrite", problems: [...new Set(problems)].slice(0, 8), note: "Not shown. Rewrite the draft so it fixes every problem, keeping the tone asked for, and call draft_followup again." };

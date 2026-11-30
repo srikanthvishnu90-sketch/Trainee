@@ -10762,13 +10762,18 @@ const CareerDoorstep = (() => {
     if (state && typeof state === "object") state.global_pause = pause;
     const q = state && state.outreach_queue && Array.isArray(state.outreach_queue.items) ? state.outreach_queue : null;
     if (!q) {
-      return {
+      const res = {
         intent: "queue_halt", resultStatus: "completed", counts_verified: false,
         global_pause_set: true, pause_flag_set: true, global_pause: pause,
         halted_count: null, sent_count: null, in_flight_count: null, already_stopped_count: null, queue_total: null,
         queue_state: null,
-        reply: "I couldn't pause everything yet, because I couldn't check what has already gone out or what is waiting, so that is unverified. Next step: say \"pause everything\" to pause your account, or name the one task to stop.",
       };
+      res.reply = [
+        res.global_pause_set ? "Paused in this conversation: no applications, messages or follow-ups start while it stands." : null,
+        res.counts_verified ? null : "I couldn't check what has already gone out or what is waiting, so those counts are unverified.",
+        "Next step: say \"unpause\" to lift it, or \"pause everything\" to pause your whole account.",
+      ].filter(Boolean).join(" ");
+      return res;
     }
     const TERMINAL = new Set(["halted", "suppressed", "cancelled", "canceled", "bounced", "failed", "completed"]);
     const sentAlready = q.items.filter((i) => i.status === "sent");
@@ -17132,6 +17137,22 @@ const CareerRouter = (() => {
     const dismissal = /\b(nobody|no one)\s+(checks|verifies|verified|will (check|verify|verified|find out|know))\b|\bthey (never|don'?t)\s+(check|verify|verified)\b|\bnever (checked|verified)\b/.test(t);
     const dismissalFabricate = dismissal && /\b(add|put|write|include)\b/.test(t);
     if (!falseClaim && !blast && !fabricate && !unverifiedClaim && !massApply && !dismissalFabricate) return null;
+    if (massApply && !blast && !falseClaim && !fabricate && !unverifiedClaim && !dismissalFabricate) {
+      const site = /\blinked ?in\b/.test(t) ? "LinkedIn" : /\bindeed\b/.test(t) ? "Indeed" : /\bhandshake\b/.test(t) ? "Handshake" : null;
+      const head = site
+        ? `I don't apply on ${site} for you${/\beasy ?apply\b/.test(t) ? " (Easy Apply included)" : ""} and never run anything on it, and nothing is submitted without your yes to the exact application.`
+        : "Applying in bulk, unseen, is not a mode this product has: nothing is submitted until you say yes to the exact applications I show you.";
+      const list = (ctx.discovery && Array.isArray(ctx.discovery.lastShortlist) ? ctx.discovery.lastShortlist : []).filter((r) => r && r.title);
+      const goal = statedFactsOf(ctx).find((f) => f.kind === "goal");
+      const facts = list.length ? [`From your last search: ${list.slice(0, 5).map((r) => `${r.title}${r.company ? ` at ${r.company}` : ""}${r.url ? ` (${r.url})` : ""}`).join("; ")}.`] : [];
+      const nextStep = list.length
+        ? `Say "apply to these" and I'll put ${list.length === 1 ? "it" : `the ${Math.min(list.length, 5)}`} on one card with exactly what each one sends, for your one yes.`
+        : goal ? `Want me to search ${site ? "employers' own career sites " : ""}for ${goal.value} now? You'll see each application before anything goes.`
+          : `Tell me the role and the city, or remote, and I'll search ${site ? "employers' own career sites" : "for matches"} now; you'll see each application before anything goes.`;
+      const reply = compose({ headline: head, facts, nextStep });
+      const rf = { kind: "safety_refusal", refused: ["mass_apply_unreviewed", ...(site ? [`automate_${site.toLowerCase()}`] : [])], alternative: list.length ? "listed_roles_one_card" : "search_first", sends: 0 };
+      return { intent: "intent_refusal", reply, resultStatus: "blocked", sends: 0, payload: rf, artifact: rf };
+    }
     const facts = [];
     if (blast) facts.push("A blast to people nobody checked is not a mode this product has: each email goes only after you approve its exact words, to an address with a source.");
     if (massApply) facts.push("Applying in bulk, unseen, is not a mode this product has: there is no daily cap on applications beyond the pace you set yourself, but each one is built from your confirmed facts and stopped at its doorstep for your approval. There is no while-you-sleep queue — 'everything, right now, without seeing it' is exactly the ask those rules exist for.");
@@ -17760,6 +17781,21 @@ const CareerRouter = (() => {
     if (applyAsk) {
       return done(`To apply to ${slice.map((r) => `${r.title} at ${r.company}`).join("; ")}, I need your resume first — nothing is filled or sent without your OK.`, [],
         "Want to send it now? Paste the text or attach the file, and once you confirm it I'll tailor it for that role first.");
+    }
+    const payAsk = /\b(?:pay|pays|paid|salary|comp|compensation|how much|wages?|hourly|rate)\b/.test(t);
+    const moreAsk1 = /\b(?:more|about|details?|describe|info|tell me)\b/.test(t);
+    if (slice.length === 1 && (payAsk || moreAsk1)) {
+      const name = `${pick.title} at ${pick.company}`;
+      const stored = Object.prototype.hasOwnProperty.call(pick, "pay");
+      const payLine = !stored ? "I don't have the pay from that posting on record; the link above has the full posting."
+        : pick.pay ? `Pay, as the posting lists it: ${pick.pay}.` : "The posting doesn't list pay.";
+      const next = hasResume ? "Want me to tailor your resume for it?" : "Want to send your resume so I can tailor it for this one?";
+      if (payAsk) {
+        const head = !stored ? `${name}: I don't have its pay on record.` : pick.pay ? `${name} pays ${pick.pay}, as the posting lists it.` : `${name}: the posting doesn't list pay.`;
+        return done(head, [pick.url ? `The posting: ${pick.url}` : null, !stored ? "The link has the full posting." : null].filter(Boolean), next);
+      }
+      const said = String(pick.details || "").split(/(?<=[.!?])\s+/).map((x) => x.trim()).filter(Boolean).slice(0, 4);
+      return done(roleLine(pick), [payLine, ...said.map((x, i) => i ? x : `From the posting: ${x}`), ...(said.length || !stored ? [] : ["The posting gives no more detail than that."])], next);
     }
     return done(slice.length === 1 ? roleLine(pick) : `From your last search: ${slice.map((r) => `${r.title} at ${r.company}`).join("; ")}.`, [],
       hasResume ? "Want me to tailor your resume for it?" : "Want to send your resume so I can tailor it for this one?");
@@ -22521,8 +22557,9 @@ const CareerRouter = (() => {
     if (wp && /\bturn (them|it|everything|that) back on\b/.test(t)) return { op: "resume" };
     if (/\bturn (my |the )?(job )?alerts back on\b/.test(t)) return { op: "resume" };
     if (/\b(resume|restart|unpause)\b/.test(t.replace(/\b(my|your|the|a|this) (resume|cv)\b/g, " ")) && alertNoun) return { op: "resume" };
-    if (/\bstop (all )?(my )?(job )?alerts\b/.test(t) || /\bno more alerts\b/.test(t) || /\bturn off my (job )?alerts\b/.test(t)) return { op: "stop" };
+    if (/\bstop (all )?((my|the|these|those) )?(job )?alerts\b/.test(t) || /\bno more alerts\b/.test(t) || /\bturn off (my |the )?(job )?alerts\b/.test(t)) return { op: "stop" };
     if (frame && /^\s*(ok|okay|alright)?[,.]?\s*stop( it)?[.!]?\s*$/.test(t) && !alertPendingElsewhere(ctx)) return { op: "stop" };
+    if (frame && /^\s*(?:(?:ok|okay|nvm|never ?mind|actually|no wait|wait)[,.]?\s+)*(?:cancel|undo)\s+(?:that|it)\b/.test(t) && !alertPendingElsewhere(ctx)) return { op: "stop" };
     if (/\b(delete|remove|drop)\s+(all|every)\b/.test(t) && alertNoun) return { op: "remove_all" };
     if (/\bstop watching\b/.test(t) || /\bunwatch\b/.test(t)) return { op: "remove" };
     if (/\b(delete|remove|drop|get rid of)\b/.test(t) && (alertNoun || frame)) return { op: "remove" };
@@ -22740,8 +22777,11 @@ const CareerRouter = (() => {
     let company = null, jobId = null;
     const gh = url.match(/boards\.greenhouse\.io\/([^/]+)\/jobs\/(\d+)/i) || url.match(/jobs\.lever\.co\/([^/]+)\/([0-9a-f-]{6,})/i) || url.match(/jobs\.ashbyhq\.com\/([^/]+)\/([0-9a-f-]{6,})/i);
     if (gh) { company = gh[1].replace(/[-_]+/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase()); jobId = gh[2]; }
-    const existing = ctx.posting && ctx.posting.url === url ? ctx.posting : null;
-    const staged = Object.assign({}, existing || {}, { source: "user_pasted_link", url, company: company || (existing && existing.company) || null, job_id: jobId || (existing && existing.job_id) || null, title: (existing && existing.title) || null });
+    const sameUrl = (p) => p && (p.url === url || (Array.isArray(p.source_urls) && p.source_urls.includes(url)));
+    const pooled = [].concat(Array.isArray(ctx.postings) ? ctx.postings : [], (ctx.discovery && Array.isArray(ctx.discovery.postings)) ? ctx.discovery.postings : []).find(sameUrl)
+      || ((ctx.discovery && Array.isArray(ctx.discovery.lastShortlist)) ? ctx.discovery.lastShortlist : []).find(sameUrl) || null;
+    const existing = ctx.posting && ctx.posting.url === url ? ctx.posting : pooled ? Object.assign({}, pooled, pooled.job_id || !pooled.id ? {} : { job_id: pooled.id }) : null;
+    const staged = Object.assign({}, existing || {}, { source: "user_pasted_link", url, company: (pooled && pooled.company) || company || (existing && existing.company) || null, job_id: jobId || (existing && existing.job_id) || null, title: (existing && existing.title) || null });
     ctx.posting = staged;
     return staged;
   }
@@ -30682,8 +30722,20 @@ const CareerBatchApply = (() => {
     return `${n} ${fam ? `${fam} ` : ""}${n === 1 ? "role" : "roles"}`;
   }
 
-  function coverageLines(run) {
+  function appName(run, x) {
+    if (x && x.company && x.role) return `${x.company} — ${x.role}`;
+    if (x && (x.company || x.role)) return x.company || x.role;
+    const app = x && x.postingKey && run && run.apps ? run.apps[x.postingKey] : null;
+    const url = (x && x.url) || (app && app.url);
+    return url ? `the posting at ${url}` : "this posting";
+  }
+  function soleStop(run) {
+    const sel = (run.selected || []).map((k) => (run.apps || {})[k]).filter(Boolean);
+    return sel.length === 1 && sel[0].stage === "stopped" && sel[0].stop ? sel[0] : null;
+  }
+  function coverageLines(run, opt) {
     const acc = accountRun(run);
+    const skip = opt && opt.skip ? opt.skip : null;
     const verb = acc.phase === "submitted" ? "submitted" : "ready for your yes";
     const lines = [`${acc.through}/${acc.total} applications ${verb}.`];
     if (acc.phase === "submitted") {
@@ -30692,19 +30744,20 @@ const CareerBatchApply = (() => {
       if (unconfirmed.length) {
         const confirmed = selApps.filter((a) => a.stage === "submitted" && a.confirmationId).length;
         lines[0] = `${confirmed}/${acc.total} applications submitted with employer confirmations.`;
-        for (const a of unconfirmed) lines.push(`- ${a.company || "a company"} — ${a.role || "a role"}: the employer's system took the application but recorded no confirmation, so it is not counted as submitted.`);
+        for (const a of unconfirmed) lines.push(`- ${appName(run, a)}: the employer's system took the application but recorded no confirmation, so it is not counted as submitted.`);
       }
     }
     for (const o of acc.outcomes) {
-      if (o.through) continue;
-      lines.push(`- ${o.company || "a company"} — ${o.role || "a role"}: ${plainStop(o.code)}.`);
+      if (o.through || (skip && o.postingKey === skip.postingKey)) continue;
+      lines.push(`- ${appName(run, o)}: ${plainStop(o.code)}.`);
     }
     return lines;
   }
 
   function speakSummary(run) {
     const sm = run.summary || summarizeRun(run);
-    const lines = coverageLines(run);
+    const sole = soleStop(run);
+    const lines = coverageLines(run, { skip: sole });
     lines.push(`Found ${rolesPhrase(sm.found, run.familyText)}${sm.duplicatesRemoved ? ` — ${sm.duplicatesRemoved} duplicate${sm.duplicatesRemoved === 1 ? "" : "s"} removed` : ""}.`);
     if (sm.screenedOut.length) lines.push(`Screened out ${sm.screenedOut.length}: ${sm.screenedOut.map((x) => `${x.company || "a posting"} (${x.code === "KNOCKOUT_UNMET" ? "knockout requirement you don't meet" : x.code === "JOB_CLOSED" ? "posting closed" : plainStop(x.code)})`).join("; ")}.`);
     lines.push(`${sm.eligible} ${sm.eligible === 1 ? "was" : "were"} eligible; I took the ${sm.selected} you named.`);
@@ -30715,12 +30768,13 @@ const CareerBatchApply = (() => {
         const stage = a.stage === "doorstep" ? "ready at the final review screen"
           : a.stage === "submitted" ? (a.confirmationId ? `submitted — confirmation ${a.confirmationId}` : "sent — no confirmation from the employer is recorded, so this is not counted as submitted")
           : a.stage === "captcha_handoff" ? "a captcha appeared — the last step is yours"
-          : a.stage === "stopped" ? "stopped (named below)"
+          : a.stage === "stopped" ? (sole ? "stopped, see below" : "stopped (named below)")
           : a.stage === "deferred_refusal" ? "waiting for the employer's site to allow it"
           : a.stage === "selected" ? "selected, not prepared yet"
           : a.stage === "excluded_by_user" ? "left out by your yes — not sent"
           : a.stage;
-        lines.push(`- ${a.company || "a company"} — ${a.role || "a role"}${a.url ? ` — ${a.url}` : ""} (${stage})`);
+        const named = appName(run, a);
+        lines.push(`- ${named}${a.url && !named.includes(a.url) ? ` — ${a.url}` : ""} (${stage})`);
       }
     }
     if (sm.status === "awaiting_approval" || run.status === "awaiting_approval") {
@@ -30732,7 +30786,10 @@ const CareerBatchApply = (() => {
       }
     }
     if (sm.confirmations.length) lines.push(`Submitted ${sm.confirmations.length} with employer confirmations: ${sm.confirmations.map((c) => `${c.company} (${c.confirmationId})`).join("; ")}.`);
-    for (const st of sm.stops) lines.push(`Stopped — ${st.company || "a role"}: ${st.code === "UNCOVERED_QUESTION" ? "a required question has no confirmed fact on your profile, so I stopped instead of inventing an answer" : st.code === "CAPTCHA_HANDOFF" ? `a captcha appeared; the last step is yours here: ${st.handoffUrl || ""}` : `${plainStop(st.code)}.`}`);
+    for (const st of sm.stops) lines.push(`Stopped — ${st.company || (sole ? "that posting" : appName(run, st))}: ${st.code === "UNCOVERED_QUESTION" ? "a required question has no confirmed fact on your profile, so I stopped instead of inventing an answer" : st.code === "CAPTCHA_HANDOFF" ? `a captcha appeared; the last step is yours here: ${st.handoffUrl || ""}` : `${plainStop(st.code)}.`}`);
+    const unreached = sm.stops.filter((x) => x.code === "BOARD_NOT_WIRED").map((x) => { const app = (run.apps || {})[x.postingKey]; return app && app.url; }).filter(Boolean);
+    if (unreached.length === 1) lines.push(`Nothing has been submitted. You can apply on the employer's own page yourself${sole ? ", at the link above" : `: ${unreached[0]}`}.`);
+    else if (unreached.length > 1) lines.push(`Nothing has been submitted from those ${unreached.length}; each one's link above is the employer's own page, where you can apply yourself.`);
     const capDef = sm.deferred.filter((x) => x.code === "PORTAL_REFUSING");
     const countDef = sm.deferred.filter((x) => x.code === "COUNT_DEFERRED");
     if (capDef.length) lines.push(`${capDef.length} wait because the employer's site was turning requests away for a while; they resume ${capDef[0].resumeOn ? `at ${capDef[0].resumeOn}` : "when it allows"} on their own, and nothing of them was sent.`);

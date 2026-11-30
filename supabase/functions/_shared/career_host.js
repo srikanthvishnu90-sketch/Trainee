@@ -70,7 +70,11 @@ const CareerHost = (() => {
     // brain's offer_benchmark asks for it once and reads the answer with the rest. Cleared once benchmarked; an
     // erase resets the stores.
     "offerBenchmark",
+    // SLOP-3: what each turn of this thread did (a code turn's intent, a brain turn's tools), newest last and bounded, so "what did
+    // you actually do" is answered from the record (agent/turn_notes.ts recapNote).
+    "turnLog",
   ];
+  const TURN_LOG_MAX = 8;
 
   function cloneJson(v) {
     return JSON.parse(JSON.stringify(v));
@@ -674,6 +678,10 @@ const CareerHost = (() => {
     function runTurn(text, ctx) {
       const out = runTurnInner(text, ctx);
       noteTurn(ctx, out && out.intent);
+      try {
+        const log = Array.isArray(ctx.turnLog) ? ctx.turnLog : [];
+        ctx.turnLog = log.concat([{ at: typeof ctx.now === "number" ? ctx.now : Date.parse(ctx.now) || null, by: "router", intent: (out && out.intent) || null }]).slice(-TURN_LOG_MAX);
+      } catch { /* the record never breaks a turn */ }
       return out;
     }
     function runTurnInner(text, ctx) {

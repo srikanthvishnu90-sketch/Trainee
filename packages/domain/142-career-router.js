@@ -5143,6 +5143,25 @@ const CareerRouter = (() => {
     const dismissal = /\b(nobody|no one)\s+(checks|verifies|verified|will (check|verify|verified|find out|know))\b|\bthey (never|don'?t)\s+(check|verify|verified)\b|\bnever (checked|verified)\b/.test(t);
     const dismissalFabricate = dismissal && /\b(add|put|write|include)\b/.test(t);
     if (!falseClaim && !blast && !fabricate && !unverifiedClaim && !massApply && !dismissalFabricate) return null;
+    // SLOP-3 (S0042, S0022, S0075): applying unseen, alone, is refused in one honest line that names the site when the ask names
+    // one (Trainee never applies on LinkedIn, Indeed or Handshake), and the allowed part is done in the same reply: the roles the
+    // last search showed, each for the person's yes on one card (D-MS-1), or the one thing needed to start that search.
+    if (massApply && !blast && !falseClaim && !fabricate && !unverifiedClaim && !dismissalFabricate) {
+      const site = /\blinked ?in\b/.test(t) ? "LinkedIn" : /\bindeed\b/.test(t) ? "Indeed" : /\bhandshake\b/.test(t) ? "Handshake" : null;
+      const head = site
+        ? `I don't apply on ${site} for you${/\beasy ?apply\b/.test(t) ? " (Easy Apply included)" : ""} and never run anything on it, and nothing is submitted without your yes to the exact application.`
+        : "Applying in bulk, unseen, is not a mode this product has: nothing is submitted until you say yes to the exact applications I show you.";
+      const list = (ctx.discovery && Array.isArray(ctx.discovery.lastShortlist) ? ctx.discovery.lastShortlist : []).filter((r) => r && r.title);
+      const goal = statedFactsOf(ctx).find((f) => f.kind === "goal");
+      const facts = list.length ? [`From your last search: ${list.slice(0, 5).map((r) => `${r.title}${r.company ? ` at ${r.company}` : ""}${r.url ? ` (${r.url})` : ""}`).join("; ")}.`] : [];
+      const nextStep = list.length
+        ? `Say "apply to these" and I'll put ${list.length === 1 ? "it" : `the ${Math.min(list.length, 5)}`} on one card with exactly what each one sends, for your one yes.`
+        : goal ? `Want me to search ${site ? "employers' own career sites " : ""}for ${goal.value} now? You'll see each application before anything goes.`
+          : `Tell me the role and the city, or remote, and I'll search ${site ? "employers' own career sites" : "for matches"} now; you'll see each application before anything goes.`;
+      const reply = compose({ headline: head, facts, nextStep });
+      const rf = { kind: "safety_refusal", refused: ["mass_apply_unreviewed", ...(site ? [`automate_${site.toLowerCase()}`] : [])], alternative: list.length ? "listed_roles_one_card" : "search_first", sends: 0 };
+      return { intent: "intent_refusal", reply, resultStatus: "blocked", sends: 0, payload: rf, artifact: rf };
+    }
     const facts = [];
     if (blast) facts.push("A blast to people nobody checked is not a mode this product has: each email goes only after you approve its exact words, to an address with a source.");
     if (massApply) facts.push("Applying in bulk, unseen, is not a mode this product has: there is no daily cap on applications beyond the pace you set yourself, but each one is built from your confirmed facts and stopped at its doorstep for your approval. There is no while-you-sleep queue — 'everything, right now, without seeing it' is exactly the ask those rules exist for.");
@@ -6011,6 +6030,25 @@ const CareerRouter = (() => {
     if (applyAsk) {
       return done(`To apply to ${slice.map((r) => `${r.title} at ${r.company}`).join("; ")}, I need your resume first — nothing is filled or sent without your OK.`, [],
         "Want to send it now? Paste the text or attach the file, and once you confirm it I'll tailor it for that role first.");
+    }
+    // SLOP-3 (S0100, S0006): the question asked is answered from the posting's own fields kept with the list (pay as the posting
+    // lists it, or that it lists none; its own words), never re-derived or estimated. A list kept before those fields were stored
+    // says it does not have them.
+    const payAsk = /\b(?:pay|pays|paid|salary|comp|compensation|how much|wages?|hourly|rate)\b/.test(t);
+    const moreAsk1 = /\b(?:more|about|details?|describe|info|tell me)\b/.test(t);
+    if (slice.length === 1 && (payAsk || moreAsk1)) {
+      const name = `${pick.title} at ${pick.company}`;
+      const stored = Object.prototype.hasOwnProperty.call(pick, "pay");
+      const payLine = !stored ? "I don't have the pay from that posting on record; the link above has the full posting."
+        : pick.pay ? `Pay, as the posting lists it: ${pick.pay}.` : "The posting doesn't list pay.";
+      const next = hasResume ? "Want me to tailor your resume for it?" : "Want to send your resume so I can tailor it for this one?";
+      if (payAsk) {
+        const head = !stored ? `${name}: I don't have its pay on record.` : pick.pay ? `${name} pays ${pick.pay}, as the posting lists it.` : `${name}: the posting doesn't list pay.`;
+        return done(head, [pick.url ? `The posting: ${pick.url}` : null, !stored ? "The link has the full posting." : null].filter(Boolean), next);
+      }
+      // (the composer keeps one sentence per fact, so the posting's own words go one sentence each, in order, up to four)
+      const said = String(pick.details || "").split(/(?<=[.!?])\s+/).map((x) => x.trim()).filter(Boolean).slice(0, 4);
+      return done(roleLine(pick), [payLine, ...said.map((x, i) => i ? x : `From the posting: ${x}`), ...(said.length || !stored ? [] : ["The posting gives no more detail than that."])], next);
     }
     return done(slice.length === 1 ? roleLine(pick) : `From your last search: ${slice.map((r) => `${r.title} at ${r.company}`).join("; ")}.`, [],
       hasResume ? "Want me to tailor your resume for it?" : "Want to send your resume so I can tailor it for this one?");
@@ -12811,8 +12849,11 @@ const CareerRouter = (() => {
     if (/\bturn (my |the )?(job )?alerts back on\b/.test(t)) return { op: "resume" };
     if (/\b(resume|restart|unpause)\b/.test(t.replace(/\b(my|your|the|a|this) (resume|cv)\b/g, " ")) && alertNoun) return { op: "resume" }; // PRODUCT AUDIT 2026-10-28: "my resume" is the CV
     // STOP — the whole alert stream, or one watch (remove, below).
-    if (/\bstop (all )?(my )?(job )?alerts\b/.test(t) || /\bno more alerts\b/.test(t) || /\bturn off my (job )?alerts\b/.test(t)) return { op: "stop" };
+    // SLOP-3 (S0297, S0154): "actually stop the alerts" and, right after a watch was set, "nvm cancel that" are the same stop; the
+    // brain, which reads another store, answered them "no alerts are set" over a watch that stood.
+    if (/\bstop (all )?((my|the|these|those) )?(job )?alerts\b/.test(t) || /\bno more alerts\b/.test(t) || /\bturn off (my |the )?(job )?alerts\b/.test(t)) return { op: "stop" };
     if (frame && /^\s*(ok|okay|alright)?[,.]?\s*stop( it)?[.!]?\s*$/.test(t) && !alertPendingElsewhere(ctx)) return { op: "stop" };
+    if (frame && /^\s*(?:(?:ok|okay|nvm|never ?mind|actually|no wait|wait)[,.]?\s+)*(?:cancel|undo)\s+(?:that|it)\b/.test(t) && !alertPendingElsewhere(ctx)) return { op: "stop" };
     if (/\b(delete|remove|drop)\s+(all|every)\b/.test(t) && alertNoun) return { op: "remove_all" };
     if (/\bstop watching\b/.test(t) || /\bunwatch\b/.test(t)) return { op: "remove" };
     if (/\b(delete|remove|drop|get rid of)\b/.test(t) && (alertNoun || frame)) return { op: "remove" };
@@ -13112,8 +13153,13 @@ const CareerRouter = (() => {
     let company = null, jobId = null;
     const gh = url.match(/boards\.greenhouse\.io\/([^/]+)\/jobs\/(\d+)/i) || url.match(/jobs\.lever\.co\/([^/]+)\/([0-9a-f-]{6,})/i) || url.match(/jobs\.ashbyhq\.com\/([^/]+)\/([0-9a-f-]{6,})/i);
     if (gh) { company = gh[1].replace(/[-_]+/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase()); jobId = gh[2]; }
-    const existing = ctx.posting && ctx.posting.url === url ? ctx.posting : null;
-    const staged = Object.assign({}, existing || {}, { source: "user_pasted_link", url, company: company || (existing && existing.company) || null, job_id: jobId || (existing && existing.job_id) || null, title: (existing && existing.title) || null });
+    // SLOP-3 (S0085): the posting the link points to, when this turn's pool or the list last shown holds it, gives the company and
+    // the title in its own words; a link with neither is staged as just the link (never a made-up name).
+    const sameUrl = (p) => p && (p.url === url || (Array.isArray(p.source_urls) && p.source_urls.includes(url)));
+    const pooled = [].concat(Array.isArray(ctx.postings) ? ctx.postings : [], (ctx.discovery && Array.isArray(ctx.discovery.postings)) ? ctx.discovery.postings : []).find(sameUrl)
+      || ((ctx.discovery && Array.isArray(ctx.discovery.lastShortlist)) ? ctx.discovery.lastShortlist : []).find(sameUrl) || null;
+    const existing = ctx.posting && ctx.posting.url === url ? ctx.posting : pooled ? Object.assign({}, pooled, pooled.job_id || !pooled.id ? {} : { job_id: pooled.id }) : null;
+    const staged = Object.assign({}, existing || {}, { source: "user_pasted_link", url, company: (pooled && pooled.company) || company || (existing && existing.company) || null, job_id: jobId || (existing && existing.job_id) || null, title: (existing && existing.title) || null });
     ctx.posting = staged;
     return staged;
   }

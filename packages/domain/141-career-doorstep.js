@@ -793,12 +793,13 @@ const CareerDoorstep = (() => {
         halted_count: null, sent_count: null, in_flight_count: null, already_stopped_count: null, queue_total: null,
         queue_state: null,
       };
-      // SLOP-3 (S0120): the reply is this result read back. The pause above IS set (global_pause_set), so the reply never says it
-      // couldn't pause; what it could not read (the queue, so the counts) is said unverified.
+      // SLOP-3 (S0120): the reply is this result read back. The flag above holds only this chat's own actions (the router's pause
+      // gate); a card tapped elsewhere reads the account pause alone, so the reply claims no pause of the account and says what
+      // it could not read (the queue, so the counts) is unverified. Through the host this halt becomes the account pause.
       res.reply = [
-        res.global_pause_set ? "Paused in this conversation: no applications, messages or follow-ups start while it stands." : null,
+        res.global_pause_set ? "In this chat I hold anything new from starting until you say \"unpause\"; that does not hold a card you already have." : null,
         res.counts_verified ? null : "I couldn't check what has already gone out or what is waiting, so those counts are unverified.",
-        "Next step: say \"unpause\" to lift it, or \"pause everything\" to pause your whole account.",
+        "Next step: say \"pause everything\" to pause your whole account, cards included.",
       ].filter(Boolean).join(" ");
       return res;
     }

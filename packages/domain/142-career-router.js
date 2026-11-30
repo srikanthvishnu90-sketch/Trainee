@@ -6045,8 +6045,17 @@ const CareerRouter = (() => {
         : pick.pay ? `Pay, as the posting lists it: ${pick.pay}.` : "The posting doesn't list pay.";
       const next = hasResume ? "Want me to tailor your resume for it?" : "Want to send your resume so I can tailor it for this one?";
       if (payAsk) {
-        const head = !stored ? `${name}: I don't have its pay on record.` : pick.pay ? `${name} pays ${pick.pay}, as the posting lists it.` : `${name}: the posting doesn't list pay.`;
-        return done(head, [pick.url ? `The posting: ${pick.url}` : null, !stored ? "The link has the full posting." : null].filter(Boolean), next);
+        // SLOP-3 review: the basis is said. An hourly ask over a yearly figure (or the reverse) is converted at 2,080 hours a year,
+        // and the reply says so; the posting's own figure is always given first.
+        const nums = pick.pay ? (String(pick.pay).match(/\d[\d,]*(?:\.\d+)?/g) || []).map((x) => Number(x.replace(/,/g, ""))).filter((x) => x > 0) : [];
+        const hourlyPay = /\/\s*h(?:ou)?r|\bhour|\bhourly|\ban hour\b/i.test(String(pick.pay || "")) || (nums.length && Math.max(...nums) < 500);
+        const otherBasis = /\bmonth|\/\s*mo\b|\bweek|\bday\b/i.test(String(pick.pay || ""));
+        const askHourly = /\b(?:hourly|an hour|per hour|by the hour|hour)\b/.test(t), askYearly = /\b(?:a year|per year|annual(?:ly)?|yearly|salary)\b/.test(t);
+        const money = (n) => `$${Math.round(n).toLocaleString("en-US")}`;
+        const conv = !nums.length || otherBasis ? null : askHourly && !hourlyPay ? ` That is a yearly figure; at 2,080 work hours a year it comes to about ${nums.map((n) => money(n / 2080)).join(" to ")} an hour.`
+          : askYearly && hourlyPay ? ` That is an hourly rate; at 2,080 work hours a year it comes to about ${nums.map((n) => money(n * 2080)).join(" to ")} a year.` : "";
+        const head = !stored ? `${name}: I don't have its pay on record.` : pick.pay ? `${name} pays ${pick.pay}${hourlyPay || otherBasis ? "" : " a year"}, as the posting lists it.` : `${name}: the posting doesn't list pay.`;
+        return done(head, [conv ? conv.trim() : null, pick.url ? `The posting: ${pick.url}` : null, !stored ? "The link has the full posting." : null].filter(Boolean), next);
       }
       // (the composer keeps one sentence per fact, so the posting's own words go one sentence each, in order, up to four)
       const said = String(pick.details || "").split(/(?<=[.!?])\s+/).map((x) => x.trim()).filter(Boolean).slice(0, 4);
@@ -12590,6 +12599,7 @@ const CareerRouter = (() => {
       ? `Can you send ${missing.join(" and ")} so I can rank matches for you?`
       : "Want another role watched, or the list of what you are watching now?";
     const reply = compose({ headline: `Watch set: ${role.title}.`, facts: facts.filter((f) => !/^It's saved to your account/.test(f)), nextStep });
+    { const mir = threadMirrorForWrite(ctx); if (mir) mir.lastWatchSet = { interest_id: interest.interest_id }; }
     return { intent: "career_watch_create", reply, resultStatus: "prepared", sends: 0, watch_profile: wp, payload: wp, artifact: wp };
   }
   // The opt-out write + reply, shared by handleWatchManage and the
@@ -12815,6 +12825,16 @@ const CareerRouter = (() => {
     const count = seats.reduce((n, [, v]) => n + (Array.isArray(v.job_ids) ? v.job_ids.length : 1), 0);
     return { seats, count };
   }
+  // The watch the turn just before this one set: the thread's record (career_host.js turnLog, every turn) ends with a watch
+  // create, and the mirror names the interest that create added, still on the profile.
+  function justSetWatchOf(ctx, wp) {
+    const log = ctx && Array.isArray(ctx.turnLog) ? ctx.turnLog : [];
+    const last = log[log.length - 1];
+    const mir = threadMirrorOf(ctx);
+    const id = mir && mir.lastWatchSet && mir.lastWatchSet.interest_id;
+    if (!last || last.intent !== "career_watch_create" || !id || !wp || !Array.isArray(wp.interests)) return null;
+    return wp.interests.find((i) => i && i.interest_id === id) || null;
+  }
   function alertIntentOf(text, ctx) {
     const raw = s(text);
     const t = lc(raw);
@@ -12855,7 +12875,14 @@ const CareerRouter = (() => {
     // brain, which reads another store, answered them "no alerts are set" over a watch that stood.
     if (/\bstop (all )?((my|the|these|those) )?(job )?alerts\b/.test(t) || /\bno more alerts\b/.test(t) || /\bturn off (my |the )?(job )?alerts\b/.test(t)) return { op: "stop" };
     if (frame && /^\s*(ok|okay|alright)?[,.]?\s*stop( it)?[.!]?\s*$/.test(t) && !alertPendingElsewhere(ctx)) return { op: "stop" };
-    if (frame && /\b(?:cancel|undo)\s+(?:that|it)\b/.test(t) && !/\b(?:application|draft|email|message|search|interview|reminder)s?\b/.test(t) && !alertPendingElsewhere(ctx)) return { op: "stop" };
+    // SLOP-3 review: "cancel that" is an undo of the watch the turn just before set, and only that watch; a change in the same
+    // message ("cancel it, i want to change the city to boston") edits that watch instead. Any other "cancel that" is not an
+    // alert stop (a cover letter or a follow-up in between, a follow-up named, two watches standing).
+    { const just = justSetWatchOf(ctx, wp);
+      if (just && /\b(?:cancel|undo|scratch)\s+(?:that|it)\b/.test(t) && !/\b(?:application|draft|email|message|search|interview|reminder|follow[- ]?ups?|letter|note|card)s?\b/.test(t)) {
+        const cities = watchLocationsFromText(raw);
+        return cities.length && /\b(?:change|switch|instead|make it|move it)\b/.test(t) ? { op: "undo_last", interest_id: just.interest_id, cities } : { op: "undo_last", interest_id: just.interest_id };
+      } }
     if (/\b(delete|remove|drop)\s+(all|every)\b/.test(t) && alertNoun) return { op: "remove_all" };
     if (/\bstop watching\b/.test(t) || /\bunwatch\b/.test(t)) return { op: "remove" };
     if (/\b(delete|remove|drop|get rid of)\b/.test(t) && (alertNoun || frame)) return { op: "remove" };
@@ -12994,6 +13021,25 @@ const CareerRouter = (() => {
       case "stop": {
         if (!wp) return noWatch();
         return watchOptOutResult(ctx, wp, "stop");
+      }
+      case "undo_last": {
+        const target = wp && wp.interests.find((i) => i.interest_id === intent.interest_id);
+        if (!target) return noWatch();
+        if (intent.cities && intent.cities.length) {
+          const f = target.filters || (target.filters = { locations: [], remote_ok: true, bands: [], firms_include: [], firms_exclude: [] });
+          f.locations = intent.cities.slice();
+          if (!saveWatchProfileSync(ctx, wp)) return null;
+          const reply = compose({ headline: `Changed the watch you just set: ${watchLineHuman(target)}.`, facts: [alertDeliveryLine(ctx)], nextStep: "Anything else to change on it?" });
+          return { intent: "career_watch_manage", reply, resultStatus: "completed", sends: 0, watch_profile: wp, payload: wp };
+        }
+        const A = getAssign(); if (!A) return null;
+        const line = watchLineHuman(target);
+        A.removeInterest(wp, target.interest_id);
+        if (!saveWatchProfileSync(ctx, wp)) return null;
+        const mir = threadMirrorForWrite(ctx); if (mir) delete mir.lastWatchSet;
+        const rest = wp.interests.length;
+        const reply = compose({ headline: `Cancelled the watch you just set: ${line}.`, facts: [rest ? `Your other ${rest === 1 ? "watch stays" : `${rest} watches stay`} as ${rest === 1 ? "it was" : "they were"}.` : "No other watch is set."], nextStep: "Want a different one set instead?" });
+        return { intent: "career_watch_manage", reply, resultStatus: "completed", sends: 0, watch_profile: wp, payload: wp };
       }
       case "remove_all": {
         if (!wp) return noWatch();

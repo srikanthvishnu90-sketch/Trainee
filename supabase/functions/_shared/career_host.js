@@ -75,6 +75,17 @@ const CareerHost = (() => {
     "turnLog",
   ];
   const TURN_LOG_MAX = 8;
+  // SLOP-3: the one writer of the thread's turn record (career_brain.ts, agent/turn_notes.ts recapNote read it). One entry per
+  // turn: the first writer of a turn wins (a ctx carries `_turnNoted` for the turn only; it is not a STATE_KEYS entry), so a
+  // turn the brain recorded with its tools is not recorded again by the handler's noteTurn.
+  function noteTurnLog(ctx, rec) {
+    if (!ctx || typeof ctx !== "object" || ctx._turnNoted === true) return;
+    try {
+      const log = Array.isArray(ctx.turnLog) ? ctx.turnLog : [];
+      ctx.turnLog = log.concat([rec]).slice(-TURN_LOG_MAX);
+      ctx._turnNoted = true;
+    } catch { /* the record never breaks a turn */ }
+  }
 
   function cloneJson(v) {
     return JSON.parse(JSON.stringify(v));
@@ -275,7 +286,7 @@ const CareerHost = (() => {
   //     "leave everything unsent"): that workflow is cancelled and unsent drafts are held; the account is NOT paused.
   // A question about stopping ("should I pause everything?"), a negated stop, and a pause scoped to the job alerts
   // ("pause everything alert-wise": the alerts' own control, REGRESSION-1255) are none of these.
-  const ACCOUNT_STOP_RE = /\b(?:pause|stop|halt|freeze)\s+(?:everything|it all|all career work|all my career work|all (?:of )?(?:the )?(?:sending|sends|sendings|messages|messaging|emails|activity))\b/i;
+  const ACCOUNT_STOP_RE = /\b(?:pause|stop|halt|freeze)\s+(?:everything|it all|all of it|all career work|all my career work|all (?:of )?(?:the )?(?:sending|sends|sendings|messages|messaging|emails|activity))\b/i;
   const STOP_VERB_RE = /\b(?:stop|cancel|halt|pause|scrap|drop|kill)\b/i;
   const WORKFLOWS = [
     ["people_list", /\bpeople list\b|\b(?:analysts?|people|contacts?|names|founders|alumni) (?:list|to contact)\b|\blist of (?:people|analysts|contacts|names)\b|\b(?:the|that|this) list\b/i],
@@ -311,6 +322,8 @@ const CareerHost = (() => {
     const pre = clause.slice(0, at);
     if (NEGATED_RE.test(pre) || CONDITIONAL_RE.test(pre)) return false;
     if (POLITE_RE.test(pre)) return true;
+    // SLOP-3 review (A0573 "stop everything for now??"): a clause that starts with the stop verb is an order, however it ends.
+    if (/^[\s,.!]*(?:(?:ok(?:ay)?|so|just|pls|please|hey|now|and|then|like|ugh|omg|yo)[\s,.!]+)*$/i.test(pre)) return true;
     return !(/\?\s*$/.test(clause) || QUESTION_LEAD_RE.test(pre));
   }
   // Every match of `re` in the message's clauses that is meant now, with the rest of its sentence from the match on.
@@ -367,7 +380,10 @@ const CareerHost = (() => {
   function applyHostControl(text, ctx) {
     if (!ctx.userId || typeof text !== "string") return null;
     const ask = text.trim();
-    if (PAUSE_RE.test(ask)) {
+    // SLOP-3 review (architect ruling): an ask to stop everything stops everything. "pause everything", "pause all of it",
+    // "halt everything", "stop all of it" set the account pause the host sets for "stop everything", never a thread-only halt.
+    const accountStop = !PAUSE_RE.test(ask) && (() => { const st = stopControlOf(ask); return !!(st && st.kind === "account"); })();
+    if (PAUSE_RE.test(ask) || accountStop) {
       ctx.globalPause = { set: true, at: new Date(ctx.now).toISOString(), source: "account_control" };
       ctx._hostPatch = { paused: true };
       return { intent: "career_paused", reply: "Career work is paused — I won't start anything new, and nothing unfinished will be retried on its own. Text \"resume career work\" when you want me back on it." }; // PRODUCT AUDIT 2026-10-28 (#10): plain words
@@ -672,16 +688,16 @@ const CareerHost = (() => {
     // ONBOARDING SCENARIOS (2026-10-29): every turn's outcome goes to the router's resume ask (CareerRouter.noteServedTurn),
     // whoever answered it, so a yes is bound only to the question asked last. The edge handler calls noteTurn for the
     // turns it answers before the host (cards, applies, connectors...).
-    function noteTurn(ctx, intent) {
+    function noteTurn(ctx, intent, status) {
+      // SLOP-3 review (D-024): every turn, answered here or by the handler (an apply yes, a card, a cancel, an employer answer),
+      // goes on the thread's record with its intent and outcome.
+      noteTurnLog(ctx, { by: "code", intent: intent == null ? null : String(intent), status: status == null ? null : String(status) });
       try { if (CareerRouter && typeof CareerRouter.noteServedTurn === "function") CareerRouter.noteServedTurn(ctx, intent == null ? null : String(intent)); } catch { /* never breaks a turn */ }
     }
     function runTurn(text, ctx) {
+      if (ctx && typeof ctx === "object") delete ctx._turnNoted; // a new turn through the host
       const out = runTurnInner(text, ctx);
-      noteTurn(ctx, out && out.intent);
-      try {
-        const log = Array.isArray(ctx.turnLog) ? ctx.turnLog : [];
-        ctx.turnLog = log.concat([{ by: "router", intent: (out && out.intent) || null }]).slice(-TURN_LOG_MAX);
-      } catch { /* the record never breaks a turn */ }
+      noteTurn(ctx, out && out.intent, out && out.resultStatus);
       return out;
     }
     function runTurnInner(text, ctx) {
@@ -719,6 +735,13 @@ const CareerHost = (() => {
         return { reply: outcome.replyText, intent: null, resultStatus: null, handler, contained: true, result: null, capabilities: workerCapabilities };
       }
       let result = outcome.result;
+      // SLOP-3 review: the doorstep's halt with no queue it could read held only this thread's router, while a card tapped
+      // elsewhere reads the account pause alone. A stop-everything ask that reached it is the account pause instead.
+      if (result && result.intent === "queue_halt" && result.global_pause_set === true && !result.queue_state && ctx.userId
+        && !/\?/.test(String(text)) && !CONDITIONAL_RE.test(String(text)) && !NEGATED_RE.test(String(text).split(/\b(?:stop|pause|halt|freeze)/i)[0] || "")) {
+        const host = applyHostControl("stop everything", ctx);
+        if (host) return { ...host, action: null, handler: "CareerHostControl", contained: false, capabilities: workerCapabilities };
+      }
       if (ctx.accountPersistence && result && ["career_watch_create","career_watch_manage"].includes(result.intent) && typeof result.reply === "string") {
         result = {...result,reply:result.reply.replaceAll("saved in this conversation only","saved to your owned account").replaceAll("saved watches stay paused in this conversation","saved watches stay paused on your account").replaceAll("saved watches are no longer paused in this conversation","saved watches are no longer paused on your account")};
       }
@@ -839,7 +862,7 @@ const CareerHost = (() => {
     return { createTurnCtx, runTurn, noteTurn, extractSnapshot, isHostControlled, stopControlOf, STATE_KEYS: STATE_KEYS.slice() };
   }
 
-  return { createCareerHost, STATE_KEYS: STATE_KEYS.slice() };
+  return { createCareerHost, noteTurnLog, STATE_KEYS: STATE_KEYS.slice() };
 })();
 
 export { CareerHost };

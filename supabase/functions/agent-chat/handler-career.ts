@@ -2033,7 +2033,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       }
       // ONBOARDING SCENARIOS (2026-10-29): a turn answered here, before or beside the host (a card, an apply, a connector, the
       // brain), still ends a pending resume ask's turn: a later bare yes is that turn's, not the resume's (career_host.js).
-      (host as any).noteTurn?.(ctx, out.intent);
+      (host as any).noteTurn?.(ctx, out.intent, out.resultStatus ?? null);
       for (const rec of ctx.containmentRecords ?? []) console.error("career containment:", JSON.stringify(rec));
       // CHANNEL-DOC-1: documents the turn produced (the tailored
       // resume PDF; the delivery handler's documents) are materialized

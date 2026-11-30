@@ -642,20 +642,18 @@ export function recapAskOf(message: string): boolean {
   const t = lc(message).replace(/[^\p{L}\p{N}'\s]/gu, " ").replace(/\s+/g, " ").trim();
   return t.length <= 200 && RECAP.test(t);
 }
-export interface TurnRecord { by: "brain" | "router"; intent?: string | null; tools?: { name: string; effect: string | null }[] }
-export const TURN_LOG_MAX = 8;
-// The record kept on the thread (stores.turnLog), newest last, bounded.
-export function noteTurnRecord(stores: Record<string, unknown> | null | undefined, rec: TurnRecord): void {
-  if (!stores || typeof stores !== "object") return;
-  const log = Array.isArray((stores as any).turnLog) ? (stores as any).turnLog as TurnRecord[] : [];
-  (stores as any).turnLog = [...log, rec].slice(-TURN_LOG_MAX);
-}
+export interface TurnRecord { by: "brain" | "code" | "router"; intent?: string | null; status?: string | null; tools?: { name: string; effect: string | null }[] }
 const CODE_TURN: Record<string, string> = { career_discovery: "a job search; it listed the roles named below, if any", career_list_reference: "an answer about a role on the list shown", career_batch_apply: "an application prepared from a link or the list, stopped before any submit", career_watch_create: "a job watch saved", career_watch_manage: "a change to their job watches", queue_halt: "a pause", intent_refusal: "a refusal" };
 export function recapNote(log: TurnRecord[], listed: { title?: string | null; company?: string | null }[]): string {
-  const lines = (log ?? []).map((r, i) => `${i + 1}. ${r.by === "router" ? `code answered it (${CODE_TURN[r.intent ?? ""] ?? r.intent ?? "no intent recorded"})` : r.tools?.length ? `tools called: ${r.tools.map((x) => `${x.name}${x.effect === "write_own" ? " (saved to their record)" : DRAFT_TOOLS.includes(x.name) ? " (a draft shown in chat: not saved, not sent)" : ""}`).join(", ")}` : "you answered in words; no tool was called"}`);
+  const lines = (log ?? []).map((r, i) => `${i + 1}. ${r.by !== "brain" ? `code answered it (${CODE_TURN[r.intent ?? ""] ?? r.intent ?? "no intent recorded"}${r.status ? `; outcome: ${r.status}` : ""})` : `tools called: ${(r.tools ?? []).map((x) => `${x.name}${x.effect === "write_own" ? " (saved to their record)" : DRAFT_TOOLS.includes(x.name) ? " (a draft shown in chat: not saved, not sent)" : ""}`).join(", ")}`}`);
   const shown = (listed ?? []).filter((r) => r?.title).map((r) => `${r.title}${r.company ? ` at ${r.company}` : ""}`);
+  // SLOP-3 review (D-024): the record says what each turn was; whether anything was applied for or sent is read from their
+  // records this turn (get_situation, list_applications), never assumed from the record's silence.
   return "THEY ASKED WHAT YOU DID (code read it from their words). Answer from code's record of this conversation's earlier turns, below, and from your own earlier replies: " +
-    "in one or two sentences, never more, say what you actually did, as what you did (\"I searched ... and listed ...\", \"I wrote a draft ... in chat\"), and plainly what was not done (nothing was sent, submitted or applied for, unless the record shows it). " +
+    "in one or two sentences, never more, say what you actually did, as what you did (\"I searched ... and listed ...\", \"I wrote a draft ... in chat\"). " +
+    "Say whether anything was applied for or sent only from what get_situation or list_applications returns this turn; if you did not read it, say nothing about it. " +
     "Say it in plain words, never a tool's name. Do not redo any of it, do not repeat a draft or a list, and add no offer or question.\n" +
-    `Code's record of the turns that ran a tool or that code answered (oldest first; a turn you answered in words only is in the conversation, not here): ${lines.length ? lines.join("; ") : "none"}.` + (shown.length ? ` The list last shown: ${shown.join("; ")}.` : "");
+    `Code's record of this conversation's turns (oldest first; a turn you answered in words only is in the conversation, not here): ${lines.length ? lines.join("; ") : "none"}.` + (shown.length ? ` The list last shown: ${shown.join("; ")}.` : "");
 }
+// The tools a recap may use: reading their records, nothing else.
+export const RECAP_TOOLS: readonly string[] = ["get_situation", "list_applications"];

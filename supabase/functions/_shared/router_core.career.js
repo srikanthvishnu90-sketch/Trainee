@@ -22765,6 +22765,7 @@ const CareerRouter = (() => {
     if (staged && (!target || !target.company || coLc(staged.company) === coLc(target.company))) return staged;
     return null;
   }
+  const FAM_SCHOOL = /\b(homework|hw|coursework|course|class(?:es)?|quiz(?:zes)?|exams?|midterms?|essays?|assignments?|canvas|syllabus|professors?|teachers?|tutor\w*|study|studying|lecture|semester|textbook|calculus|algebra|equations?|statistics|stats|eigen\w*)\b/;
   const FAM_CAREER = /\b(jobs?|careers?|resumes?|cv|interviews?|applications?|apply|applied|applying|internships?|intern|roles?|positions?|openings?|hiring|recruiters?|salary|offers?|employers?|compan(?:y|ies)|cover letter|networking|degree|major|graduat\w*)\b/;
   const FAM_ROLE_NOUN = /\b(jobs?|roles?|internships?|positions?|openings?|gigs?)\b/;
   const JOB_AT_NOUN = String.raw`(?:jobs?|roles?|openings?|positions?|postings?|internships?|vacanc(?:y|ies)|listings?|opportunit(?:y|ies)|gigs?)`;
@@ -23053,7 +23054,7 @@ const CareerRouter = (() => {
       if (/\binternships?\b/.test(t)) return handleInternship(text, ctx);
       return handleDiscovery(text, ctx, {});
     }
-    if (!FAM_CAREER.test(t) && /\b(weather|forecast|poems?|poetry|songs?|lyrics|jokes?|riddles?|recipes?|bake|baking|cook|cooking|restaurants?|pizza|movies?|films?|tv shows?|netflix|who won|the score|scores?|super bowl|nba|nfl|mlb|lakers|homework|calculus|algebra|equations?|capital of|trivia|horoscope)\b/.test(t)) {
+    if (!FAM_CAREER.test(t) && !FAM_SCHOOL.test(t) && /\b(weather|forecast|poems?|poetry|songs?|lyrics|jokes?|riddles?|recipes?|bake|baking|cook|cooking|restaurants?|pizza|movies?|films?|tv shows?|netflix|who won|the score|scores?|super bowl|nba|nfl|mlb|lakers|capital of|trivia|horoscope)\b/.test(t)) {
       const reply = compose({ headline: "I can't help with that because it's outside what I do: I work only on your job search, finding roles, preparing and tracking your applications, and getting you ready for interviews.", facts: [], nextStep: "Is there something in your job search I can take on?" });
       return { intent: "career_out_of_scope", reply, resultStatus: "awaiting_user", sends: 0 };
     }

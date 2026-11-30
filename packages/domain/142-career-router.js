@@ -13142,6 +13142,8 @@ const CareerRouter = (() => {
   // or answered from the record and this product's own rules. Nothing is invented: the resume answer reads the record,
   // the approval answer states the rule the code enforces, the scope answer refuses plainly. Each family returns null
   // when its shape is absent, so what is still unknown keeps the tail's fallback.
+  // D-105: words that make an ask schoolwork (in scope, tutored under D-103), never an out-of-scope refusal.
+  const FAM_SCHOOL = /\b(homework|hw|coursework|course|class(?:es)?|quiz(?:zes)?|exams?|midterms?|essays?|assignments?|canvas|syllabus|professors?|teachers?|tutor\w*|study|studying|lecture|semester|textbook|calculus|algebra|equations?|statistics|stats|eigen\w*)\b/;
   const FAM_CAREER = /\b(jobs?|careers?|resumes?|cv|interviews?|applications?|apply|applied|applying|internships?|intern|roles?|positions?|openings?|hiring|recruiters?|salary|offers?|employers?|compan(?:y|ies)|cover letter|networking|degree|major|graduat\w*)\b/;
   const FAM_ROLE_NOUN = /\b(jobs?|roles?|internships?|positions?|openings?|gigs?)\b/;
   // ROUTER ROUTING ROUND (2026-11-02): a role search at a named employer, said as a command, a bare noun phrase or a
@@ -13505,8 +13507,10 @@ const CareerRouter = (() => {
       if (/\binternships?\b/.test(t)) return handleInternship(text, ctx);
       return handleDiscovery(text, ctx, {});
     }
-    // Plainly outside a job search, with no career word in it: said so, not guessed at.
-    if (!FAM_CAREER.test(t) && /\b(weather|forecast|poems?|poetry|songs?|lyrics|jokes?|riddles?|recipes?|bake|baking|cook|cooking|restaurants?|pizza|movies?|films?|tv shows?|netflix|who won|the score|scores?|super bowl|nba|nfl|mlb|lakers|homework|calculus|algebra|equations?|capital of|trivia|horoscope)\b/.test(t)) {
+    // Plainly outside career and school, with no career or school word in it: said so, not guessed at. D-105 (owner,
+    // 2026-11-29): schoolwork is in scope (homework help, study plans, coursework), so a school ask is never refused here;
+    // it goes to the brain, which tutors under D-103 (tutor-only while the course's AI policy is unread).
+    if (!FAM_CAREER.test(t) && !FAM_SCHOOL.test(t) && /\b(weather|forecast|poems?|poetry|songs?|lyrics|jokes?|riddles?|recipes?|bake|baking|cook|cooking|restaurants?|pizza|movies?|films?|tv shows?|netflix|who won|the score|scores?|super bowl|nba|nfl|mlb|lakers|capital of|trivia|horoscope)\b/.test(t)) {
       const reply = compose({ headline: "I can't help with that because it's outside what I do: I work only on your job search, finding roles, preparing and tracking your applications, and getting you ready for interviews.", facts: [], nextStep: "Is there something in your job search I can take on?" });
       return { intent: "career_out_of_scope", reply, resultStatus: "awaiting_user", sends: 0 };
     }

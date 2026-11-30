@@ -252,6 +252,9 @@ function amendKept(o: FloorIn, ps: Piece[]): string | null {
   text = text.split("\n").map((l) => l.replace(/[ \t]{2,}/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
   const routes = backed ? routesLine(o.routes) : null;
   if (routes && !/commonly start as/i.test(text)) text = [text, routes].filter(Boolean).join("\n\n");
+  // (re-review of #949, R-B2: when code's routes line names the roles, the reply ends with one next step; code's own offer goes
+  // last when nothing kept asks or offers one)
+  if (routes && !OFFER_OR_QUESTION.test(text) && o.nextStep) text = [text, o.nextStep].join("\n\n");
   return text;
 }
 // D-101 amendment (architect, 2026-11-23, S3 r12g, dev H035): on an empty-search turn whose kept text is only questions and offers (an offer

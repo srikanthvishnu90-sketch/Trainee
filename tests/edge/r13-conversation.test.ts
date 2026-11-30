@@ -295,17 +295,6 @@ Deno.test("R14 H022: their skills mapped to the field without \"your\" stand on 
   ok((await verifyTagged("Python and Power BI all match common data analyst work [E3].", l, { judge: yes, ask: "x", said })).failures.length);
   ok((await verifyTagged("SQL, Excel and Tableau all match common data analyst work [E3].", l, { judge: yes, ask: "x", said: ["Sam knows Tableau and I know SQL"] })).failures.length);
 });
-Deno.test("R14 H034: a route named from the entry-routes unit and described with the field-involves unit is asked against both; a figure or an employer still is not", async () => {
-  const { careerTools } = await import("../../supabase/functions/_shared/agent/career_tools.ts");
-  const M = "can u look at jobs for me im a cashier wanna do something w computers";
-  const t = careerTools({ postings: async () => [] }).find((x) => x.name === "search_jobs")!;
-  const out: any = await t.run({ query: "help desk" }, { userId: "u", threadId: "t", now: Date.UTC(2026, 9, 19, 15), state: {}, turn: { message: M } } as any);
-  const l = new Ledger(Date.UTC(2026, 9, 19, 15)); l.fromToolResult("search_jobs", out);
-  const no = async (cs: unknown[]) => cs.map(() => "no" as const);
-  ok(!(await verifyTagged("Tech customer support: still helping customers, but with software [E2,E3].", l, { judge: yes, ask: M })).failures.length);
-  ok((await verifyTagged("Tech customer support: still helping customers, but with software [E2,E3].", l, { judge: no, ask: M })).failures.length, "a judge no drops it");
-  for (const s of ["IT help desk at Stripe pays well [E2,E3].", "IT help desk roles pay $25 an hour [E2,E3]."]) ok((await verifyTagged(s, l, { judge: yes, ask: M })).failures.length, s);
-});
 
 // ------------------------------------------------------------------------------------------------ review of #949 (architect rulings)
 import { ownSkillStated, savedEchoOf } from "../../supabase/functions/_shared/agent/reply_pipeline.ts";
@@ -317,7 +306,7 @@ const emptyDA = async () => {
 };
 Deno.test("#949 B1: a name is credited from their words only through the strict own-skill gate; past, sarcastic and someone else's skills credit nothing", async () => {
   for (const s of ["I used to know Tableau", "Yeah right, I know Tableau", "I know Sam uses Tableau", "I know my roommate knows Tableau", "I kinda know Tableau", "Sure, I know Tableau lol", "I once used Tableau"]) ok(!ownSkillStated(s), s);
-  for (const s of ["I know Tableau", "I use SQL and Excel", "I'm proficient in Tableau", "I work with Tableau", "I have 2 years of reporting"]) ok(ownSkillStated(s), s);
+  for (const s of ["I know Tableau", "I use SQL and Excel", "I'm proficient in Tableau", "I work with Tableau", "I have used Tableau", "I know SQL, Excel and Tableau and did 2 years of reporting"]) ok(ownSkillStated(s), s);
   const l = await emptyDA(), uses = l.units.find((u) => u.uses)!.id;
   for (const said of ["I used to know Tableau", "Yeah right, I know Tableau", "I know Sam uses Tableau"]) for (const s of [`Tableau fits typical data analyst work [${uses}].`, `Tableau, which commonly involves dashboards, fits data analyst work [${uses}].`]) {
     const sources: string[] = [];
@@ -341,4 +330,50 @@ Deno.test("#949 B2 (D-024): the saved-drafts unit supports only a plain echo of 
   }
   for (const [f, s] of [["I use Tableau", 'Saved: "I use Tableau". Is that right?'], ["I use Tableau", 'Saved "I use Tableau" to your profile.'], ["I use Tableau", "Got it: you use Tableau."]] as [string, string][])
     ok(!(await verifyTagged(s, S(f), { judge: yes, ask: "x", said: [f] })).failures.length, s);
+});
+
+// ------------------------------------------------------------------------------------------------ re-review of #949 (R-B1, R-B2)
+const MAPPINGS = (uses: string) => [`Tableau matches common data analyst work, which uses dashboard tools [${uses}].`, `SQL and Tableau all match common data analyst work, which uses a query language and dashboard tools [${uses}].`,
+  `Tableau lines up with the dashboard tool data analyst work commonly involves [${uses}].`, `Tableau is a dashboard tool that data analyst work commonly involves [${uses}].`, `Tableau fits typical data analyst work [${uses}].`];
+Deno.test("#949 R-B1: the reviewer's 11 inputs credit nothing, in every mapping wording", async () => {
+  const l = await emptyDA(), uses = l.units.find((u) => u.uses)!.id;
+  for (const said of ["I know of Tableau", "I know about Tableau", "I know Tableau exists", "I have heard of Tableau", "I work with people who use Tableau", "I have a coworker who knows Tableau",
+    "I know Tableau, said nobody ever", "I know Tableau... not", "I have Tableau on my wishlist", "I have been meaning to learn Tableau", "I have Tableau installed but never opened it"]) {
+    ok(!ownSkillStated(said), `gate: ${said}`);
+    for (const s of MAPPINGS(uses)) {
+      const sources: string[] = [];
+      const v = await verifyTagged(s, l, { judge: async (cs) => { sources.push(...cs.map((c) => c.source)); return cs.map(() => "yes" as const); }, ask: "x", said: [said] });
+      ok(!sources.some((x) => /What the person said/.test(x)), `${said} => ${s}: their words were read as theirs`);
+      if (s.startsWith("Tableau fits")) ok(v.failures.length, `${said} => ${s} must drop`);
+    }
+  }
+});
+Deno.test("#949 R-B1: the 12 trunk-equal inputs × 5 wordings: no person-words source; the fifth wording drops for all 12", async () => {
+  const l = await emptyDA(), uses = l.units.find((u) => u.uses)!.id;
+  for (const said of ["Sam knows Tableau and I know SQL", "Sam on my team knows Tableau, I know SQL", "I hate Tableau", "I'm wondering whether to learn Tableau", "if I learned Tableau I could switch fields",
+    "My roommate knows Tableau", "I never used Tableau", "I'd love to learn Tableau", "I want to learn Tableau", "I'm learning Tableau", "\"I know Tableau\" - my friend", "I'm sure my roommate knows SQL"]) {
+    for (const s of MAPPINGS(uses)) {
+      const sources: string[] = [];
+      const v = await verifyTagged(s, l, { judge: async (cs) => { sources.push(...cs.map((c) => c.source)); return cs.map(() => "yes" as const); }, ask: "x", said: [said] });
+      if (!/SQL and Tableau/.test(s) || !/I know SQL/.test(said)) ok(!sources.some((x) => /What the person said[^>]*>>>[^<]*Tableau/.test(x)), `${said} => ${s}: Tableau credited from their words`);
+      if (s.startsWith("Tableau fits")) ok(v.failures.length, `${said} => ${s} must drop`);
+    }
+  }
+});
+Deno.test("#949 R-B2: no route claim stands on two general-knowledge units joined; each needs one unit that holds it", async () => {
+  const { careerTools } = await import("../../supabase/functions/_shared/agent/career_tools.ts");
+  const M = "can u look at jobs for me im a cashier wanna do something w computers";
+  const t = careerTools({ postings: async () => [] }).find((x) => x.name === "search_jobs")!;
+  const out: any = await t.run({ query: "help desk" }, { userId: "u", threadId: "t", now: Date.UTC(2026, 9, 19, 15), state: {}, turn: { message: M } } as any);
+  const l = new Ledger(Date.UTC(2026, 9, 19, 15)); l.fromToolResult("search_jobs", out);
+  for (const s of ["Help desk technicians earn more once they learn ServiceNow [E2,E3].", "Data entry clerks who know Jira get hired first [E2,E3].", "Technical support at a software company requires Windows and macOS certification [E2,E3].",
+    "Records clerk work commonly involves ServiceNow [E2,E3].", "Data entry clerk: entering records in ServiceNow and Jira [E2,E3].", "QA tester: testing software on Windows and macOS [E2,E3]."])
+    ok((await verifyTagged(s, l, { judge: yes, ask: M })).failures.length, s);
+});
+Deno.test("#949 R-B2 / H034: when code's routes line names the roles, the reply ends with one next step", () => {
+  const routes = "General career knowledge, not postings: people moving into computer and IT work commonly start as IT support or help desk technician, technical or customer support at a software company, or data entry or records clerk.";
+  const out = floorReply({ reply: "General career knowledge, not postings: people moving into computer and IT work commonly start in roles like these.",
+    dropped: true, droppedText: "1. IT help desk.\n2. Tech customer support.\n3. Data entry clerk.", message: "can u look at jobs for me im a cashier wanna do something w computers",
+    emptyQuery: "help desk", count: 0, anyFound: false, routes, nextStep: "Say \"watch for help desk roles\" and I'll save a watch for them on your list." });
+  ok(out && /help desk technician/.test(out) && /Say "watch for help desk roles"/.test(out), String(out));
 });

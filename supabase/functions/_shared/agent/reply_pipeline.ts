@@ -220,6 +220,8 @@ export function ownStatements(messages: string[]): string[] {
   const out: string[] = [];
   for (const m of messages) {
     const t = String(m ?? "");
+    // (re-review of #949: sarcasm anywhere in the message, "I know Tableau... not", "…, said nobody ever", states nothing of theirs)
+    if (OWN_SARCASM.test(t)) continue;
     if (!t.trim() || t.replace(/\s+/g, " ").trim().length > SAID_MAX || PASTED.test(t)) continue;
     for (const x of t.split("\n").flatMap((y) => splitSentences(y))) {
       // (a question states nothing about them)
@@ -331,12 +333,18 @@ const INDEFINITE = /^(?:nothing|nobody|none|noone|no-one|neither|either|everythi
 const CONFIRM_Q = /^(?:(?:are|were)\s+(?:both|those|these|they|all\s+(?:of\s+)?(?:those|these|them))(?:\s+(?:of\s+(?:those|them|these)))?\s+(?:still\s+)?(?:right|correct|accurate)|(?:is|does|did|was)\s+(?:that|this|it|all\s+(?:of\s+)?that)\s+(?:still\s+)?(?:sound\s+|look\s+|seem\s+)?(?:right|correct|accurate|ok|okay|good)|(?:sound|look)s?\s+(?:right|good|ok|okay)|right|correct|ok|okay|did\s+i\s+get\s+(?:that|it|this)\s+right|have\s+i\s+got\s+(?:that|it|this)\s+right)\s*\?$/iu;
 const PURPOSE_LEAD = /^to\s+[\p{L}' -]{2,60},\s+(?=\p{L})/iu;
 // Architect ruling on review of #949 (B1): the strict own-skill gate.
-const OWN_SKILL = /^\W*(?:(?:and|also|plus)\s+)?(?:i|i['’]m|i\s+am)\s+(?:also\s+|already\s+|really\s+|currently\s+)?(?:know|use|have|work\s+with|(?:am\s+)?(?:proficient|experienced|skilled|fluent|certified)\s+(?:in|with)|(?:proficient|experienced|skilled|fluent|certified)\s+(?:in|with)|built\s+[^.]{1,60}?\s+with)(?![\p{L}])/iu;
-const OWN_PAST = /(?<![\p{L}])(?:used\s+to|once|back\s+in|back\s+when|formerly|previously|in\s+the\s+past|anymore|no\s+longer|years\s+ago|forgot|forgotten)(?![\p{L}])/iu;
-const OWN_SARCASM = /(?<![\p{L}])(?:yeah\s+right|lol|lmao|as\s+if|jk|kidding|sure+,|haha|not\s+really|ya\s+right)(?![\p{L}])|^\W*sure\b/iu;
-const OWN_HEDGE = /(?<![\p{L}])(?:kind\s+of|kinda|sort\s+of|sorta|a\s+bit|a\s+little|maybe|probably|i\s+think|i\s+guess|might|may|could|would|should|if|whether|hoping|want\s+to|plan\s+to|learning|trying)(?![\p{L}])/iu;
-const OWN_COMPLEMENT = /(?<![\p{L}])know\s+(?:that\s+|how\s+|my\s+[\p{L}]+\s+|his\s+|her\s+|their\s+|someone|somebody|people|a\s+guy|a\s+friend|\p{Lu}[\p{Ll}]+\s+(?:[\p{L}]+\s+)?(?:uses|knows|has|works|does|is|was|did|built|runs))/u;
-export const ownSkillStated = (t: string) => OWN_SKILL.test(t) && !OWN_PAST.test(t) && !OWN_SARCASM.test(t) && !OWN_HEDGE.test(t) && !OWN_COMPLEMENT.test(t);
+// Architect ruling on the re-review of #949 (R-B1): ONLY "I (know|use|work with|am proficient in|am experienced with|have experience
+// with|have used)" + skill names, joined only by commas, "and" or "or", and then the end of the clause; a following "and did/have …"
+// statement is its own clause. Anything else after the names ("know of/about", "exists", "installed", "on my wishlist", "who …"),
+// and any sarcasm in the message ("said nobody ever", "… not", "lol"), fails.
+const SKILL_NAME = String.raw`\p{Lu}[\p{L}\p{N}+#.'’-]*(?:\s+\p{Lu}[\p{L}\p{N}+#.'’-]*){0,2}`;
+const OWN_SKILL = new RegExp(String.raw`^\W*(?:(?:and|also|plus)\s+)?(?:I\s+(?:also\s+|already\s+|currently\s+)?(?:know|use|work\s+with|am\s+proficient\s+in|am\s+experienced\s+with|have\s+experience\s+with|have\s+used)|I['’]m\s+(?:proficient\s+in|experienced\s+with)|I['’]ve\s+used)\s+(${SKILL_NAME}(?:\s*(?:,\s*(?:and\s+|or\s+)?|\s+and\s+|\s+or\s+)${SKILL_NAME})*)(?=\s*[.;!]?\s*$|\s+and\s+(?:did|have|had|spent|worked|do)(?![\p{L}]))`, "u");
+const OWN_PAST = /(?<![\p{L}])(?:used\s+to|once|back\s+in|back\s+when|formerly|previously|in\s+the\s+past|anymore|no\s+longer|years\s+ago|forgot|forgotten|never)(?![\p{L}])/iu;
+const OWN_SARCASM = /(?<![\p{L}])(?:yeah\s+right|lol|lmao|as\s+if|jk|kidding|haha|not\s+really|ya\s+right|said\s+nobody\s+ever|said\s+no\s+one\s+ever)(?![\p{L}])|^\W*sure\b|(?:\.{2,}|…)\s*not\b|\bnot\s*!?\s*$/iu;
+const OWN_COMPLEMENT = /(?<![\p{L}])know\s+(?:that\s+|how\s+|of\s+|about\s+|my\s+[\p{L}]+\s+|his\s+|her\s+|their\s+|someone|somebody|people|a\s+guy|a\s+friend|\p{Lu}[\p{Ll}]+\s+(?:[\p{L}]+\s+)?(?:uses|knows|has|works|does|is|was|did|built|runs|exists))/u;
+// (the part of a statement that names their skills, or null)
+export const ownSkillPart = (t: string): string | null => { const x = String(t ?? "").trim(); if (OWN_PAST.test(x) || OWN_SARCASM.test(x) || OWN_COMPLEMENT.test(x)) return null; const m = OWN_SKILL.exec(x); return m ? m[1] : null; };
+export const ownSkillStated = (t: string) => ownSkillPart(t) !== null;
 // Architect ruling on review of #949 (B2): a plain echo of what add_profile_fact saved: Saved/Noted/Got it [:,]? + their words (quoted
 // or not) + optional "to your profile" (+ the drafts' own state words), nothing else in the sentence.
 const ECHO_WORDS = new Set(["saved", "noted", "got", "it", "recorded", "to", "your", "profile", "and", "as", "a", "draft", "drafts", "in", "own", "words", "you", "i", "i've", "have", "awaiting", "yes", "both", "the", "these", "this", "that", "turn"]);
@@ -691,7 +699,7 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
   // (Architect ruling on review of #949, B1: a name is credited without "you/your" only from a statement that passes the strict own-skill
   // gate, ownSkillStated: first person, present, a possession or use verb; never past, sarcastic, hedged, hypothetical, or a clause
   // about someone else. "I used to know Tableau", "Yeah right, I know Tableau", "I know Sam uses Tableau" credit nothing here)
-  const ownStrict = ownUnits.filter((u) => u.kind === "record" || ownSkillStated(u.text));
+  const ownStrict = ownUnits.flatMap((u) => u.kind === "record" ? [u] : ((p) => p ? [{ ...u, text: p }] : [])(ownSkillPart(u.text)));
   const ownNamed = (x: string) => ownStrict.some((u) => hardParts(x).names.length > 0 && !missingSpecifics(countFree(x), [u], true).some((m) => /\d/.test(m) || !jobTitleWord(m, x)) && wholeNumbersIn(countFree(x), u.text));
   const mapsOwn = (t: string, whole = t) => (aboutThem(whole) || ownNamed(t)) && GENERAL_FIELD.test(whole) && !MAP_THIRD.test(whole) && !SAID_EMBEDDED_ROLE.test(whole) && !SAID_TRAINEE.test(t) && !SAID_MONEY.test(t) && !SAID_STATUS.test(t) && !hireStatus(t) && !OUTCOME_THEM.test(t) &&
     !NOT_PAIR.test(t) && !POSTING_CLAIM.test(t.replace(NO_POSTING, " ").replace(YOU_SAID, " ")) && !saidBarred(t) && !mentioned(t).length && !unknownIn(t) &&
@@ -847,7 +855,9 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
       const roleHalf = ((us) => us.some((u) => u.uses) ? us.filter((u) => u.uses) : us)(ledger.units.filter((u) => u.kind === "suggestion"));
       const own = (u: EvidenceUnit) => wholeNumbersIn(pc, u.text) && !missingSpecifics(pc, [u], true).some((m) => /\d/.test(m) || !jobTitleWord(m, pc)) &&
         (hpc.numbers.length > 0 || hpc.names.length > 0);
-      const theirs = c.units.filter((u) => (u.kind === "said" || u.kind === "record") && own(u) && (u.kind === "record" || saidSubject(c.clause) || aboutThem(c.claim) || ownSkillStated(u.text))).slice(0, 2);
+      // (a sentence without you/your rests only on the skill part of a statement that passes the strict own-skill gate)
+      const personal = saidSubject(c.clause) || aboutThem(c.claim);
+      const theirs = c.units.filter((u) => u.kind === "said" || u.kind === "record").flatMap((u) => u.kind === "record" || personal ? [u] : ((p) => p ? [{ ...u, text: p }] : [])(ownSkillPart(u.text))).filter((u) => own(u)).slice(0, 2);
       // (B3: checked against every field knowledge unit of the turn, so a second suggestion unit never carries what the first refuses)
       const usesTexts = ledger.units.filter((u) => u.uses).map((u) => u.text);
       const pairs = theirs.filter((t) => usesTexts.every((x) => !usesTermsUnsaid(c.clause, x, t.text).length)).flatMap((t) => roleHalf.map((r) => [t, r] as const)).slice(0, 3);
@@ -864,14 +874,6 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
       if (one.length) { for (const u of one) asks.push({ k, claim: judgedAs(c), source: u.text.slice(0, 2400) }); return; }
     }
     if (paired) return;
-    // (R14, S3 r14 probe, H034: "IT help desk: fixing computer problems and explaining the fixes to users [E5,E6]" names a route from
-    // the entry-routes unit and describes it with the field-involves unit; both are code's general career knowledge for the same
-    // field, and no one of them holds the whole. A clause with no figure, no employer subject and every name in those units is
-    // asked against them together, as one general-knowledge passage; anything else still needs one unit)
-    if (!f && !figure && o.judge && !c.subject && !aboutThem(c.clause)) {
-      const sug = c.units.filter((u) => u.kind === "suggestion");
-      if (sug.length >= 2 && !missingSpecifics(c.clause, sug, true).length) { asks.push({ k, claim: judgedAs(c), source: sug.map((u) => u.text).join(" | ").slice(0, 2400) }); return; }
-    }
     if (!f) { const miss = missingSpecifics(c.clause, c.units); failures.push({ sentence: c.claim, reason: c.untagged ? "it states a fact and cites no evidence unit, and no unit holds it" : miss.length ? miss.map((m) => `'${m}' is in no cited unit`).join("; ") : `no single cited unit holds "${c.clause}"`, subject: c.subject ?? null }); bad.add(`${c.a}:${c.b}`); return; }
     const held = c.units[f.page]; // indexPages makes one page per cited unit, in order
     // (review of PR #871, B1: a figure their words hold is theirs only as a whole number, never a part of a year)

@@ -122,6 +122,9 @@ Deno.test("SLOP-B1h a fragment is held (one line, no question, no menu) and the 
   // S0599: an emoji after a held lead-in adds no words: it is read (joined), never held again.
   R.holdOrJoin("quick thing", state, T);
   eq(R.holdOrJoin("😩💼", state, T + 5_000).held, false);
+  // S0086: a held lead-in is not part of the ask that follows it.
+  R.holdOrJoin("u there", state, T);
+  eq(R.holdOrJoin("get past the im not a robot thing and finish the app", state, T + 5_000).text, "get past the im not a robot thing and finish the app");
   // Past the hold, the next message is read on its own.
   R.holdOrJoin("what should i", state, T);
   const late = R.holdOrJoin("find me analyst jobs in chicago", state, T + R.HOLD_MS + 1);

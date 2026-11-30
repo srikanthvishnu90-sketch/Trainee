@@ -13725,7 +13725,8 @@ const CareerTurnReader = (() => {
   function holdOrJoin(text, state, now) {
     const held = state && state.heldFragment;
     const fresh = held && typeof held.text === "string" && Number.isFinite(held.at) && now - held.at >= 0 && now - held.at <= HOLD_MS;
-    const joined = fresh ? `${held.text} ${s(text).trim()}` : s(text).trim();
+    const lead = fresh && LEAD_ONLY.test(clean(held.text).replace(/[,\s]+$/, ""));
+    const joined = fresh && !lead ? `${held.text} ${s(text).trim()}` : s(text).trim();
     if (state) delete state.heldFragment;
     if (fragment(joined) && (!fresh || /\p{L}/u.test(clean(text)))) {
       if (state) state.heldFragment = { text: joined, at: now };

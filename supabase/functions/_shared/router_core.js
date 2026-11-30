@@ -37428,7 +37428,9 @@ const CareerTurnReader = (() => {
   function holdOrJoin(text, state, now) {
     const held = state && state.heldFragment;
     const fresh = held && typeof held.text === "string" && Number.isFinite(held.at) && now - held.at >= 0 && now - held.at <= HOLD_MS;
-    const joined = fresh ? `${held.text} ${s(text).trim()}` : s(text).trim();
+    // A held lead-in alone ("u there", "ok so", "quick thing") adds no words to the ask: the next message is read on its own.
+    const lead = fresh && LEAD_ONLY.test(clean(held.text).replace(/[,\s]+$/, ""));
+    const joined = fresh && !lead ? `${held.text} ${s(text).trim()}` : s(text).trim();
     if (state) delete state.heldFragment;
     // Held again only when this message adds words: an emoji or a bare "?" after "quick thing" is the reply to answer, not more of it.
     if (fragment(joined) && (!fresh || /\p{L}/u.test(clean(text)))) {

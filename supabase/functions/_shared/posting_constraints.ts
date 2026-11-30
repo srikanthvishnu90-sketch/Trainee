@@ -6,7 +6,7 @@
 // Nothing here guesses: a parameter is set only when the message states it; a posting is dropped only when its own text
 // states the opposite (pay below the floor, another season, "unable to sponsor"). A posting that says nothing on a
 // parameter stays and is counted ("pay not listed") so the reply can say so.
-import { CareerJobs } from "./router_core.career.js";
+import { CareerJobs, CareerTurnReader } from "./router_core.career.js";
 import { ABROAD, STATE_NAMES, US_CITIES } from "./posting_place.ts";
 import { payCurrency, payFrom, payPeriod } from "./posting_pay.ts";
 
@@ -178,7 +178,9 @@ const PLACE_DISTRICT = "downtown|uptown|midtown|area|metro(?:politan)?(?:\\s+are
 const SECOND_PLACE = new RegExp(`(?:\\b(?:to|or|and|then|not|nor|except|instead of|rather than)\\s+(?:in\\s+)?|[,/]\\s*(?:not\\s+(?:in\\s+)?)?)(?:${[...US_CITIES].sort((a, b) => b.length - a.length).map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")}|${Object.values(STATE_NAMES).join("|")}|${ABROAD.source})(?![\\w-])`, "g");
 const HEDGE = /\bi (?:guess|think|suppose|reckon|mean)\b|\b(?:maybe|perhaps|probably|ideally|preferably|if possible|or so)\b/g;
 export function searchTextOf(message: string): SearchText {
-  const raw = String(message ?? "").replace(/\s+/g, " ").trim();
+  // SLOP-B1: the turn reader's routing copy (158-career-turn-reader.js clean): emoji, filler, shorthand, homophones and one-slip
+  // typos of job words read as the words meant. It maps words to words; it never adds one.
+  const raw = CareerTurnReader.clean(String(message ?? "")).replace(/\s+/g, " ").trim();
   let t = lc(raw);
   const limits: Limits = { bands: bandsOf(t), pay: payOf(raw.replace(/,(?=\d{3})/g, ",")), company: companyOf(raw), term: termOf(t), needsSponsor: sponsorOf(t) };
   const place = placeOf(t);
@@ -241,7 +243,9 @@ export function searchTextOf(message: string): SearchText {
   // SLOP-3: a place the person says not to search ("i meant remote not houston", "anywhere but Austin") is not the search's place;
   // its words are still kept out of the role above.
   const notPlace = !!place && new RegExp(`\\b(?:not|no|but|except|instead of|rather than)\\s+(?:in\\s+|near\\s+)?${place.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(lc(raw));
-  return { role: [...new Set(words.join(" ").split(" "))].join(" ").trim(), place: notPlace ? null : place, remote, limits };
+  // SLOP-B1: the role is a plausible job title made of the words left ("analyst jobbs either" is "analyst", "u watch four data
+  // analyst" is "data analyst"); leftover chat words are never a role, and with no title in them there is no role to search.
+  return { role: CareerTurnReader.titleOf([...new Set(words.join(" ").split(" "))]), place: notPlace ? null : place, remote, limits };
 }
 
 export function limitsLine(l: Limits): string {

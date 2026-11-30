@@ -1,3 +1,5 @@
+import { CareerTurnReader } from "../router_core.career.js";
+import { searchTextOf } from "../posting_constraints.ts";
 // MIRROR WA-1 gaps (2026-11-11, the owner's Instinct WhatsApp benchmark, evals/mirror/instinct-wa-batch1/): what code reads
 // from the message and the conversation before the brain answers, handed to it as instructions and data for this one turn.
 // Pure. Nothing here writes a reply: each piece is an instruction or a fact for the model, which writes every word.
@@ -117,7 +119,8 @@ export function replyKind(message: string, history?: Msg[], open?: { restoreAnsw
   if (EVERYTHING.test(t)) return "everything";
   if (QUESTION_ASK.test(t) || practiceAskOf(t)) return "question"; // D-070: a practice question said any way
   if (recapAskOf(message)) return "recall"; // SLOP-3: "what did you actually do" is a recap, one or two sentences
-  if (DRAFT.test(t)) return "draft";
+  // SLOP-B1 (S0104): a draft asked with other asks is not the reply's whole length: each ask is answered, on the long budget.
+  if (DRAFT.test(t)) return CareerTurnReader.several(message) ? "everything" : "draft";
   if (RECALL.test(t) && /\?\s*$/.test(t) && t.length <= 140) return "recall";
   return "answer";
 }
@@ -226,8 +229,37 @@ export function correctionNote(c: Correction): string {
 }
 
 // ------------------------------------------------------------------------------------------------ several asks (D-061 G13)
-export function multiAskNote(): string {
-  return "THIS MESSAGE MAKES SEVERAL ASKS (code read it from their words): answer each one, in the order asked, each with its own answer; asks that share one deliverable may share it, and then say it covers both. Do not answer only the first.";
+// SLOP-B1: the asks code read (158 turn reader), in order, each with what a search ask states (posting_constraints.ts): the model
+// does each one, a search with exactly the role and limits read here, never one ask for all.
+export function multiAskNote(message?: string): string {
+  const asks = message ? (CareerTurnReader.asks(message) as { kind: string; text: string }[]) : [];
+  const head = "THIS MESSAGE MAKES SEVERAL ASKS (code read it from their words): answer each one, in the order asked, each with its own answer; asks that share one deliverable may share it, and then say it covers both. Do not answer only the first.";
+  if (asks.length < 2) return head;
+  const slots = (a: { kind: string; text: string }) => {
+    if (a.kind !== "search" && a.kind !== "watch") return "";
+    const st = searchTextOf(a.text), pay = st.limits.pay;
+    const bits = [st.role ? `role "${st.role}"` : "no role stated", st.place ? `place ${st.place}` : "", st.remote ? "remote" : "",
+      pay ? `pay at least $${pay.amount.toLocaleString("en-US")}/${pay.period === "hour" ? "hr" : "yr"}` : "", st.limits.needsSponsor ? "needs sponsorship" : ""];
+    return ` (${bits.filter(Boolean).join(", ")})`;
+  };
+  return `${head} The asks, in order: ${asks.map((a, i) => `${i + 1}. ${a.kind}: "${a.text.slice(0, 160)}"${slots(a)}`).join("; ")}. Do every one you can in this reply; an ask you cannot do here gets one short line naming it and why. A draft you make with draft_followup is shown after your answer by code: do not repeat it, answer the other asks.`;
+}
+// SLOP-B1: which of the asks code read (CareerTurnReader.asks) a draft reply leaves unanswered, by what each kind of ask needs: a
+// search ran and its result is said, a draft or a watch tool ran, and a question's own words are answered (one of its content words
+// is in the reply). The process check (career_brain.ts) asks the model once to add each missing one.
+const ASK_STOP = new Set("what whats what's should would could which where when about good answer tell next first that this with from have your yours their there then them they make give some".split(" "));
+export function asksMissing(reply: string, calls: { name: string; ok: boolean }[], asks: { kind: string; text: string }[]): string[] {
+  const r = lc(reply), ran = (re: RegExp) => calls.some((c) => c.ok && re.test(c.name));
+  const covered = (a: { kind: string; text: string }) => {
+    if (a.kind === "search") return ran(/^search_jobs$/) && (/https?:\/\//.test(reply) || /\b(?:no|none|found|postings?|roles?|listed|openings?)\b/.test(r));
+    if (a.kind === "draft") return ran(/^draft_/) || /\bdraft\b/.test(r);
+    if (a.kind === "watch") return ran(/watch|alert/) || /\b(?:watch|alert)/.test(r);
+    if (a.kind === "remind") return ran(/remind/) || /\bremind/.test(r);
+    if (a.kind === "apply") return ran(/apply|queue/) || /\bappl(?:y|ied|ication)/.test(r);
+    const words = (lc(a.text).match(/[a-z0-9]{4,}/g) ?? []).filter((w) => !ASK_STOP.has(w));
+    return !words.length || words.some((w) => r.includes(w.slice(0, Math.max(4, w.length - 2))));
+  };
+  return asks.filter((a) => !covered(a)).map((a) => a.text.slice(0, 120));
 }
 // D-064 (G13, Instinct C1 + C3): a message the person sent while their previous turn was still running.
 export function whileWorkingNote(previous: string): string {

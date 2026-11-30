@@ -5,6 +5,8 @@
 //
 // By code: a message in a non-Latin script (Devanagari, CJK, Hangul, Arabic, Cyrillic, Thai) is non-English; otherwise the
 // function words of the common languages are counted against English's, on the words of the message.
+import { CareerTurnReader } from "./router_core.career.js";
+
 const NON_LATIN = /[ऀ-ॿ぀-ヿ一-鿿가-힯؀-ۿЀ-ӿ฀-๿]/gu;
 const FOREIGN = new Set([
   // shared by several Romance languages
@@ -60,7 +62,11 @@ const twoQuestions = (t: string) => t.split(/(?<=[.?!])\s+|\n+/).map((x) => x.tr
 // "multi_part" reason keeps D-058's own reading (multiAsk), and the wider reading reaches the brain through g1CodeAnswers.
 export function severalAsks(message: string): boolean {
   const t = String(message ?? "").replace(/[’]/g, "'");
-  return multiAsk(t) || COUNTED_SEMI.test(t) || AND_SECOND.test(t) || twoQuestions(t);
+  // SLOP-B1: the turn reader's ordered asks (158 CareerTurnReader.asks), wider again: two or more asks in any wording ("3 things:
+  // jobs in chicago for analysts, a follow up email for northline, and what should i learn next"; "look for analyst jobs remote and
+  // write a msg to a recruiter and remind me ..."). D-058's own reading (multiAsk) is unchanged; this reaches the brain through
+  // G13 (career_staged.ts g1Override), after every specific route. A search and applying to what it finds is one flow, not two.
+  return multiAsk(t) || COUNTED_SEMI.test(t) || AND_SECOND.test(t) || twoQuestions(t) || CareerTurnReader.several(t);
 }
 export function multiAsk(message: string): boolean {
   const t = String(message ?? "").replace(/[’]/g, "'");

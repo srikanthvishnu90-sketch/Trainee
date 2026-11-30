@@ -335,3 +335,54 @@ Deno.test("re-review of #901: a slip equally near two employers asks which; 'may
   eq(await v.queued(), [], rv?.reply);
   assert(!/employer called "sure/.test(rv!.reply), rv!.reply);
 });
+
+// Round 3 of #901. Blocking: a cancel or pause after a comma was read as a second place and the whole batch queued. Ruling 1: a
+// cancel or pause anywhere is a boundary, nothing queued (a cancel holds off; a pause shows the matches with an offer). Ruling 2:
+// a trailing comma clause joins the places only when it is a known place, or "or"/"and" and a known place.
+Deno.test("round 3 of #901: a cancel or a pause after the ask queues nothing", async () => {
+  const L = [...R901(), posting("Data Analyst", "Boston, MA"), posting("Data Analyst", "Boston, MA"), posting("Data Analyst", "Chicago, IL")];
+  for (const tail of ["nvm", "nah", "forget it", "cancel", "nevermind", "never mind", "scratch that", "jk", "actually don't"]) {
+    const w = await world(L);
+    const r = await w.turn(`apply to 50 da jobs in chi, ${tail}`);
+    eq(await w.queued(), [], `${tail}: ${r?.reply}`);
+    assert(/holding off: nothing queued/.test(r!.reply) && !/Nvm|Nah|Cancel/.test(r!.reply), `${tail}: ${r!.reply}`);
+  }
+  for (const tail of ["hold on", "lmk first", "wait", "not yet", "show me first"]) {
+    const w = await world(L);
+    const r = await w.turn(`apply to 50 da jobs in chi, ${tail}`);
+    eq(await w.queued(), [], `${tail}: ${r?.reply}`);
+    assert(/Want me to apply to these\?/.test(r!.reply) && /^I read that as: 50 data analyst jobs in Chicago\./.test(r!.reply), `${tail}: ${r!.reply}`);
+  }
+  // A limit that opens with "don't" is still an exclusion, not a cancel.
+  const { readMassAsk } = await import("../../supabase/functions/_shared/career_messy_ask.ts");
+  eq(readMassAsk("apply to every da job in chi but dont include amazon")?.skipEmployers, ["Amazon"]);
+});
+Deno.test("round 3 of #901: 'in chi, or boston' searches both; an unknown trailing clause is asked, never a place", async () => {
+  const L = [posting("Data Analyst", "Chicago, IL"), posting("Data Analyst", "Boston, MA"), posting("Data Analyst", "Austin, TX")];
+  for (const m of ["apply to every da job in chi, or boston", "apply to every da job in chi, boston", "apply to every da job in chi and boston", "apply to every da job in chi or boston"]) {
+    const w = await world(L);
+    const r = await w.turn(m);
+    eq(await w.queued(), keys(L.slice(0, 2)), `${m}: ${r?.reply}`);
+    assert(/in Chicago or Boston\./.test(LINE.exec(r!.reply)?.[1] ?? ""), r!.reply);
+  }
+  const w = await world(L);
+  const r = await w.turn("apply to every da job in chi, for real");
+  eq(await w.queued(), [], r?.reply);
+});
+Deno.test("round 3 of #901: clear imperatives act: yes, let's, i want you to, help me, the person's own 'i want to'", async () => {
+  for (const lead of ["yes", "yeah", "yep", "sure", "ok yes", "let's", "lets", "i want you to", "i need you to", "i'd like you to", "can you help me", "help me", "please help me", "i want to"]) {
+    const L = R901();
+    const w = await world(L);
+    const r = await w.turn(`${lead} apply to every data analyst job in chicago`);
+    eq((await w.queued()).length, L.length, `${lead}: ${r?.reply}`);
+  }
+});
+Deno.test("round 3 of #901: 'not sure abt applying' is a doubt; 'apply button broken, apply to 20 ...' reads the second apply", async () => {
+  const w = await world(R901());
+  const r = await w.turn("im not sure abt applying to every da job in chi");
+  eq(await w.queued(), [], r?.reply);
+  assert(/^I read that as: every data analyst job in Chicago\./.test(r!.reply) && !/"not sure|"i'm"/.test(r!.reply), r!.reply);
+  const v = await world(R901());
+  const rv = await v.turn("apply button broken, apply to 20 da jobs in chi");
+  assert(/^I read that as: 20 data analyst jobs in Chicago\./.test(rv!.reply) && !/button/i.test(LINE.exec(rv!.reply)?.[1] ?? ""), rv!.reply);
+});

@@ -21,7 +21,7 @@ import { sameCompany, type TrackedApp } from "./career_mail.ts";
 import { fitOf, scoringProfileFor } from "./career_search.ts";
 import { refusesSponsorship, sameEmployerName } from "./posting_constraints.ts";
 import { US_CITIES } from "./posting_place.ts";
-import { actShaped, applyMention, statementShaped, employerDistance, exclusionsOf, hedgeOf, type MassRead, namedCanon, nearEmployer, readMassAsk, restateOf, tidyWords } from "./career_messy_ask.ts";
+import { actShaped, applyMention, cancelOf, pauseOf, statementShaped, employerDistance, exclusionsOf, hedgeOf, type MassRead, namedCanon, nearEmployer, readMassAsk, restateOf, tidyWords } from "./career_messy_ask.ts";
 // FEATURE 1 (2026-10-25): positions in the list, the listed postings checked on file, no resume on file, the server
 // prepare asked for the rows queued, and the coverage line (career_apply_from_chat.ts).
 import { contentOf, type GateResult, gateSummary } from "./career_apply_gate.ts";
@@ -578,11 +578,15 @@ export async function applyTurn(o: ApplyChatDeps): Promise<ApplyChatResult | nul
   // Re-review of #901 (architect decision): any text that mentions applying but is not imperative-shaped ("im thinkin bout
   // applying ...", "i mite apply ...") is a hedge or a statement here, read on its plain-English shape (careerAskCanon), so a
   // Spanish or Hindi ask the handler already rewrote into "apply to ..." still acts. HEDGE stays as the second gate.
+  // Round 3 of #901 (ruling 1): a cancel anywhere ("..., nvm", "nah", "forget it", "scratch that") holds off; a pause ("hold on",
+  // "lmk first") shows the matches with an offer. Nothing is queued either way. A "just explaining" boundary is the brain's.
+  const said0 = o.typed ?? o.message;
+  if (applyMention(said0) && cancelOf(said0)) return { reply: "OK, holding off: nothing queued.", status: "none", intent: APPLY_QUEUE_INTENT, queued: [], refused: [] };
   const shapeOf = (t: string) => careerAskCanon(t) ?? t;
   const notAnAct = (t: string) => applyMention(shapeOf(t)) && !actShaped(shapeOf(t));
   // What was typed (the planner's apply step is handed it) is held to the same rule by its first words only: a compound task
   // that opens with another verb ("tailor my resume for X and apply") is the planner's, not a hedge.
-  if (hedgeOf(o.message) || (o.typed && hedgeOf(o.typed)) || notAnAct(o.message) || (o.typed && statementShaped(shapeOf(o.typed)))) {
+  if (hedgeOf(o.message) || (o.typed && hedgeOf(o.typed)) || pauseOf(said0) || notAnAct(o.message) || (o.typed && statementShaped(shapeOf(o.typed)))) {
     const r = messyAskFor({ message: o.typed ?? o.message, shortlist: o.shortlist });
     return r?.hedge ? await messyManyTurn(o, r) : null;
   }

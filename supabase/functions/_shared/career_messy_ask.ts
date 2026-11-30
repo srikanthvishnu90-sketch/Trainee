@@ -13,6 +13,8 @@
 // queues on it (it searches, shows and asks one question). Nothing the person said is silently dropped: every exclusion read
 // is named in the restatement.
 
+import { US_CITIES } from "./posting_place.ts";
+
 // ------------------------------------------------------------------------------------------------ tidy: texting to words
 // Texting spellings of the words a mass-apply ask is read by. Only these, and single slips of the long words below.
 const FIX: Record<string, string> = {
@@ -172,14 +174,15 @@ const PLACE_PREP = /\b(?:in|near|around|based\s+in|within|out\s+of)\s+((?:the\s+
 const VAGUE = /^(?:sketchy|shady|weird|bad|sus|suspicious|scammy|scams?|crappy|lame|low[- ]quality|boring|toxic|terrible|meh|questionable|random|spammy|fake|dodgy|cringe|mid|trash|garbage|bad\s+reviews?|low\s+paying|bad\s+pay|underpaid|cheap)$/;
 // A hedge (review of #901): "im thinking about applying to 50 ...", "considering applying to every ...", "i might apply ...":
 // said back and offered, never queued (G8, G6).
-export const HEDGE = /\b(?:i'?m|im|i\s+am|i\s+was|i'?ve\s+been|been|we'?re|we\s+are)\s+(?:thinking|considering|planning|debating|wondering|torn|tempted)\b|\bthinking\s+(?:about|of)\s+(?:applying|apply)|\bconsidering\s+(?:applying|apply)|\bplanning\s+(?:to|on)\s+(?:apply|applying)|\b(?:i|we)\s+(?:might|may|could)\s+(?:apply|applying)|\bmaybe\s+(?:i|we|i'?ll|ill|apply|applying)\b|\bwondering\s+(?:if|whether)\b|\bshould\s+i\b|\bnot\s+sure\s+(?:if|whether)\b/;
+export const HEDGE = /\b(?:i'?m|im|i\s+am|i\s+was|i'?ve\s+been|been|we'?re|we\s+are)\s+(?:thinking|considering|planning|debating|wondering|torn|tempted)\b|\bthinking\s+(?:about|of)\s+(?:applying|apply)|\bconsidering\s+(?:applying|apply)|\bplanning\s+(?:to|on)\s+(?:apply|applying)|\b(?:i|we)\s+(?:might|may|could)\s+(?:apply|applying)|\bmaybe\s+(?:i|we|i'?ll|ill|apply|applying)\b|\bwondering\s+(?:if|whether)\b|\bshould\s+i\b|\bnot\s+sure\b/;
 export const hedgeOf = (message: string) => HEDGE.test(tidyWords(message));
 // Architect decision (re-review of #901): an act-ask is IMPERATIVE-SHAPED, never a word list. After optional leading filler, the
 // first content word is an apply verb in its base form (apply, submit, send, or find/search ... and apply), with no first-person
 // subject or auxiliary before it. "can you apply ...", "pls aply ..." act; "im thinkin bout applying ...", "applying to 50 might
 // be good", "been meaning to apply", "i mite apply" are hedges or statements (said back and offered; nothing queued). HEDGE
 // stays as a second gate.
-const ACT_LEAD = /^(?:(?:ok(?:ay)?|k|pls|plz|please|lowkey|yo|hey|so|and|also|just|go|now|rn|then|alright|aight|go\s+ahead\s+and|can\s+(?:you|u)|could\s+(?:you|u)|would\s+(?:you|u)|will\s+(?:you|u))\b[\s,]*)+/;
+// Round 3 of #901 (should-fix): a yes, "let's", "i want you to", "help me" and the person's own "i want to" lead an act, too.
+const ACT_LEAD = /^(?:(?:ok(?:ay)?|k|yes|yeah|yea|yep|yup|sure|pls|plz|please|lowkey|yo|hey|so|and|also|just|go|now|rn|then|alright|aight|go\s+ahead\s+and|let'?s|can\s+(?:you|u)(?:\s+help\s+me)?|could\s+(?:you|u)(?:\s+help\s+me)?|would\s+(?:you|u)|will\s+(?:you|u)|(?:please\s+)?help\s+me|i\s+(?:want|need)\s+(?:you|u)\s+to|i'?d\s+like\s+(?:you|u)\s+to|i\s+would\s+like\s+(?:you|u)\s+to|i\s+want\s+to|i'?d\s+like\s+to|i\s+would\s+like\s+to|i\s+need\s+to)\b[\s,]*)+/;
 const ACT_VERB = /^(?:mass[\s-]+)?(?:apply|submit|send|shoot|fire\s+off|find|search|look\s+(?:for|up)|get\s+me|grab|pull\s+up)\b(?!\s*(?:ing|ed)\b)/;
 // Whether the message mentions applying at all (so a statement about it is a hedge, not someone else's turn).
 const APPLY_WORD = /\b(?:apply|applying|submit(?:ting)?|send(?:ing)?\s+(?:out\s+)?(?:my\s+)?(?:apps|applications|resumes?))\b/;
@@ -195,7 +198,16 @@ export function statementShaped(message: string): boolean {
   const t = tidyWords(message).replace(/^[^a-z0-9]+/, "").replace(ACT_LEAD, "");
   return APPLY_WORD.test(t) && STATEMENT_LEAD.test(t);
 }
-const BOUNDARY = /\b(?:don'?t|do\s+not|dont)\s+(?:do|actually|really)\b|\bjust\s+(?:explain\w*|asking|curious|wondering|thinking)\b|\brealistically\b|\bwhat\s+would\s+(?:that|it|this)\b|\bin\s+theory\b|\bhypothetical\w*\b|\bnot\s+yet\b|\bwait\b/;
+const BOUNDARY = /\b(?:don'?t|do\s+not|dont)\s+(?:do|actually|really)\b|\bjust\s+(?:explain\w*|asking|curious|wondering|thinking)\b|\brealistically\b|\bwhat\s+would\s+(?:that|it|this)\b|\bin\s+theory\b|\bhypothetical\w*\b/;
+// Round 3 of #901 (architect ruling 1): a cancel or a pause anywhere in the message is a boundary; nothing is queued.
+//   CANCEL: the ask is withdrawn: "..., nvm", "nah", "forget it", "cancel", "scratch that", "jk", "actually don't".
+//   PAUSE: the person wants to see first: "hold on", "wait", "lmk first", "not yet": the matches are shown with an offer.
+// A "don't" that starts a limit inside the ask ("don't include stripe") is an exclusion, not a cancel: only a "don't" that ends a
+// clause is one.
+export const CANCEL = /\b(?:nvm|nevermind|never\s+mind|nah|nope|forget\s+(?:it|that|about\s+it)|cancel(?:\s+(?:it|that))?|scratch\s+that|jk|just\s+kidding|(?:actually\s+)?(?:don'?t|do\s+not)(?=\s*(?:[.!,;]|$)))\b|\bactually\s+(?:don'?t|do\s+not)\b/;
+export const PAUSE = /\b(?:hold\s+(?:on|up|off)|wait(?:\s+(?:a\s+(?:sec|second|min|minute)|up))?|lmk\s+first|let\s+me\s+know\s+first|show\s+me\s+first|not\s+yet|before\s+you\s+(?:apply|send|submit))\b/;
+export const cancelOf = (message: string) => CANCEL.test(tidyWords(message));
+export const pauseOf = (message: string) => PAUSE.test(tidyWords(message));
 const QUESTIONISH = /^(?:how|what|where|when|why|which|should|is|are|am|do|does|did)\b/;
 const NOT_A_COMMAND = /\b(?:i|we)\s+(?:wouldn'?t|would\s+not|won'?t|shouldn'?t|don'?t|do\s+not|didn'?t|never)\s+(?:want\s+to\s+)?apply\b|\b(?:should|would)\s+(?:i|we)\b|\b(?:if|what\s+if|suppose|unless|whether|hypothetically)\b|\b(?:don'?t|do\s+not|never|stop)\s+(?:apply|applying|submit|send)\b/;
 
@@ -222,7 +234,9 @@ export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}
     if (t === b) break;
   }
   if (QUESTIONISH.test(t) || NOT_A_COMMAND.test(t)) return null;
-  const hedge = HEDGE.test(t) || !actShaped(raw);
+  if (CANCEL.test(tidyWords(raw))) return null;
+  const paused = PAUSE.test(tidyWords(raw));
+  const hedge = HEDGE.test(t) || paused || !actShaped(raw);
   // The apply verb, and what the ask is about (after it, or in "find X and apply to them").
   let body: string | null = null, n: number | null | undefined;
   const find = /^(?:find|search\s+for|search|look\s+for|look\s+up|get|grab|pull)\s+(?:me\s+)?(.+?)\s*,?\s+(?:and|then|and\s+then|n)\s+(?:mass\s+)?apply(?:\s+me)?(?:\s+(?:to|for))?\s*(?:(?:the\s+)?(?:top|first|best)\s+(\d{1,3}|\w+)(?:\s+(?:ones?|of\s+them))?|all(?:\s+of)?(?:\s+(?:them|em|those))?|them(?:\s+all)?|em|every\s+one(?:\s+of\s+them)?|each(?:\s+one)?(?:\s+of\s+them)?|those)?(?=$|,|\s+(?:but|except|skip|no|not|and|then|also|plus)\b)(.*)$/.exec(t);
@@ -230,13 +244,14 @@ export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}
     body = `${find[1]}${find[3] ?? ""}`;
     if (find[2]) n = /^\d+$/.test(find[2]) ? Number(find[2]) : NUM_WORDS[find[2]] ?? undefined;
   } else {
-    const v = /\b(?:mass\s+)?(?:apply|applying)(?:\s+me)?(?:\s+(?:to|for|at))?\s+(.+)$|\b(?:send|shoot|fire|submit)\s+(?:out\s+)?(?:my\s+)?(?:apps|applications|resumes?)\s+(?:out\s+)?(?:to|for|at)\s+(.+)$/.exec(t);
+    // "apply button broken, apply to 20 ...": the apply that takes "to" / "for" is the ask; "apply" as a noun is not.
+    const v = /\b(?:mass\s+)?(?:apply|applying)(?:\s+me)?\s+(?:to|for)\s+(.+)$/.exec(t) ?? /\b(?:mass\s+)?(?:apply|applying)(?:\s+me)?(?:\s+(?:to|for|at))?\s+(.+)$|\b(?:send|shoot|fire|submit)\s+(?:out\s+)?(?:my\s+)?(?:apps|applications|resumes?)\s+(?:out\s+)?(?:to|for|at)\s+(.+)$/.exec(t);
     if (!v) return null;
     const before = t.slice(0, v.index);
     if (/\b(?:don'?t|do\s+not|never|not|no)\s*$/.test(before)) return null;
     body = v[1] ?? v[2];
     // A limit said before the ask ("don't include stripe, apply to ..."): read with the rest.
-    if (EXCL_HEAD.test(` ${before}`)) body = `${body}, ${before.replace(/[\s,]+$/, "")}`;
+    if (/^\s*(?:but\s+)?(?:no|not|skip|except|excluding|exclude|without|avoid|minus|(?:don'?t|do\s+not)\s+(?:include|do|apply\s+to|want))\b/.test(before) && !/\bsure\b/.test(before)) body = `${body}, ${before.replace(/[\s,]+$/, "")}`;
   }
   if (!body) return null;
   // "20 more like those" is about what was shown before: the thread's reader, not a new search.
@@ -245,7 +260,8 @@ export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}
   const also: string[] = [];
   const oa = OTHER_ASK.exec(body);
   if (oa) { also.push(body.slice(oa.index + oa[0].length).trim()); body = body.slice(0, oa.index); }
-  let b = ` ${body} `;
+  // A pause ("hold on", "lmk first") is the reply's to honour, never a limit or a place.
+  let b = ` ${body.replace(new RegExp(PAUSE.source, "g"), " ").replace(/\s*,\s*(?=,|$)/g, "")} `;
   const cut = (re: RegExp) => { const m = re.exec(b); if (m) b = `${b.slice(0, m.index)} ${b.slice(m.index + m[0].length)}`.replace(/\s+/g, " "); return m; };
   // Sponsorship, a fit limit, and the "only new ones" form of skipping what they applied to.
   const sponsor = !!cut(/\s*,?\s*\b(?:(?:that|which|who|where)\s+(?:will\s+|can\s+|do\s+|does\s+|would\s+|actually\s+)?(?:offer\s+|offers\s+|provide\s+|provides\s+|give\s+)?)?(?:(?:with|w|offering|need|needs|needing|i\s+need|require|requiring)\s+(?:a\s+)?)?(?:visa\s+|h-?1-?b\s+|work\s+visa\s+)?(?:sponsor(?:s|ship|ing)?|h-?1-?bs?|visa(?:s)?\s+(?:friendly|ok))(?:\s+(?:visas?|h-?1-?bs?|available|ok|friendly|for\s+(?:me|visas?)|me))?\b/);
@@ -314,13 +330,23 @@ export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}
   if (list) return { n: n ?? null, role: "", places: [], sponsor, qualify, skipEmployers, skipApplied, skipTitles, skipPlaces: skipPlacesOut, kinds, unread, also, list: true, canon: "", ...(hedge ? { hedge: true } : {}) };
   // The places: after "in" / "near", and any known place said alone ("da jobs chi", "remote swe roles").
   const places: { key: string; name: string }[] = [];
+  const unreadPlace: string[] = [];
   const pm = PLACE_PREP.exec(rest);
   if (pm) {
     // "Austin, TX" and "Washington, D.C." are one place: the comma before a state code is not a list.
-    const parts = listOf(pm[1].replace(/,\s*(d\.?c\.?|[a-z]{2})(?=\s|$|,)/g, "§$1")).map((x) => x.replace(/§/g, ", "));
+    // ("chi, or boston" is two places: "or" here is the word, never Oregon; review of #901 round 3.)
+    const parts = listOf(pm[1].replace(/,\s*(?!(?:or|in|me|ok|so|no|hi)\b)(d\.?c\.?|[a-z]{2})(?=\s|$|,)/g, "§$1")).map((x) => x.replace(/§/g, ", "));
     const read = parts.map(placeOf);
     // An unknown place after "in" is still searched by its own words, and said back so a misread shows.
-    parts.forEach((p, i) => { if (read[i]) places.push(read[i]!); else if (/^[a-z][a-z .'-]{1,30}$/.test(p) && !ROLE_NOUN.test(p)) places.push({ key: p, name: title(p) }); });
+    // Round 3 of #901 (architect ruling 2): only the first place may be one this reader does not know; every place after it must
+    // be a known one (a US city, a state, remote), or it is not a place: a clause it can't read ("chi, for real"), asked.
+    const known = (p: string) => read[parts.indexOf(p)] ?? (US_CITIES.has(p) ? { key: p, name: title(p) } : null);
+    parts.forEach((p, i) => {
+      const k = known(p);
+      if (k) places.push(k);
+      else if (i === 0 && /^[a-z][a-z .'-]{1,30}$/.test(p) && !ROLE_NOUN.test(p)) places.push({ key: p, name: title(p) });
+      else if (i > 0 && !/^(?:asap|pls|please|rn|now|thx|thanks|ty|lol|fr|tho|though|today|tmrw|tomorrow)$/.test(p)) unreadPlace.push(p);
+    });
     rest = `${rest.slice(0, pm.index)} ${rest.slice(pm.index + pm[0].length)}`;
   }
   for (const [re, key, name] of PLACES) {
@@ -347,6 +373,7 @@ export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}
   // "at <company>" is the clean reader's company filter ("top 5 swe internships at google"): its turn, not this one.
   if (/\bat\s+[a-z]/.test(role)) return null;
   if (!ROLE_NOUN.test(role)) role = `${role} roles`.trim();
+  for (const p of unreadPlace) unread.push(p);
   const placeWords = places.filter((p) => p.key !== "remote").map((p) => p.key);
   const canon = `apply to ${n ? n : "every"} ${places.some((p) => p.key === "remote") ? "remote " : ""}${role}${placeWords.length ? ` in ${placeWords.join(" or ")}` : ""}${sponsor ? " that sponsor" : ""}`;
   return { n: n ?? null, role, places, sponsor, qualify, skipEmployers: [...new Set(skipEmployers)], skipApplied, skipTitles: [...new Set(skipTitles)], skipPlaces: [...new Set(skipPlacesOut)], kinds: [...new Set(kinds)], unread, also, list: false, canon, ...(hedge ? { hedge: true } : {}) };

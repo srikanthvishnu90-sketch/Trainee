@@ -424,6 +424,9 @@ const decoded = (t: string) => t.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, e: str
 const PAY_FIELD = /^(?:pay|base pay|pay range|salary|salary range|compensation|wage|hourly rate|rate)\s*:\s*\S/i;
 const PAY_HEAD = /^(?:pay|base pay|pay range|salary|salary range|compensation|wage|hourly rate)\s*:?$/i;
 const MONEY = /(?:[$€£]\s?\d|\d\s?(?:usd|eur|gbp)\b)/i;
+// How many roles a title or heading names: its part before " at " cut at "and", "&", "/" and commas, each part with a role noun.
+const ROLE_NOUN = /(?<![\p{L}])(?:analysts?|engineers?|interns?|internships?|developers?|managers?|scientists?|designers?|associates?|coordinators?|specialists?|consultants?|accountants?|administrators?|assistants?|directors?|leads?|architects?|technicians?|representatives?|officers?|researchers?|strategists?|planners?|writers?|editors?)(?![\p{L}])/iu;
+const rolesIn = (t: string) => t.split(/\s+at\s+/i)[0].split(/\s*(?:\band\b|&|\/|,|\+)\s*/i).filter((x) => ROLE_NOUN.test(x)).length;
 const nameRe = (n: string) => new RegExp(`(?<![\\p{L}\\p{N}])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu");
 const clip = (t: string, n: number) => t.length > n ? `${t.slice(0, n - 1)}…` : t;
 // The end of a long text is what leads into the next unit: it is kept, and the start is cut.
@@ -578,13 +581,24 @@ export function indexPages(pages: { text: string; title?: string; url?: string; 
     // Senior Data Analysts in New York." would pin the pay on them), and never with a title that carries a money figure of its own.
     // A "Pay range" heading over a figure line is the same field. With no title line on the page, nothing is joined. The judge still
     // decides what the unit states.
-    const titleLine = raw.find((x) => title && squash(x.text).toLowerCase() === squash(title).toLowerCase() && !MONEY.test(x.text))?.text ?? null;
-    if (titleLine) for (let k = 0; k < raw.length; k++) {
+    // Re-review of #939 (a title "Analyst and Senior Analyst openings" would lend $28 to the senior role; a "Careers" listing with two
+    // pay fields would lose which figure is whose): the title is joined only when the page has exactly one pay field and the title
+    // names exactly one role. Otherwise a field is joined to the role title directly above it, when that line is one; else to nothing.
+    const fieldAt = (k: number): { field: string; above: number } | null => {
       const u = raw[k], b = k > 0 ? raw[k - 1] : null;
-      if (u.bullet || u.note || u.header || u.text.length > 80) continue;
-      const field = PAY_FIELD.test(u.text) && MONEY.test(u.text) ? u.text
-        : b && PAY_HEAD.test(b.text) && b.line !== u.line && MONEY.test(u.text) && !/[\p{L}]{4,}/u.test(u.text.replace(/\b(?:usd|per|hour|hourly|year|yearly|annually|annual|month|week|plus|bonus|equity)\b/gi, "")) ? `${b.text.replace(/:\s*$/, "")}: ${u.text}` : null;
-      if (field) raw[k] = { ...u, text: `${titleLine}: ${field}` };
+      if (u.bullet || u.note || u.header || u.text.length > 80) return null;
+      if (PAY_FIELD.test(u.text) && MONEY.test(u.text)) return { field: u.text, above: k - 1 };
+      if (b && PAY_HEAD.test(b.text) && b.line !== u.line && MONEY.test(u.text) && !/[\p{L}]{4,}/u.test(u.text.replace(/\b(?:usd|per|hour|hourly|year|yearly|annually|annual|month|week|plus|bonus|equity)\b/gi, ""))) return { field: `${b.text.replace(/:\s*$/, "")}: ${u.text}`, above: k - 2 };
+      return null;
+    };
+    const fields = raw.map((_, k) => ({ k, f: fieldAt(k) })).filter((x) => x.f) as { k: number; f: { field: string; above: number } }[];
+    const titleLine = raw.find((x) => title && squash(x.text).toLowerCase() === squash(title).toLowerCase() && !MONEY.test(x.text))?.text ?? null;
+    const titleOne = !!titleLine && rolesIn(titleLine) === 1;
+    for (const { k, f } of fields) {
+      const above = f.above >= 0 ? raw[f.above] : null;
+      const head = above && !above.bullet && !above.note && !MONEY.test(above.text) && !/[.!?]$/.test(above.text) && above.text.split(/\s+/).length <= 12 && rolesIn(above.text) === 1 ? above.text : null;
+      const subject = fields.length === 1 && titleOne ? titleLine : head && head !== titleLine ? head : null;
+      if (subject) raw[k] = { ...raw[k], text: `${subject}: ${f.field}` };
     }
     const top = raw.slice(0, 2).map((x) => x.text);
     const notes = raw.map((x, k) => ({ x, k })).filter(({ x }) => QUALIFIES.test(x.text) || DATE_LINE.test(x.text) || x.note);

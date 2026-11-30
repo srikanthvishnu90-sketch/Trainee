@@ -107,7 +107,7 @@ export function researchFirst(reply: string, o: { found: boolean }): string {
   // (review of #939: nothing moves when research kept no answer, since the status line may then be the reply's point; and a
   // clarification of what was asked, "Did you mean ...?", stays first)
   if (!o.found) return reply;
-  const lead = (s: string) => !/(?<![\p{L}])did\s+you\s+mean(?![\p{L}])/iu.test(s) && (NOT_SENT_LINE.test(s) || EMPTY_SEARCH_LINE.test(s) || /\?["”)]?$/.test(s) || /^https?:\/\/\S+$/.test(s));
+  const lead = (s: string) => !/(?<![\p{L}])(?:did|do)\s+you\s+mean(?![\p{L}])/iu.test(s) && (NOT_SENT_LINE.test(s) || EMPTY_SEARCH_LINE.test(s) || /\?["”)]?$/.test(s) || /^https?:\/\/\S+$/.test(s));
   while (paras.length) {
     const first = paras[0].split("\n"), sents = first[0].split(/(?<=[.!?])\s+(?=\S)/);
     if (!sents.length || !lead(sents[0].trim())) break;

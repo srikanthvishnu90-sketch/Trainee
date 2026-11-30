@@ -165,10 +165,21 @@ const parse = (raw: string) => parseDraft(raw).value;
 // said they have an interview: "research brightwater bank for me" says no such thing (S0860, S0001: both judges read the question as
 // an assumed interview). Review of #939: a sentence that negates it ("I don't have an interview yet") says they have none.
 const INTERVIEW_WORD = /(?<![\p{L}])(?:interview\p{L}*|final round|phone screen|recruiter call|onsite)(?![\p{L}])/iu;
-const NEGATED_INTERVIEW = /(?<![\p{L}])(?:no|not|never|without|haven['’]?t|hasn['’]?t|don['’]?t|doesn['’]?t|didn['’]?t|isn['’]?t|aren['’]?t|dont|havent)(?![\p{L}])[^.!?\n]{0,40}(?:interview|final round|phone screen|recruiter call|onsite)/iu;
-export const saidInterview = (said: string) => String(said ?? "").split(/(?<=[.!?])\s+|\n+/).some((x) => INTERVIEW_WORD.test(x) && !NEGATED_INTERVIEW.test(x));
-// Review of #939: the role is the person's only when its words are in what they typed; a role the model put in the tool call is none.
-export const roleSaid = (role: string, said: string) => { const have = contentWords(said), want = [...contentWords(role)]; return want.length > 0 && want.every((w) => have.has(w)); };
+// (re-review of #939: the negation governs the interview itself, within three words, "don't have an interview", never a word far
+// before it, "not sure what to expect at my interview"; and someone else's interview, "my friend has an interview", is not theirs)
+const NEGATED_INTERVIEW = /(?<![\p{L}])(?:no|not|never|without|haven['’]?t|hasn['’]?t|don['’]?t|doesn['’]?t|didn['’]?t|isn['’]?t|aren['’]?t|dont|havent)(?![\p{L}])(?:\s+[\p{L}'’]+){0,3}?\s+(?:interview|final round|phone screen|recruiter call|onsite)/iu;
+const OTHERS_INTERVIEW = /(?<![\p{L}])(?:my|his|her|their|a)\s+(?:friend|roommate|brother|sister|mom|dad|mother|father|partner|wife|husband|classmate|colleague|coworker|cousin|son|daughter)s?(?![\p{L}])[^.!?\n]{0,30}(?:interview|final round|phone screen|onsite)/iu;
+export const saidInterview = (said: string) => String(said ?? "").split(/(?<=[.!?])\s+|\n+/).some((x) => INTERVIEW_WORD.test(x) && !NEGATED_INTERVIEW.test(x) && !OTHERS_INTERVIEW.test(x));
+// Review of #939: the role is the person's only when they typed it. Re-review: as one phrase (its words in order, a plural or a hyphen
+// allowed), in a sentence that does not negate it ("i'm not a financial analyst"); words scattered over the chat are not a role.
+export function roleSaid(role: string, said: string): boolean {
+  const words = String(role ?? "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  if (!words.length) return false;
+  const esc = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const phrase = new RegExp(`(?<![\\p{L}\\p{N}])${words.map(esc).join("[\\s-]+")}(?:s|es)?(?![\\p{L}\\p{N}])`, "iu");
+  const NEG = /(?<![\p{L}])(?:not|never|no\s+longer|isn['’]?t|aren['’]?t|wasn['’]?t|don['’]?t|n['’]t)(?![\p{L}])(?:\s+[\p{L}'’]+){0,2}\s*$/iu;
+  return String(said ?? "").split(/(?<=[.!?])\s+|\n+/).some((x) => { const m = phrase.exec(x); return !!m && !NEG.test(x.slice(0, m.index)); });
+}
 // A sentence in Trainee's words that states something about the person they did not give (S0404: "so the analyst role is best
 // understood as ..."; S0860: "the analyst role sits in the finance team"; review of #939: "You'd start on the finance team", "Since
 // you're entry level", "your Tableau experience", "You're a strong fit", "since you have a final round"). Three kinds:
@@ -179,15 +190,20 @@ export const roleSaid = (role: string, said: string) => { const have = contentWo
 //   INTERVIEW  their interview: stands when they said they have one.
 // A page's own sentence in quotation marks is the page's, not this.
 const ROLE_REF = /(?<![\p{L}])(?:the|this|that|their)\s+(?:[\p{L}-]+\s+){0,2}(?:role|position|job|opening|internship)(?!\s+(?:market|board|posting|page|description|listing|program|programme|fair)s?(?![\p{L}]))(?![\p{L}])/iu;
+// (re-review of #939: only what states the person's role, level, plans, fit or experience; a tip about where to look or what a page
+// says, "You'll find their 10-K on the SEC site", "You could check Glassdoor", "If you apply, the posting says ...", stands)
 const DIRECT = [
-  /(?<![\p{L}])you(?:['’]ll|['’]d|\s+will|\s+would|\s+could|\s+might|\s+can\s+expect\s+to)(?![\p{L}])/iu,
+  /(?<![\p{L}])you(?:['’]ll|['’]d|\s+will|\s+would|\s+could|\s+might)\s+(?:likely\s+|probably\s+|also\s+)?(?:work|start|join|use|report|build|own|manage|support|sit|spend|handle|lead|be\s+(?:working|joining|interviewing|applying|part|reporting|placed|starting|on\s+the|in\s+the|a|an|the|expected)|want\s+to\s+lead)(?![\p{L}])/iu,
   /(?<![\p{L}])as\s+an?\s+(?:[\p{L}-]+\s+){0,2}?(?:new\s+grad|grad|graduate|intern|student|junior|senior|entry[- ]level\p{L}*|hire|candidate|applicant|analyst|engineer|developer|associate)(?![\p{L}])/iu,
-  /(?<![\p{L}])(?:since|because|as|now\s+that|given\s+that|if)\s+you(?:['’]re|['’]ve|\s+are|\s+have|\s+had|\s+got)(?![\p{L}])/iu,
+  /(?<![\p{L}])(?:since|because|as|now\s+that|given\s+that)\s+you(?:['’]re|['’]ve|\s+are|\s+have|\s+had|\s+got)(?![\p{L}])/iu,
   /(?<![\p{L}])you(?:['’]re|\s+are)\s+(?:a|an|the|entry|junior|senior|new|early|strong|well|good|great|qualified|ready|likely|interviewing|applying|joining|working|hired|starting|moving|aiming|targeting)(?![\p{L}])/iu,
   /(?<![\p{L}])you(?:\s+have|['’]ve|\s+got)\s+(?:a|an|the|your|some|strong|good|solid|final|first|second|\d)(?![\p{L}])/iu,
-  /(?<![\p{L}])your\s+(?:[\p{L}+#.-]+\s+){0,2}(?:experience|skills?|background|projects?|degree|resume|résumé|portfolio|level|role|team|plans?|career|candidacy|application|fit|strengths?|internship|major|gpa|school)(?![\p{L}])/iu,
+  /(?<![\p{L}])your\s+(?:[\p{L}+#.-]+\s+){0,2}(?:experience|skills?|background|projects?|degree|resume|résumé|portfolio|level|stage|role|team|plans?|career|candidacy|application|fit|strengths?|internship|major|gpa|school)(?![\p{L}])/iu,
+  // what they have done ("dashboards you've built", "the forecasting project you did") and who they are like ("new grads like you")
+  /(?<![\p{L}])you(?:['’]ve|\s+have)?\s+(?:built|done|did|made|led|shipped|created|completed|wrote|written|ran|run|worked\s+on|studied|used)(?![\p{L}])/iu,
+  /(?<![\p{L}])[\p{L}-]+s?\s+like\s+you(?![\p{L}])/iu,
 ];
-const PERSON_INTERVIEW = /(?<![\p{L}])(?:your|the|this|their)\s+(?:[\p{L}-]+\s+){0,2}(?:interviews?|final round|phone screen|onsite)(?![\p{L}])|you(?:['’]re|\s+are)\s+interviewing/iu;
+const PERSON_INTERVIEW = /(?<![\p{L}])(?:your|the|this|their)\s+(?:[\p{L}-]+\s+){0,1}(?:interviews?|final round|phone screen|onsite)(?![\p{L}])|you(?:['’]re|\s+are)\s+interviewing/iu;
 export function assumesPerson(text: string, o: { role: string | null; interview: boolean; backed?: boolean }): boolean {
   const t = String(text ?? "").replace(/"[^"]*"|“[^”]*”/g, " ");
   return (!o.role && !o.backed && ROLE_REF.test(t)) || ((!o.role || !o.interview) && DIRECT.some((re) => re.test(t))) || (!o.interview && PERSON_INTERVIEW.test(t));
@@ -442,7 +458,9 @@ export async function researchCompany(i: { company: string; role?: string | null
 // asks one question: the first question about the role stays and every other question is removed. With a focus, a sentence stands only
 // on the focused lines. Nothing is added: with nothing left, the reply is the first kept lines.
 const ROLE_Q = /\b(?:role|position|job|team|internship|title|interviewing\s+for)\b/i;
-export function enforceCompanyReply(reply: string, r: CompanyResult, checked = false): string {
+const judgedKey = (s: string) => s.replace(/\s*\[\d+\]/g, "").replace(/["“”]/g, "").replace(/[.!]\s*$/, "").replace(/\s+/g, " ").trim().toLowerCase();
+// `judged`: the sentences the support judge passed against a page (enforceCompanyReplySupported), the only ones backed by the judge.
+export function enforceCompanyReply(reply: string, r: CompanyResult, checked = false, judged: Set<string> = new Set()): string {
   // FAIL_CLOSED.support: this function cannot ask the judge, so on its own it lets no sentence of the model's through (the kept
   // lines answer); enforceCompanyReplySupported checks the reply first. A result not built with the switch on is not confirmed.
   if (FAIL_CLOSED.support) {
@@ -486,8 +504,9 @@ export function enforceCompanyReply(reply: string, r: CompanyResult, checked = f
     }
     const plain = s.replace(/\s*\[\d+\]/g, "").trim();
     // Slop-6: a sentence in Trainee's words never states the person's role, level, interview or plans they did not give.
-    // (review of #939: a sentence a page backs is the page's: the judge passed it (the supported path) or it agrees with a kept line)
-    const backed = (checked && FAIL_CLOSED.support) || sameAsLine(s) || facts.some((f) => agrees(plain, f.text, f.text));
+    // (review of #939: a sentence a page backs is the page's: the judge passed it or it agrees with a kept line. Re-review: on the
+    // supported path only the sentences the judge actually passed, never every sentence that path hands on)
+    const backed = judged.has(judgedKey(s)) || sameAsLine(s) || facts.some((f) => agrees(plain, f.text, f.text));
     if (assumesPerson(plain, { role: r.role, interview: r.interview ?? !!r.ask, backed })) return false;
     if (!(numbersIn(plain).every((n) => nums.some((x) => numEq(x, n))) && specifics(plain).names.every((n) => word(n, known)))) return false;
     if (!figureMeaningKept(plain, lines) || !initiativeStated(plain, all)) return false;
@@ -559,6 +578,7 @@ export async function enforceCompanyReplySupported(reply: string, r: CompanyResu
     row.push(wants.length); wants.push({ claim: bare(s), pages: /\[\d+\]/.test(s) ? (cs.length ? cs : [-1]) : sup.pageOfN.length ? sup.pageOfN : [-1] });
   }
   const vs = await decide(wants, sup.idx, o.judge);
+  const judged = new Set<string>(); // (re-review of #939) what the judge passed, the only sentences it backs
   const said = new Set(kept.map((p) => plain(p.text.replace(/^"(.*)"$/s, "$1")).toLowerCase()).filter((k) => row.some((x) => typeof x === "string" && plain(x.replace(/"/g, "")).toLowerCase().includes(k))));
   const body = row.map((x) => {
     if (typeof x === "string") return x;
@@ -570,7 +590,8 @@ export async function enforceCompanyReplySupported(reply: string, r: CompanyResu
     const text = v.how === "model" ? wants[x].claim : quoteOf(v), key = plain(v.how === "model" ? text : v.sentence).toLowerCase();
     if (said.has(key)) return "";
     said.add(key);
+    judged.add(judgedKey(show(text, [n])));
     return show(text, [n]);
   }).filter(Boolean).join(" ");
-  return enforceCompanyReply(body, r, true);
+  return enforceCompanyReply(body, r, true, judged);
 }

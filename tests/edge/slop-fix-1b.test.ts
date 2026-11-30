@@ -105,7 +105,8 @@ Deno.test("1b-2 with a PDF delivered, only the clause naming it is exempt: the p
 // ---- 3 ----
 const SAID = "Your tailored resume for Stripe — the PDF is attached to this message.\nIt uses only your confirmed facts.";
 Deno.test("1b-3 the writer's check accepts truthful document wording on a document turn, and still refuses a page/doc claim beside it", () => {
-  const facts = factsForTurn({ reply: SAID, intent: "career_document_delivery", resultStatus: "prepared" });
+  // Ruling on #929: the exemption keys on the documents actually delivered (documents: 1), not on the text of code's reply.
+  const facts = factsForTurn({ reply: SAID, intent: "career_document_delivery", resultStatus: "prepared", documents: 1 });
   eq(factCheck("Your tailored Stripe resume PDF is attached.", facts, "send me my stripe resume").filter((x) => /File/.test(x)), []);
   ok(factCheck("Your tailored Stripe resume PDF is attached, and your prep page is ready.", facts, "send me my stripe resume").some((x) => /File/.test(x)));
   // Not a document turn: the same words claim a document nothing delivered.
@@ -113,7 +114,7 @@ Deno.test("1b-3 the writer's check accepts truthful document wording on a docume
   ok(factCheck("Your tailored Stripe resume PDF is attached.", plain, "send me my stripe resume").some((x) => /File/.test(x)));
 });
 Deno.test("1b-3b writeReply serves the truthful document wording on a document turn", async () => {
-  const w = await writeReply({ on: true, message: "send me my stripe resume", facts: factsForTurn({ reply: SAID, intent: "career_document_delivery", resultStatus: "prepared" }),
+  const w = await writeReply({ on: true, message: "send me my stripe resume", facts: factsForTurn({ reply: SAID, intent: "career_document_delivery", resultStatus: "prepared", documents: 1 }),
     model: async () => ({ content: [{ type: "text", text: "Your tailored Stripe resume PDF is attached. It uses only your confirmed facts." }], stop_reason: "end_turn" }) });
   ok(!w.rejected.some((x) => /File/.test(x)), JSON.stringify(w.rejected));
 });

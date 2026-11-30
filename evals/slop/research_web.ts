@@ -16,6 +16,7 @@
 // Content: each posting page restates its posting (title, place, pay as listed, description). Each company page is short,
 // invented for this fictional world, and states only what an employer's own about page would; no real company is described.
 import type { WebSearchResult } from "../../supabase/functions/_shared/model_gateway.ts";
+import { US_CITIES } from "../../supabase/functions/_shared/posting_place.ts";
 
 export type WorldPosting = { company: string; title: string; location: string; pay?: string | null; url: string; description?: string };
 type Page = { url: string; title: string; body: string[]; words: string[]; posting: boolean };
@@ -66,19 +67,28 @@ function queriesOf(text: string): string[] {
   const m = /Search the web for:\s*([\s\S]*?)\.\s*Quote the passages/.exec(text);
   return (m ? m[1] : text).split(/\(\d\)\s*/).map((q) => q.trim()).filter(Boolean);
 }
-const PAY = new Set(["pay", "salary", "salaries", "wage", "wages", "make", "earn", "compensation", "rate", "range", "normal", "good", "70k"]);
-const ROLE = ["data", "analyst", "engineer", "product", "financial", "marketing", "coordinator", "software", "intern", "policy"];
-const PLACES = ["chicago", "seattle", "houston", "austin", "york", "washington", "remote"];
-// A page is found when a query names its company, or (a posting page) when a pay query names its role words and no other place.
+// Pay is read from pay words or a money amount ("$30", "95k", "85,000"); roles are the words of the pages' own titles, and a
+// place the query names (a US city in production's place list, or remote) must be the posting's.
+const PAY = new Set(["pay", "paid", "salary", "salaries", "wage", "wages", "earn", "earns", "earning", "earnings", "compensation", "income", "hourly"]);
+const MONEY = /^\$?\d[\d,]*(?:\.\d+)?k?$/;
+const TITLE_STOP = new Set(["at", "of", "the", "and", "a", "an", "about", "us", "games"]);
+const placesIn = (q: string) => {
+  const t = ` ${wordsOf(q).join(" ")} `;
+  return [...US_CITIES].filter((c) => t.includes(` ${c} `)).concat(/ remote /.test(t) ? ["remote"] : []);
+};
+// A page is found when a query names its company, or (a posting page) when a pay query names role words its title has, and every
+// place the query names is the posting's.
 export function fixtureHits(pages: Page[], text: string): Page[] {
+  const roleWords = new Set(pages.filter((p) => p.posting).flatMap((p) => wordsOf(p.title.split(" at ")[0])).filter((w) => !TITLE_STOP.has(w)));
   const scored = new Map<string, number>();
   for (const q of queriesOf(text)) {
     const w = new Set(wordsOf(q).flatMap((x) => x.length > 3 && x.endsWith("s") ? [x, x.slice(0, -1)] : [x]));
-    const role = ROLE.filter((x) => w.has(x)), pay = [...w].some((x) => PAY.has(x));
+    const pay = [...w].some((x) => PAY.has(x)) || String(q).split(/\s+/).some((x) => MONEY.test(x.replace(/[^\d$,.k]/gi, "")) && /\d/.test(x));
+    const role = [...w].filter((x) => roleWords.has(x)), places = placesIn(q);
     for (const p of pages) {
       const named = nameWords(p.title.replace(/^About /, "").split(" at ").pop()!).filter((x) => w.has(x)).length;
-      const roleHit = p.posting && pay && role.length > 0 && role.every((x) => p.words.includes(x))
-        && !PLACES.some((x) => w.has(x) && !p.words.includes(x));
+      const loc = ` ${wordsOf(p.title + " " + p.body[0]).join(" ")} `;
+      const roleHit = p.posting && pay && role.length > 0 && role.every((x) => p.words.includes(x)) && places.every((c) => loc.includes(` ${c} `));
       const score = named * 10 + (roleHit ? 3 : 0);
       if (score > 0) scored.set(p.url, Math.max(scored.get(p.url) ?? 0, score));
     }

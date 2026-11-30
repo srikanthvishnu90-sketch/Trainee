@@ -452,6 +452,7 @@ export function careerTools(deps: {
       const company = String(i.company ?? "").trim(), role = String(i.role ?? "").trim() || null, q = String(i.question ?? c.turn?.message ?? "");
       const r = await researchCompany({ company, role, question: q, focus: (FOCI as readonly string[]).includes(String(i.focus)) ? i.focus as Focus : "all", format: i.format === "inline" ? "inline" : "file", audience: i.audience ? String(i.audience) : null, now: c.now,
         facts: confirmed(profileOf(c).facts || []).map(factText), // the person's side of the brief: confirmed facts only (D-007)
+        said: c.turn?.typed ?? c.turn?.message ?? q, // Slop-6: what the person typed, for what the brief may say of their side
         deps: deps.market!, fileLinks: c.turn ? (c.turn.fileLinks ??= []) : undefined,
         plan: { queries: list(i.queries).slice(0, 3).concat(list(i.queries).length ? [] : [`${company} ${role ?? ""}`.trim()]), companies: company ? [company] : [], sites: list(i.sites) } });
       deps.market!.onResult?.(r);

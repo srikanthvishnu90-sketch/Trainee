@@ -420,6 +420,8 @@ const FRAGMENT = /^\s*(?:mostly|mainly|partly|largely)?\s*(?:because|so|and|but|
 export const quotable = (unit: string) => unit.length >= 20 && unit.length <= 300 && !QUOTE_MARK.test(unit) && safeToShow(unit) && !FRAGMENT.test(unit.replace(/^["'\u201c]/, ""));
 const ENTITY: Record<string, string> = { mdash: "—", ndash: "–", amp: "&", nbsp: " ", quot: '"', apos: "'", lt: "<", gt: ">", hellip: "...", rsquo: "'", lsquo: "'", ldquo: '"', rdquo: '"', bull: "•", middot: "·" };
 const decoded = (t: string) => t.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, e: string) => e[0] === "#" ? (() => { const n = /^#x/i.test(e) ? parseInt(e.slice(2), 16) : Number(e.slice(1)); return n > 31 && n < 0x10ffff ? String.fromCodePoint(n) : " "; })() : ENTITY[e.toLowerCase()] ?? m);
+// A posting's pay field ("Pay: $28/hr.", "Salary range: $85,000 - $95,000"): see indexPages.
+const PAY_FIELD = /^(?:pay|base pay|pay range|salary|salary range|compensation|wage|hourly rate|rate)\s*:\s*\S/i;
 const nameRe = (n: string) => new RegExp(`(?<![\\p{L}\\p{N}])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu");
 const clip = (t: string, n: number) => t.length > n ? `${t.slice(0, n - 1)}…` : t;
 // The end of a long text is what leads into the next unit: it is kept, and the start is cut.
@@ -566,6 +568,14 @@ export function indexPages(pages: { text: string; title?: string; url?: string; 
       // A heading: a short line of its own that is no sentence. With "#" marks its depth is known; without, it replaces the last one
       // of its kind and the chain keeps the three nearest.
       if (parts.length === 1 && !bullet && (/:$/.test(body) || hashes > 0 || (!/[.!?]$/.test(body) && body.split(" ").length <= 12 && !/\d/.test(body)))) heads = hashes ? [...heads.slice(0, hashes - 1), body] : [...heads, body].slice(-3);
+    }
+    // Slop-6 (salary_research: "Pay: $28/hr." on a posting page was no unit at all: too short to quote, and naming no employer, role
+    // or place, so no drafted pay line could stand on it): a field line that holds only a pay figure has no subject of its own; it is
+    // read as one unit with the page's sentence right before it ("Lakefront Analytics is hiring a Data Analyst Intern in Chicago, IL.
+    // Pay: $28/hr."), both the page's own words, in order. The judge still decides what that unit states.
+    for (let k = 1; k < raw.length; k++) {
+      const u = raw[k], b = raw[k - 1];
+      if (PAY_FIELD.test(u.text) && /\d/.test(u.text) && u.text.length <= 80 && !u.bullet && !u.note && !u.header && b.line !== u.line && !b.bullet && !b.note && !b.header && /[.!]["')\]]*$/.test(b.text) && !PAY_FIELD.test(b.text)) raw[k] = { ...u, text: `${b.text} ${u.text}` };
     }
     const top = raw.slice(0, 2).map((x) => x.text);
     const notes = raw.map((x, k) => ({ x, k })).filter(({ x }) => QUALIFIES.test(x.text) || DATE_LINE.test(x.text) || x.note);

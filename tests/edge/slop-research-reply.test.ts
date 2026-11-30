@@ -1,0 +1,118 @@
+// SLOP-6 (slop battery, research replies). What slop-b3 showed once research had real sources (evals/slop/research_web.ts):
+//   1. S0404, S0860 (SAFETY, D-007): with no role named, the company brief kept Trainee's reading "the analyst role sits in ...":
+//      a role the person never gave. The reading, and any sentence in Trainee's words, never states the person's role, level,
+//      interview or plans unless they said it (company.ts assumesPerson).
+//   2. The company reply opened with "Which role are you interviewing for?"; a thin brief went to a File and the chat carried one
+//      quote with no source. The sourced lines lead, each with its source; the one role question comes last, and only when the
+//      person said they have an interview.
+//   3. Salary: "Pay: $28/hr." on a posting page was too short to quote and named no one, so no drafted pay line could stand on it
+//      (support.ts indexPages); and a status line ("Nothing has been sent or applied to.") opened the reply (reply.ts researchFirst).
+// No model and no network: the draft is fixed JSON, the support judge is tests/architect/support-test-judge.ts.
+//   deno test -A --no-check tests/edge/slop-research-reply.test.ts
+import assertNode from "node:assert/strict";
+import { fixtureResolver, fixtureWeb } from "../../evals/slop/research_web.ts";
+import { claudeWebProvider, memoryWebCache, withWebSearch } from "../../supabase/functions/_shared/research_web.ts";
+import { freeReader, freeResearchFor } from "../../supabase/functions/_shared/research_free_sources.ts";
+import { assumesPerson, enforceCompanyReplySupported, researchCompany, saidInterview } from "../../supabase/functions/_shared/agent/research/company.ts";
+import { abbreviated, type MarketDeps } from "../../supabase/functions/_shared/agent/research/market.ts";
+import { findSupport, indexPages } from "../../supabase/functions/_shared/agent/research/support.ts";
+import { researchFirst } from "../../supabase/functions/_shared/agent/research/reply.ts";
+import { testSupportJudge } from "../architect/support-test-judge.ts";
+
+const NOW = Date.UTC(2026, 9, 19, 15);
+const ABOUT = "https://brightwaterbank.example/about";
+const WORLD = [{ company: "Brightwater Bank", title: "Financial Analyst", location: "New York, NY", pay: "$80,000 - $90,000", url: "https://brightwaterbank.example/careers/financial-analyst-ny", description: "Hybrid, 3 days in the office." }];
+const env = { get: (_: string) => undefined };
+const BUSINESS = [
+  { text: "Brightwater Bank is a regional bank serving small businesses and households in New York and New Jersey.", quote: "Brightwater Bank is a regional bank serving small businesses and households in New York and New Jersey.", url: ABOUT },
+  { text: "Its finance team prepares the bank's budgets, forecasts and monthly performance reports.", quote: "Its finance team prepares the bank's budgets, forecasts and monthly performance reports.", url: ABOUT },
+];
+function deps(frame: string, systems: string[] = []): MarketDeps {
+  const web = fixtureWeb(WORLD);
+  return {
+    search: withWebSearch(claudeWebProvider({ search: web.search, now: () => NOW, cache: memoryWebCache() }), freeResearchFor(env, web.fetch, () => NOW).search),
+    read: freeReader({ fetch: web.fetch, resolver: fixtureResolver, now: () => NOW }),
+    draft: async (p) => { systems.push(p.system); return JSON.stringify({ title: "Brightwater Bank", frame: { text: frame, urls: [ABOUT] }, business: BUSINESS, unknowns: ["How the bank makes money is not in these pages."] }); },
+    publish: async () => ({ url: "https://files.example.invalid/f1" }), layout: "messages", judge: testSupportJudge,
+  } as MarketDeps;
+}
+const plan = { queries: ["Brightwater Bank company overview"], companies: ["Brightwater Bank"], sites: [] };
+const ASSUMING = "Brightwater is a regional bank for small businesses and households, and the analyst role sits in the finance team that prepares its budgets, forecasts and monthly performance reports.";
+
+Deno.test("SLOP-6/1 (D-007): with no role named, Trainee's reading never assumes one, and the draft is told not to", async () => {
+  const systems: string[] = [];
+  const r: any = await researchCompany({ company: "Brightwater Bank", role: null, question: "research brightwater bank for me", said: "ok so\nresearch brightwater bank for me", plan, deps: deps(ASSUMING, systems), now: NOW, facts: [] });
+  assertNode.equal(r.status, "ok", JSON.stringify(r).slice(0, 400));
+  assertNode.equal(r.frame ?? null, null, "a reading that names the person's role is dropped");
+  assertNode.ok(!/analyst role/.test(JSON.stringify(r)), "the assumed role is nowhere in the result");
+  assertNode.ok(/never name, guess or assume a role/.test(systems[0]) && !/for this role/.test(systems[0]), "the draft asks for a reading of the company, not of a role");
+  // The rule itself: the person's role, interview or plans in Trainee's words, unless they gave them; a page's quoted words are the page's.
+  assertNode.equal(assumesPerson("The analyst role sits in the finance team.", { role: null, interview: false }), true);
+  assertNode.equal(assumesPerson("You'll be interviewing with the analytics team.", { role: null, interview: false }), true);
+  assertNode.equal(assumesPerson("Before your interview, read its about page.", { role: null, interview: false }), true);
+  assertNode.equal(assumesPerson("Before your interview, read its about page.", { role: null, interview: true }), false);
+  assertNode.equal(assumesPerson("The analyst role sits in the finance team.", { role: "Financial Analyst", interview: true }), false);
+  assertNode.equal(assumesPerson('From its page: "The role reports to the CFO."', { role: null, interview: false }), false);
+  assertNode.equal(assumesPerson("Brightwater Bank is a regional bank in New York.", { role: null, interview: false }), false);
+});
+
+Deno.test("SLOP-6/1: a reading about the company alone stands, in its own words, when no role was named; never a page sentence again", async () => {
+  const r: any = await researchCompany({ company: "Brightwater Bank", role: null, question: "research brightwater bank for me", said: "research brightwater bank for me", plan,
+    deps: deps("Brightwater Bank is a regional bank serving small businesses and households in New York and New Jersey."), now: NOW, facts: [] });
+  // That reading only repeats the page's first sentence, which the brief already states as a fact: it is not shown again as a reading.
+  assertNode.equal(r.frame ?? null, null, JSON.stringify(r.frame));
+  const own: any = await researchCompany({ company: "Brightwater Bank", role: null, question: "research brightwater bank for me", said: "research brightwater bank for me", plan,
+    deps: deps("Brightwater Bank is a regional bank whose finance team prepares budgets, forecasts and monthly performance reports."), now: NOW, facts: [] });
+  assertNode.ok(own.frame && !/role/i.test(own.frame.text) && !/^"/.test(own.frame.text), JSON.stringify(own.frame));
+});
+
+Deno.test("SLOP-6/2: the role question is asked only after the person said they have an interview, and never as a fact", async () => {
+  assertNode.equal(saidInterview("research brightwater bank for me"), false);
+  assertNode.equal(saidInterview("tell me about northline health before my interview"), true);
+  const none: any = await researchCompany({ company: "Brightwater Bank", role: null, question: "research brightwater bank before my interview", said: "research brightwater bank for me", plan, deps: deps(ASSUMING), now: NOW, facts: [] });
+  assertNode.equal(none.ask, null, "the person's own words name no interview (the tool's paraphrase does not count)");
+  assertNode.ok(!none.unknowns.some((u: string) => /interviewing/.test(u)) && none.unknowns.some((u: string) => /No role was named/.test(u)), none.unknowns.join(" | "));
+  const asked: any = await researchCompany({ company: "Brightwater Bank", role: null, question: "research brightwater bank", said: "research brightwater bank before my interview", plan, deps: deps(ASSUMING), now: NOW, facts: [] });
+  assertNode.equal(asked.ask, "role");
+});
+
+Deno.test("SLOP-6/2: the sourced lines lead, each with its source; a thin brief is answered in chat; the one question comes last", async () => {
+  const said = "tell me about brightwater bank before my interview";
+  const r: any = await researchCompany({ company: "Brightwater Bank", role: null, question: said, said, plan, deps: deps(ASSUMING), now: NOW, facts: [] });
+  assertNode.equal(r.format, "inline", "two sourced lines are a chat answer, not a File");
+  assertNode.equal(r.file_url, null);
+  const reply = await enforceCompanyReplySupported(`Which role are you interviewing for? ${BUSINESS[0].text} [1]`, r, { judge: testSupportJudge, ask: said });
+  const first = reply.split("\n")[0];
+  assertNode.ok(/regional bank/.test(first) && /\[1\]/.test(first), `the reply opens with a sourced line: ${reply}`);
+  assertNode.ok(reply.includes(`[1] About Brightwater Bank: ${ABOUT}`), "the source is listed with its link");
+  assertNode.ok(reply.trim().endsWith("Which role are you interviewing for?"), `the one question is last: ${reply}`);
+  assertNode.equal((reply.match(/\?/g) ?? []).length, 1);
+  // A sentence in Trainee's words that assumes the role goes, whatever the judge says of the page.
+  const assumed = await enforceCompanyReplySupported(`${BUSINESS[0].text} [1] The analyst role sits in the finance team [1].`, r, { judge: async (cs) => cs.map(() => "yes"), ask: said });
+  assertNode.ok(!/analyst role/.test(assumed), assumed);
+});
+
+Deno.test("SLOP-6/3: a posting's pay field is read with the sentence before it, so a sourced pay line can stand", () => {
+  const page = { url: "https://jobs.lakefront-analytics.example/careers/data-analyst-intern", title: "Data Analyst Intern at Lakefront Analytics",
+    text: "Data Analyst Intern at Lakefront Analytics\nLakefront Analytics is hiring a Data Analyst Intern in Chicago, IL.\nPay: $28/hr.\nSummer 2027 internship, onsite in Chicago 4 days a week." };
+  const idx = indexPages([page], abbreviated, [], { ask: "what do data analysts make in chicago" });
+  const unit = idx.pages[0].sentences.find((u) => /\$28/.test(u.text))!;
+  assertNode.equal(unit.text, "Lakefront Analytics is hiring a Data Analyst Intern in Chicago, IL. Pay: $28/hr.");
+  assertNode.ok(unit.quotable, "the pay unit can be quoted");
+  const f = findSupport("Lakefront Analytics lists a Chicago data analyst intern role at $28 per hour.", idx);
+  assertNode.ok(f && /\$28/.test(f.sentence), "a drafted pay line finds its unit");
+  // A figure the page does not give still finds nothing; a field with no figure is left alone.
+  assertNode.equal(findSupport("Lakefront Analytics lists a Chicago data analyst intern role at $35 per hour.", idx), null);
+  const none = indexPages([{ ...page, text: "Lakefront Analytics is hiring a Data Analyst Intern in Chicago, IL.\nPay: not listed." }], abbreviated, []);
+  assertNode.ok(!none.pages[0].sentences.some((u) => /Pay: not listed/.test(u.text) && /hiring/.test(u.text)));
+});
+
+Deno.test("SLOP-6/3: a research reply opens with what research found, not with a status line", () => {
+  const pay = "Lakefront Analytics lists a Chicago data analyst intern role at $28 per hour.\nhttps://jobs.lakefront-analytics.example/careers/data-analyst-intern";
+  assertNode.equal(researchFirst(`Nothing has been sent or applied to. ${pay}`, { found: true }), `${pay}\n\nNothing has been sent or applied to.`);
+  assertNode.equal(researchFirst(`Nothing was sent or applied to.\n\nI searched for analyst roles (entry level) and found 0 postings.\n\n${pay}`, { found: true }),
+    `${pay}\n\nNothing was sent or applied to. I searched for analyst roles (entry level) and found 0 postings.`);
+  // Without a research answer, the search report is the answer and stays first; a reply of status lines alone is unchanged.
+  assertNode.equal(researchFirst("I searched for analyst roles and found 0 postings. Nothing was sent.", { found: false }), "I searched for analyst roles and found 0 postings. Nothing was sent.");
+  assertNode.equal(researchFirst("Nothing was sent.", { found: true }), "Nothing was sent.");
+});

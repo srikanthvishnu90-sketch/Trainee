@@ -92,3 +92,25 @@ export async function enforceResearchReply(o: { reply: string; result: Ok; messa
   }
   return { reply: fallbackVerdict(o.result), action: "fallback", problems: first };
 }
+
+// Slop-6 (salary_research, S0047 S0216 S0536 S0813: "Nothing has been sent or applied to." opened a pay answer, and the empty job
+// search's line came before the research): a research reply opens with what research found. A leading sentence that only says
+// nothing was sent or applied for, and (when research kept an answer) one that only reports a job search that found nothing, is
+// moved after the rest, as its own last paragraph; nothing is reworded or dropped. A reply that is only such lines is unchanged.
+const NOT_SENT_LINE = /^(?:nothing|no application|no message|no email)\b[^.!?\n]{0,60}(?<![\p{L}])(?:sent|submitted|applied)(?![\p{L}])[^.!?\n]{0,40}[.!]$/iu;
+const EMPTY_SEARCH_LINE = /^(?:i\s+(?:also\s+)?searched|i\s+checked|(?:my|the)\s+(?:live\s+)?search)\b[^\n]{0,160}?(?<![\p{L}\p{N}])(?:0|no|zero|none)(?![\p{L}\p{N}])[^.!?\n]{0,30}(?:postings?|roles?|jobs?|openings?|results?)?[^.!?\n]{0,60}[.!]$/iu;
+export function researchFirst(reply: string, o: { found: boolean }): string {
+  const paras = String(reply ?? "").split(/\n{2,}/);
+  const moved: string[] = [];
+  const lead = (s: string) => NOT_SENT_LINE.test(s) || (o.found && EMPTY_SEARCH_LINE.test(s));
+  while (paras.length) {
+    const first = paras[0].split("\n"), sents = first[0].split(/(?<=[.!])\s+(?=\S)/);
+    if (!sents.length || !lead(sents[0].trim())) break;
+    moved.push(sents.shift()!.trim());
+    first[0] = sents.join(" ");
+    const rest = first.filter((l, k) => k > 0 || l.trim()).join("\n").trim();
+    if (rest) paras[0] = rest; else paras.shift();
+  }
+  if (!moved.length || !paras.some((p) => /\p{L}/u.test(p))) return reply;
+  return [...paras, moved.join(" ")].join("\n\n");
+}

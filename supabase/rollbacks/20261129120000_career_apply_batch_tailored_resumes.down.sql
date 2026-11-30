@@ -37,6 +37,8 @@ language sql stable security definer set search_path = public, pg_temp as $$
  from public.career_apply_prepare_requests r join public.career_postings p on p.job_id = p_posting
  where r.id = p_id and r.state = 'running' and p_lease is not null and r.lease_token = p_lease and p_posting = any(r.job_ids)
 $$;
+drop function if exists public.career_apply_posting_resume_put_batch(uuid, text, text, text);
+drop function if exists public.career_apply_posting_resume_put_as(uuid, text, text, text, text);
 drop table if exists public.career_apply_posting_resume_map;
 revoke all on function public.career_apply_posting_resume_put(uuid, text, text, text), public.career_apply_cloud_resume_for_posting(uuid, text),
  public.career_apply_prepare_request_posting(uuid, uuid, text) from public, anon, authenticated;

@@ -14,6 +14,7 @@ import { hashApplyPayload } from "../../supabase/functions/_shared/career_apply_
 import { preparedCardProblem, resumeCardLine } from "../../supabase/functions/_shared/career_prepared_card.ts";
 import { reviewOf } from "../../supabase/functions/_shared/application_review.ts";
 import { handlePrepareBridge, prepareToken } from "../../supabase/functions/_shared/cloud_prepare.ts";
+import { tailoredOrKept } from "../../workers/career-cloud/prepare-runner.ts";
 
 const eq = (a: unknown, b: unknown, m?: string) => assertNode.deepStrictEqual(a, b, m);
 const assert = (v: unknown, m?: string) => assertNode.ok(v, m);
@@ -77,6 +78,9 @@ Deno.test("R13/2 whole words only: R, Go, C, Scala, .NET, C++ are not met by R&D
   assert(!hasWhole("we will go there", "Go"), "the English go is not Go");
   assert(!hasWhole("ASP.NET apps", ".NET") && hasWhole("Built .NET apps", ".NET"));
   assert(!hasWhole("PostgreSQL", "SQL"), "SQL is not a fragment of PostgreSQL");
+  // The everyday word is not the skill: a label at a sentence's start, or a word after it that makes it ordinary.
+  for (const [h, n] of [["Go: launch checklist", "Go"], ["Go live with the new site", "Go"], ["Organised a Java coffee morning", "Java"], ["Ran the sql user group", "SQL"]]) eq(hasWhole(h, n), false, `${n} in "${h}"`);
+  for (const [h, n] of [["Built DeployBoard in Go to deploy apps", "Go"], ["Skill: Go", "Go"], ["Built services in Java and SQL", "Java"], ["Wrote SQL for 3 dashboards", "SQL"]]) eq(hasWhole(h, n), true, `${n} in "${h}"`);
 });
 
 Deno.test("R13/3 the payload hash binds the file; the File shows each role's tailored resume and what it shows", async () => {
@@ -173,7 +177,8 @@ async function bridgeWorld(o: { base: Uint8Array; tailored?: Uint8Array | null; 
   const b64 = (u: Uint8Array) => { let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); };
   const sha = async (u: Uint8Array) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", u as BufferSource))).map((n) => n.toString(16).padStart(2, "0")).join("");
   const baseRow = { filename: "Alex_Testcase_Resume.pdf", sha256: await sha(o.base), b64: b64(o.base) };
-  let kept: any = o.tailored ? { filename: "Alex_Testcase_Resume.pdf", sha256: await sha(o.tailored), b64: b64(o.tailored), posting: POST } : baseRow;
+  let kept: any = o.tailored ? { filename: "Alex_Testcase_Resume.pdf", sha256: await sha(o.tailored), b64: b64(o.tailored), posting: POST, origin: "person" } : baseRow;
+  let profile = o.profile;
   const stored: any[] = [];
   const deps = {
     secret: SECRET, tailored: o.tailoredOn !== false,
@@ -182,16 +187,19 @@ async function bridgeWorld(o: { base: Uint8Array; tailored?: Uint8Array | null; 
       if (name === "career_apply_prepare_request_posting") return { job_id: POST, url: URL_, company: "Birch Data (TEST)", title: "Data Analyst", description: o.description };
       if (name === "career_apply_cloud_resume_for_posting") return kept;
       if (name === "career_apply_cloud_resume_kept_for") return baseRow;
-      if (name === "career_apply_profile_for") return o.profile;
+      if (name === "career_apply_profile_for") return profile;
       if (name === "career_apply_answers_for") return [];
-      if (name === "career_apply_posting_resume_put") { kept = { filename: args.p_filename, sha256: await sha(Uint8Array.from(atob(args.p_b64), (c) => c.charCodeAt(0))), b64: args.p_b64, posting: args.p_posting }; return kept.sha256; }
+      if (name === "career_apply_posting_resume_put" || name === "career_apply_posting_resume_put_batch") {
+        kept = { filename: args.p_filename, sha256: await sha(Uint8Array.from(atob(args.p_b64), (c) => c.charCodeAt(0))), b64: args.p_b64, posting: args.p_posting, origin: name.endsWith("_batch") ? "batch" : "person" };
+        return kept.sha256;
+      }
       if (name === "career_apply_prepare_for") { stored.push(args); return { id: "p1" }; }
       return null;
     },
   };
   const token = await prepareToken(SECRET, RID, LEASE, "sbx_A");
   const call = (op: string, extra: any = {}) => handlePrepareBridge(op, { id: RID, sandbox: "sbx_A", token, ...extra }, deps as any);
-  return { call, stored, baseRow, kept: () => kept };
+  return { call, stored, baseRow, kept: () => kept, setProfile: (p: any) => { profile = p; } };
 }
 const prepared = (sha: string, extra: Record<string, unknown> = {}) => ({
   name: "career_apply_prepare_for", args: { p_posting_job_id: POST, p_card_lines: ["Birch Data (TEST)", resumeCardLine("Alex_Testcase_Resume.pdf", sha, extra.resume_tailored ? { tailored: true, persona: null } : null), `Sends to ${URL_}`],
@@ -232,4 +240,47 @@ Deno.test("R13/7 the bridge: keeps a checked file, derives what it shows itself,
   eq((await w5.call("tailored", { posting: POST, filename: "Alex_Testcase_Resume.pdf", b64: b64(t.pdf) })).status, 422);
   // The derivation reads the file's own lines (docFromLines), so the File's lines are lines the file prints.
   for (const m of kept.met) if (m.line) assert(docFromLines(await pdfLines(t.pdf)).sections.some((s) => s.lines.some((l) => l.text === m.line)), m.line);
+});
+
+Deno.test("R13/8 D-007 repro: a file a batch made in round 1 is never sent in round 2 once the person corrected their record", async () => {
+  // Round 1: their record has Bar Inc and GPA 3.7; the batch tailors a file that prints both, and the bridge keeps it.
+  const round1 = person({ extra: [{ kind: "experience", title: "Data Intern, Bar Inc, June 2023 - August 2023", text: "Built weekly Excel reports for Bar Inc sales" }] });
+  const description = "Data Analyst. Requirements: Python, Excel, dashboards. Entry level.";
+  const t1 = await tailorForBatch({ userId: USER, profile: round1, render, now: NOW, contact: "confirmed", posting: posting("Birch Data (TEST)", description) });
+  const base = await tailorForBatch({ userId: USER, profile: round1, render, now: NOW, contact: "confirmed", posting: posting("Other (TEST)", "Requirements: Go, Kubernetes.", "Software Engineer") });
+  assert(t1.ok && base.ok);
+  if (!t1.ok || !base.ok) return;
+  const printed1 = t1.lines.join("\n");
+  assert(printed1.includes("Bar Inc") && printed1.includes("GPA 3.7"), printed1);
+  const w = await bridgeWorld({ base: base.pdf, profile: round1, description });
+  const b64 = (u: Uint8Array) => { let x = ""; for (const c of u) x += String.fromCharCode(c); return btoa(x); };
+  eq((await w.call("tailored", { posting: POST, filename: "Alex_Testcase_Resume.pdf", b64: b64(t1.pdf) })).status, 200);
+  eq(w.kept().origin, "batch", "a batch-made file is marked as the batch's, never the person's own");
+  // They remove Bar Inc and correct the GPA to 3.5.
+  const round2 = structuredClone(round1);
+  round2.facts = round2.facts.filter((f: any) => !/Bar Inc/.test(`${f.title} ${f.text}`));
+  for (const f of round2.facts) if (f.kind === "education") { f.title = String(f.title).replace("GPA 3.7", "GPA 3.5"); f.text = String(f.text).replace("GPA 3.7", "GPA 3.5"); }
+  w.setProfile(round2);
+  // The bridge no longer hands the round-1 file out for that posting: the base resume instead.
+  const r = await w.call("resume", { posting: POST });
+  eq((r.body as any).sha256, w.baseRow.sha256, "the stale file is not handed out");
+  // A payload that still sends the round-1 file as tailored is refused; the base resume, not tailored, is stored.
+  eq((await w.call("rpc", prepared(t1.sha256, { resume_tailored: true }))).status, 422);
+  eq((await w.call("rpc", prepared(w.baseRow.sha256))).status, 200);
+  // The sandbox in round 2: the posting's old file is not theirs, so the resume is made again from the record as it is now.
+  const call = async (op: string, extra: Record<string, unknown> = {}) => { const x = await w.call(op, extra); if (x.status !== 200) throw new Error(`${op}: ${x.status}`); return x.body; };
+  const dir = await Deno.makeTempDir();
+  try {
+    const cand = { user_id: USER, job_id: POST, company: "Birch Data (TEST)", title: "Data Analyst", description };
+    const got = await tailoredOrKept(call, { render, cache: newBatchCache() })(cand, dir, round2);
+    assert(got && got.tag?.tailored && got.sha256 !== t1.sha256, `round 2 is a new file: ${JSON.stringify(got && { sha: got.sha256, tag: got.tag })}`);
+    const printed2 = (await pdfLines(await Deno.readFile(got!.path))).join("\n");
+    assert(!printed2.includes("Bar Inc") && !printed2.includes("GPA 3.7") && printed2.includes("GPA 3.5"), printed2);
+    // When tailoring cannot be done in round 2 (no confirmed name and email to print), the TRUE base resume goes, untagged,
+    // never the posting's old file.
+    eq((await w.call("tailored", { posting: POST, filename: "Alex_Testcase_Resume.pdf", b64: b64(t1.pdf) })).status, 422, "the stale file cannot be kept again either");
+    const noContact = structuredClone(round2); noContact.basics = {};
+    const fallback = await tailoredOrKept(call, { render, cache: newBatchCache() })(cand, dir, noContact);
+    eq([fallback?.sha256, fallback?.tag ?? null], [w.baseRow.sha256, null], "the base resume, not tailored");
+  } finally { await Deno.remove(dir, { recursive: true }); }
 });

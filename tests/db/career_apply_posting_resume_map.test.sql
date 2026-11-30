@@ -35,6 +35,12 @@ set role service_role;
 select career_apply_posting_resume_put('00000000-0000-4000-8000-0000000613a1','greenhouse:birch:2','Jordan_Resume.pdf',encode('%PDF-family-b'::bytea,'base64'));
 select t.ok((select career_apply_cloud_resume_for_posting('00000000-0000-4000-8000-0000000613a1','greenhouse:birch:2')->>'sha256' = encode(sha256('%PDF-family-b'::bytea),'hex')
   and career_apply_cloud_resume_for_posting('00000000-0000-4000-8000-0000000613a1','greenhouse:amber:1')->>'sha256' = encode(sha256('%PDF-family-a'::bytea),'hex')),'a new file for one posting changes that posting only');
+-- Who made each file (review of #899, D-007): the person's own put is 'person'; a batch's put is 'batch', and the read says so.
+select career_apply_posting_resume_put_batch('00000000-0000-4000-8000-0000000613a1','greenhouse:delta:4','Jordan_Resume.pdf',encode('%PDF-family-c'::bytea,'base64'));
+select t.ok((select career_apply_cloud_resume_for_posting('00000000-0000-4000-8000-0000000613a1','greenhouse:delta:4')->>'origin' = 'batch'),'a batch-made file reads as the batch''s');
+select t.ok((select career_apply_cloud_resume_for_posting('00000000-0000-4000-8000-0000000613a1','greenhouse:amber:1')->>'origin' = 'person'),'a file put for the person reads as theirs');
+select t.ok((select career_apply_cloud_resume_for_posting('00000000-0000-4000-8000-0000000613a1','greenhouse:other:9')->>'origin' is null),'the kept resume names no posting and no origin');
+select t.must_fail($$select career_apply_posting_resume_put_as('00000000-0000-4000-8000-0000000613a1','greenhouse:delta:4','R.pdf',encode('%PDF-x'::bytea,'base64'),'batch')$$,'permission denied','the service cannot pick an origin directly');
 reset role;
 select t.ok(exists (select 1 from pg_proc where proname = 'career_apply_prepare_request_posting' and prosrc like '%''title''%' and prosrc like '%''description''%'),'the posting read returns the title and description');
 update career_watch_kv set value=jsonb_set(value,'{epoch}','2') where user_id='00000000-0000-4000-8000-0000000613a1' and key='career:account';

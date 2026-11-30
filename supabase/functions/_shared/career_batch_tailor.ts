@@ -30,20 +30,42 @@ const one = (s: unknown, n = 200) => String(s ?? "").replace(/\s+/g, " ").trim()
 // Whole-word tokens: a word keeps its inner "&", "-", "+", "#" and "." ("R&D", "go-to-market", "C-suite", "C++", "C#",
 // ".NET", "Node.js" are each ONE token), so a requirement never matches a fragment of another word. A slash separates
 // ("TypeScript/JavaScript" is two). Trailing punctuation is not part of a word ("Python," is "Python").
-export function tokensOf(s: unknown): string[] {
-  return (String(s ?? "").match(/[\p{L}\p{N}.+#&-]+/gu) ?? []).map((t) => t.replace(/^[&-]+|[.&-]+$/g, "").replace(/^\.(?![\p{L}])/u, "")).filter(Boolean);
+export function tokensOf(s: unknown): string[] { return spansOf(s).map((x) => x.t); }
+function spansOf(s: unknown): { t: string; at: number; end: number }[] {
+  const out: { t: string; at: number; end: number }[] = [];
+  for (const m of String(s ?? "").matchAll(/[\p{L}\p{N}.+#&-]+/gu)) {
+    const raw = m[0], lead = /^[&-]+/.exec(raw)?.[0].length ?? 0;
+    let t = raw.replace(/^[&-]+|[.&-]+$/g, "");
+    let at = (m.index ?? 0) + lead;
+    if (/^\.(?![\p{L}])/u.test(t)) { t = t.slice(1); at++; }
+    if (t) out.push({ t, at, end: at + t.length });
+  }
+  return out;
 }
 // "dashboards" and "dashboard" are the same word for matching (never for printing); only plain words of 4+ letters.
 const stem = (w: string) => /^[a-z]{4,}$/.test(w) ? w.replace(/ies$/, "y").replace(/(?<!s)s$/, "") : w;
 // A requirement as matched: its own words, less a parenthetical gloss ("R (programming)" is "R").
 const reqCore = (r: string) => String(r ?? "").replace(/\s*\([^)]*\)\s*/g, " ").trim();
+// A one-word skill followed by one of these is the everyday word, not the skill: "Go live", "Java coffee", "SQL user group".
+const NOT_SKILL_NEXT = new Set(["live", "ahead", "back", "through", "coffee", "beans", "bean", "island", "user", "users", "meetup", "meetups", "club", "fan", "fans"]);
 // True when `needle` is a whole token, or an exact run of whole tokens, of `hay`. A token of one or two characters ("R",
-// "Go", "C") must also match its case, so the English "go" is not the language Go.
+// "Go", "C") must also match its case, so the English "go" is not the language Go; a one-word skill is not met where the
+// words around it make it an everyday word: a heading or label ("Go: ...", at a sentence's start before a colon) or a
+// word after it from NOT_SKILL_NEXT ("Go live", "Java coffee", "sql user group").
 export function hasWhole(hay: string, needle: string): boolean {
-  const h = tokensOf(hay), n = tokensOf(reqCore(needle));
+  const raw = String(hay ?? ""), H = spansOf(raw), n = tokensOf(reqCore(needle));
   if (!n.length) return false;
   const same = (x: string, y: string) => (y.length <= 2 ? x === y : stem(x.toLowerCase()) === stem(y.toLowerCase()));
-  for (let i = 0; i + n.length <= h.length; i++) if (n.every((w, k) => same(h[i + k], w))) return true;
+  for (let i = 0; i + n.length <= H.length; i++) {
+    if (!n.every((w, k) => same(H[i + k].t, w))) continue;
+    if (n.length === 1) {
+      const next = H[i + 1]?.t.toLowerCase(), after = raw.slice(H[i].end, H[i].end + 2);
+      const startsSentence = i === 0 || /[.!?:;\n]\s*$/.test(raw.slice(0, H[i].at));
+      if (next && NOT_SKILL_NEXT.has(next) && /^\s+$/.test(raw.slice(H[i].end, H[i + 1].at))) continue;
+      if (startsSentence && /^:/.test(after)) continue;
+    }
+    return true;
+  }
   return false;
 }
 const has = hasWhole;

@@ -71,22 +71,28 @@ export function tailoredOrKept(call: (op: string, extra?: Record<string, unknown
   return async (c: unknown, dir: string, profile: any | null): Promise<PreparedResume | null> => {
     const cand = c && typeof c === "object" ? c as Record<string, unknown> : {};
     const posting = typeof cand.job_id === "string" ? cand.job_id : null;
-    if (!posting || !profile) return await kept(c, dir);
+    if (!posting) return await kept(c, dir);
     const own = await call("resume", { posting }).catch(() => null);
+    const theirs = !!own && own.posting === posting && own.origin !== "batch";
+    const base = async () => await kept({}, dir); // the kept resume itself (no posting: never a posting's tailored copy)
+    if (!profile) return theirs ? await kept(c, dir) : await base();
     const t = await tailorForBatch({ userId: String(cand.user_id ?? profile.user_id ?? ""), profile, render, cache: o.cache ?? BATCH_CACHE,
       posting: { job_id: posting, company: String(cand.company ?? ""), title: String(cand.title ?? ""), description: String(cand.description ?? "") } }).catch((e) => ({ ok: false as const, why: String((e as Error)?.message ?? e), ms: 0 }));
-    // Their own tailored file for this posting ("tailor ... and apply with it", another file than this one) goes as before.
-    if (own && own.posting === posting && (!t.ok || own.sha256 !== t.sha256)) return await kept(c, dir);
-    if (!t.ok) { o.log?.(`tailor ${posting}: not tailored (${t.why.slice(0, 160)}); the kept resume goes`); return await kept(c, dir); }
+    // Their OWN tailored file for this posting ("tailor ... and apply with it", origin 'person', another file than this one)
+    // goes as before. A file a batch made in an earlier round (origin 'batch') is never theirs: it is made again from the
+    // record as it is now, or the true base resume goes (review of #899, D-007). The bridge also hands a posting's file out
+    // only while it still matches their current record.
+    if (theirs && (!t.ok || own.sha256 !== t.sha256)) return await kept(c, dir);
+    if (!t.ok) { o.log?.(`tailor ${posting}: not tailored (${t.why.slice(0, 160)}); the kept resume goes`); return await base(); }
     // A file byte for byte their base resume is their base resume: never called tailored (architect, #895).
-    const base = await kept({}, dir); // the kept resume itself (no posting: never a posting's tailored copy)
-    if (base && base.sha256 === t.sha256) return base;
+    const b0 = await base();
+    if (b0 && b0.sha256 === t.sha256) return b0;
     // Already kept for this posting (a second round of the same preparation, after the person's answers): not sent again.
     const already = !!own && own.posting === posting && own.sha256 === t.sha256;
     let b64 = "";
     if (!already) for (let i = 0; i < t.pdf.length; i += 0x8000) b64 += String.fromCharCode(...t.pdf.subarray(i, i + 0x8000));
     const put = already ? { sha256: t.sha256 } : await call("tailored", { posting, filename: t.filename, b64: btoa(b64) }).catch((e) => ({ error: String((e as Error)?.message ?? e) }));
-    if (!put || put.sha256 !== t.sha256) { o.log?.(`tailor ${posting}: the bridge did not keep it (${String(put?.error ?? "no answer").slice(0, 160)}); the kept resume goes`); return await kept(c, dir); }
+    if (!put || put.sha256 !== t.sha256) { o.log?.(`tailor ${posting}: the bridge did not keep it (${String(put?.error ?? "no answer").slice(0, 160)}); the kept resume goes`); return await base(); }
     await Deno.mkdir(`${dir}/tailored`, { recursive: true, mode: 0o700 });
     const path = `${dir}/tailored/${t.filename.replace(/[^A-Za-z0-9._-]/g, "_") || "resume.pdf"}`;
     await Deno.writeFile(path, t.pdf, { mode: 0o600 });

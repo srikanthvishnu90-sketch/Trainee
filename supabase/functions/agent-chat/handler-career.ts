@@ -95,6 +95,7 @@ import { standingTurn, supabaseStanding } from "../_shared/career_standing.ts";
 import { receiptTurn, supabaseReceipts } from "../_shared/career_apply_receipt_read.ts";
 import { chatScreenFacts } from "../_shared/career_apply_gate.ts";
 import { screenAnswerTurn, screenMeta, screenTapTurn, TAP_INTENT, TAP_STALE_REPLY } from "../_shared/career_apply_screen_answer.ts";
+import { namedCanon } from "../_shared/career_messy_ask.ts"; // R13 messy intent
 import { APPLY_QUEUE_INTENT, applyManyAsk, applyTurn, EMPLOYER_ANSWER_INTENT, EMPLOYER_ASK_INTENT, employerAnswerTurn, paceReader, paceTurn, supabaseEmployerAskStore } from "../_shared/career_apply_chat.ts";
 import { confirmNotRecordedReply, correctionNotRecordedReply, type EvidenceResult, evidenceEntryCorrections, evidenceResumeConfirmation, heldEvents, heldReply, resumeConfirmationContext } from "../_shared/career_router_evidence.ts";
 // FEATURE 9: account memory (stated-fact provenance, standing needs on the router path).
@@ -500,6 +501,9 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
     // and the brain is given the person's own words (typedMessage).
     const typedMessage = message;
     message = careerAskCanon(message) ?? message;
+    // R13 messy intent: named roles typed messy ("aply to the da rols at lumen n the da role at stripe") route as the plain ask;
+    // the apply turn is given what was typed and says its reading back first (career_messy_ask.ts namedCanon).
+    message = namedCanon(message) ?? message;
     const persistence = createCareerPersistence(admin);
     // POOL LOADER (Lane E, Feature Depth Program v2 — closes the gap
     // diagnosed in the Lane D operator checklist §8): ctx.postings is
@@ -841,7 +845,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
               return r.error ? null : ((r.data?.[0]?.meta as any)?.intent ?? null);
             },
             router: async (text) => { await ensurePool(text); return clock.sync("router", () => host.runTurn(text, ctx)) as any; },
-            apply: (text, shortlist) => applyTurn({ ...pF1.apply, message: text, userId: user.id, now: Date.now(), postings: pPostings, wants: supabaseWantStore(admin),
+            apply: (text, shortlist) => applyTurn({ ...pF1.apply, message: text, typed: typedMessage, userId: user.id, now: Date.now(), postings: pPostings, wants: supabaseWantStore(admin),
               apps: () => supabaseApplications(admin)(user.id), facts: chatScreenFacts(CareerProfile.confirmedFacts((ctx as any).profile ?? {}), ((ctx as any).statedFacts?.facts ?? []) as any[]),
               shortlist: shortlist as any, limits: paceReader(admin, user.id), employerAnswers: () => pAsk.answers(tid) }) as any,
             networking: (text) => networkingTurn({ message: text, userId: user.id, threadId: tid, now: Date.now(), state: ctx as unknown as Record<string, unknown>, store: pOutreach, events, attachments: [], postings: supabaseReferralPostings(admin),
@@ -1161,7 +1165,8 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
           // and stored as the ingest stores it (career_apply_link.ts). CAREER_APPLY_LINK=off turns the read off.
           link: Deno.env.get("CAREER_APPLY_LINK") === "off" ? null
             : { db: supabasePostingsDb(admin), fetchFeed: boardFetchFeed((i, init) => fetch(i, init).then(asAsked), { timeoutMs: 8000, personLink: true }) },
-          message: reach?.apply ?? tailorApply?.apply ?? message, userId: user.id, now: Date.now(), postings: supabasePostingsDb(admin), wants: supabaseWantStore(admin),
+          message: reach?.apply ?? tailorApply?.apply ?? message, ...(reach?.apply || tailorApply?.apply ? {} : { typed: typedMessage }),
+          userId: user.id, now: Date.now(), postings: supabasePostingsDb(admin), wants: supabaseWantStore(admin),
           apps: () => supabaseApplications(admin)(user.id),
           facts: screenFacts,
           // The batch ask ("apply to these") reads the postings this thread last listed, as the router kept them.

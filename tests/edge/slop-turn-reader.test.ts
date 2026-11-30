@@ -99,7 +99,9 @@ Deno.test("SLOP-B1f the planner leaves a compound message that also asks a quest
 const FRAGMENTS = ["i need a", "what should i", "how do i", "make me a", "theres a captcha on", "i have an interview with", "put these side by side in", "what's wrong with my",
   "from now on never", "ok so", "quick thing", "u there", "chicago that i", "any data jobs around", "so it has to"];
 const WHOLE = ["hey", "hello?", "jobs", "find me analyst jobs in chicago", "i need visa", "ive been rejected", "stop dont", "yes", "apply to the first one", "i want analyst jobs",
-  "look for jobs remote and write msg to a recruiter remind me update resume...", "https://harborfinch.example/jobs/product-analyst"];
+  "look for jobs remote and write msg to a recruiter remind me update resume...", "https://harborfinch.example/jobs/product-analyst",
+  // A preposition after a verb or in a question ends a sentence; a control or an ellipsis is never held.
+  "where r my applications at", "on everything i applied to", "actually stop the...", "research brightwater bank for...", "STOP. dont send like the"];
 Deno.test("SLOP-B1g a burst fragment is the start of a message; a short whole message is not", () => {
   for (const m of FRAGMENTS) ok(R.fragment(m), `fragment: ${m}`);
   for (const m of WHOLE) ok(!R.fragment(m), `whole: ${m}`);

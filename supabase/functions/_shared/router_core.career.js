@@ -13615,7 +13615,9 @@ const CareerTurnReader = (() => {
     return hit ? (/^[A-Z]/.test(w) ? hit[0].toUpperCase() + hit.slice(1) : hit) : w;
   }
   const shouting = (t) => { const up = (t.match(/[A-Z]/g) || []).length, lo = (t.match(/[a-z]/g) || []).length; return up >= 10 && up > 4 * lo; };
+  const pasted = (t) => /\n[^]*\n/.test(t) || t.length > 1500;
   function clean(text) {
+    if (pasted(s(text))) return s(text);
     let t = s(text).replace(PICTO, " ");
     if (shouting(t)) t = t.toLowerCase().replace(/!{2,}/g, "!");
     for (const [re, v] of MISHEAR) t = t.replace(re, v);
@@ -13697,13 +13699,21 @@ const CareerTurnReader = (() => {
   }
 
   const LEAD_ONLY = /^(?:ok(?:ay)?\s+so|so|and|also|wait|hold on|one sec(?:ond)?|real quick|quick (?:thing|question|q)|(?:are\s+)?(?:u|you)\s+(?:there|around|up|awake)|anyone there)$/i;
-  const DANGLING = /\b(?:a|an|the|my|your|ur|our|their|his|her|to|for|of|in|on|at|with|about|from|into|than|around|and|or|but|because|bc|if|when|while|i|we|never)$/i;
+  const DANGLING = /\b(?:a|an|the|my|your|ur|our|their|his|her|and|or|but|because|bc|if|when|while|i|we|never)$/i;
+  const PREP_END = /\b(\w+)\s+(?:to|for|of|in|on|at|with|about|from|into|than|around)$/i;
+  const STRAND = /(?:ed|ing)$|^(?:talk|look|work|apply|go|come|listen|wait|reply|respond|belong|refer|care|think|ask|sign|log|send|get|move|relocate)$/i;
+  const WH_START = /^(?:where|what|whats|who|which|how|when|why)\b/i;
+  const NEVER_HOLD = /\b(?:stop|cancel|pause|halt|quit|undo|delete|unsubscribe|don'?t|dont|do not)\b|(?:\.{2,}|…)\s*$|https?:\/\//i;
   const FRAGMENT_MAX_WORDS = 6;
   function fragment(text) {
-    const t = clean(text).replace(/(?:\.{2,}|…)\s*$/, "").replace(/[,\s]+$/, "").trim();
-    if (!t || /[?.!:]$/.test(t) || /https?:\/\//i.test(t)) return false;
+    if (NEVER_HOLD.test(s(text))) return false;
+    const t = clean(text).replace(/[,\s]+$/, "").trim();
+    if (!t || /[?.!:]$/.test(t)) return false;
     if (LEAD_ONLY.test(t)) return true;
-    return WORDS(t).length <= FRAGMENT_MAX_WORDS && DANGLING.test(t);
+    if (WORDS(t).length > FRAGMENT_MAX_WORDS) return false;
+    if (DANGLING.test(t)) return true;
+    const p = PREP_END.exec(t);
+    return !!p && !WH_START.test(t) && !STRAND.test(p[1]);
   }
   const HOLD_MS = 3 * 60_000;
   const FRAGMENT_ACK = "Go on, I'll answer once I have the rest.";

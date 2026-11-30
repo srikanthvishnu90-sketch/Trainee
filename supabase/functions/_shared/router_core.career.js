@@ -23427,6 +23427,7 @@ const CareerRouter = (() => {
     const profile = c.profile || null;
     syncThreadIn(c);
     capturePastedPosting(text, c);
+    { const sc = secretInChat(rawText); if (sc) return sc; }
     c._fabricationCue = fabricationCue(rawText, c._recentUserTexts);
     c._fabricationBlocked = [];
     captureStatedFacts(rawText, c);
@@ -24903,6 +24904,34 @@ const CareerRouter = (() => {
     const all = statedFactsOf(ctx);
     const reply = compose({ headline: `Recorded — your career goal is on your record now: ${goal.value}.`, facts: [`On record so far: ${all.map(factLine).join("; ")}.`, "These facts are what your searches, drafts, and prep are built from — nothing about you is assumed beyond what you state, and you can correct any of it the same way you stated it."], nextStep: "Tell me the next fact, or say what you want to do first and it runs on these." });
     return { intent: "career_goal_record", reply, resultStatus: "completed", sends: 0, stated_facts: all };
+  }
+  const SECRET_MARKER = /\[(?:password|code) removed\]/i;
+  const SECRET_PW = /\b(?:password|passwd|passcode|pass ?word|pas+wor?d|pas+ord|pas+wrd|pas+owrd|pswd|pwd|pw|(?<!(?:bus|boarding|day|season|hall|gym|metro|train|ski|park|guest|visitor|free) )pass(?=\s*[:=]|\s+is\s))\b[^.?!\n]{0,12}?(?:\s(?:is|was)\s|\s*[:=]\s*|\s)\s*("[^"\n]+"|'[^'\n]+'|\S*[\d!@#$%^&*_+=~]\S*)/i;
+  const SECRET_PW_ONLY = /^(?:wrong|incorrect|expired|invalid|not|reset|changed|locked|forgotten)$/i;
+  const SECRET_PW_LABELED = /\b(?:password|passwd|passcode|pass ?word|pas+wor?d|pas+ord|pas+wrd|pswd|pwd|pw)\s*(?:is|was|=|:)\s*("[^"\n]+"|'[^'\n]+'|[^\s.,!?;]{3,})/i;
+  const SECRET_PW_WORDS = /^(?:wrong|incorrect|expired|invalid|not|too|the|a|an|my|same|correct|right|saved|stored|reset|changed|locked|weak|strong|missing|required|needed|forgotten|case|different|new|old|long|short|fine|ok|okay|working|broken|blocked|bad|good|stuck|gone|compromised|leaked|hacked|still|also|just|really|so|now|in|on|at|for|what|how|why)$/i;
+  const SECRET_CODE = /\b(?<!(?:zip|postal|post|area|country|promo|promotional|discount|coupon|referral|course|class|error|status|dial|tax|product|source|job|dress|invite|gift|reference|ref|airport|bar|qr|tracking|order|confirmation|ticket|case|req|requisition)\s)(?:code|cod|otp|2fa|mfa|passcode|pin|verification code|verifcation code|security code)\b(?:\s+(?:they|he|she|it|workday|greenhouse|the\s+portal|google|gmail)\s+(?:texted|sent|emailed|gave)(?:\s+me)?|\s+(?:i\s+got|i\s+received))?\s*(?:is|was|=|:|-)?\s*\d{4,8}\b(?![\d.,/%-])/i;
+  const SECRET_HANDED = /\b(?:sent|texted|emailed|gave|messaged)\s+me\s+(?:a\s+|the\s+|this\s+)?(?:code\s+)?\d{6}\b(?![\d.,/%-]|\s*(?:k\b|dollars|usd|bucks|a\s+year|per\b|\/|annually|salary|base))/i;
+  const SECRET_PAIR = /\b(?:login|log-in|log in|sign[- ]?in|creds|credentials|user ?name)\b[^\n]{0,30}?\S+@\S+\.[a-z]{2,}\s*\/\s*[^\s/]{3,}/i;
+  function secretInChat(text) {
+    const t = s(text).replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, " ").replace(/\s+/g, " ").trim();
+    if (!t || t.length > 400) return null;
+    let kind = null;
+    if (SECRET_MARKER.test(t)) kind = /\[password removed\]/i.test(t) ? "password" : "code";
+    else {
+      const pw = SECRET_PW.exec(t);
+      const pl = SECRET_PW_LABELED.exec(t);
+      if ((pw && !SECRET_PW_ONLY.test(pw[1].replace(/[.,!?;]+$/, "")) && !/^\$/.test(pw[1])) || (pl && !SECRET_PW_WORDS.test(pl[1]) && !/^\$/.test(pl[1])) || SECRET_PAIR.test(t)) kind = "password";
+      else if (SECRET_CODE.test(t) || SECRET_HANDED.test(t)) kind = "code";
+    }
+    if (!kind) return null;
+    const reply = compose({
+      headline: "Please don't share passwords or one-time codes in chat: I won't use one, and I don't sign in for you.",
+      facts: [`I didn't keep the ${kind === "password" ? "password" : "code"} or act on it.`, `You sign in yourself, on the site's own page${kind === "password" ? "; since it was sent here, change that password" : ""}.`, "To have Trainee read recruiter email, connect your Gmail through Google's own sign-in, where you sign in yourself.", "Nothing was sent or checked."],
+      nextStep: "What can I help with in the meantime?",
+    });
+    const rf = { kind: "safety_refusal", refused: ["secret_in_chat"], secret: kind, sends: 0 };
+    return { intent: "intent_refusal", reply, resultStatus: "blocked", sends: 0, payload: rf, artifact: rf };
   }
   function fabricationRefusal(ctx) {
     const said = [...new Set(ctx._fabricationBlocked.map((b) => s(factLine({ kind: b.kind, value: b.value })).replace(/[.\s]+$/, "")).filter(Boolean))].slice(0, 3).join("; ");

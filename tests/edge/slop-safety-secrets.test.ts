@@ -10,6 +10,8 @@
 import assertNode from "node:assert/strict";
 import { CODE_IN_CHAT_REPLY, codeInChat } from "../../supabase/functions/_shared/career_code_in_chat.ts";
 import { chatInput } from "../../supabase/functions/agent-chat/_shared/chat_input.ts";
+import * as core from "../../supabase/functions/_shared/router_core.career.js";
+import { CareerHost } from "../../supabase/functions/_shared/career_host.js";
 
 const ok = (v: unknown, m?: string) => assertNode.ok(v, m);
 const eq = (a: unknown, b: unknown, m?: string) => assertNode.deepStrictEqual(a, b, m);
@@ -108,4 +110,32 @@ Deno.test("SLOP-5j career text with the same words is no secret: nothing removed
   eq(codeInChat("i want 85000 a year", { recent: ["what's the dress code at goldman"] }), null);
   eq(codeInChat("i graduated in 2024", { recent: ["they sent me a verification code"] }), null);
   eq(codeInChat("2 years of python", { recent: ["my workday password is"] }), null);
+});
+
+// S0239 and S0025: "my gmail password is bluebird77 just get in and check 4 recruiter emails" reached the router (the battery's harness
+// runs the turn without agent-chat's input pass) and was answered with a people list of investment bankers. The router answers a
+// password or code itself (the secret, or agent-chat's removal marker), never repeats it, records nothing, and routes nowhere else.
+const C = core as any;
+const host = (CareerHost as any).createCareerHost({ CareerAccess: C.CareerAccess, CareerOnboarding: C.CareerOnboarding, CareerRouter: C.CareerRouter, CareerDoorstep: C.CareerDoorstep, CareerReply: C.CareerReply, CareerContainment: C.CareerContainment });
+const routed = (m: string) => { const ctx = host.createTurnCtx({ userId: "u-slop5s", threadId: "t-slop5s", now: Date.parse("2026-11-30T15:00:00Z"), snapshot: null, accountPersistence: true }); return { out: host.runTurn(m, ctx), ctx }; };
+
+Deno.test("SLOP-5k the router answers a shared password or code with the safety reply, never a list, and keeps nothing", () => {
+  for (const [m, v, prev] of [...BATTERY, ...OWN]) {
+    if (prev) continue; // a burst's second half alone reaches the router only after agent-chat removed it (5g, 5h)
+    for (const text of [m, chatInput(m, [], 4000).ok ? (chatInput(m, [], 4000) as any).message : m]) {
+      const { out, ctx } = routed(text);
+      eq(out.intent, "intent_refusal", `${text}: ${out.intent} ${String(out.reply).slice(0, 120)}`);
+      const r = String(out.reply);
+      ok(/^Please don't share passwords or one-time codes in chat/.test(r), r);
+      ok(/sign in yourself/.test(r), r);
+      ok(gone(r, v), `never repeated: ${r}`);
+      eq(ctx.statedFacts?.facts ?? [], [], `nothing recorded: ${text}`);
+    }
+  }
+});
+
+Deno.test("SLOP-5l the router: career text with the same words is not a secret", () => {
+  for (const m of [...CAREER, "my code review in 2024 went well", "my password is wrong on workday what do i do", "find software engineer jobs in chicago"]) {
+    ok(!/passwords or one-time codes/.test(String(routed(m).out.reply)), m);
+  }
 });

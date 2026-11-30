@@ -48,7 +48,7 @@ serve((req) => {
     recentPostings: (since) => postings.newSince(since), postingsById: (ids) => postings.getMany(ids),
     finishedApplications: async (since) => {
       // An application emailed from the chat was already said there when it went (WO-032); it gets no second receipt.
-      const { data, error } = await admin.from("career_apply_jobs").select("id,user_id,company,url,state,reason,confirmation_id,email_confirmed_at,evidence,source,payload_hash,handoff_done_at")
+      const { data, error } = await admin.from("career_apply_jobs").select("id,user_id,company,url,state,reason,confirmation_id,email_confirmed_at,evidence,source")
         .in("state", ["confirmed", "submitted_unconfirmed", "needs_user", "failed", "not_submitted", "unknown_outcome"]).gte("updated_at", since)
         .or("source.is.null,source.neq.email").limit(2000);
       if (error) throw new Error(`read finished applications: ${error.message}`);
@@ -59,9 +59,18 @@ serve((req) => {
       if (prefs.error) throw new Error(`read quiet hours: ${prefs.error.message}`);
       const of = new Map((prefs.data ?? []).map((p: any) => [p.user_id, p]));
       // D-107: an application approved on a batch card is said in that batch's digest, never a receipt text of its own, while the
-      // batch is tracked or for an outcome it had when the batch closed (batch_closeout.ts inBatch; no day window).
-      const batched = await batchedPayloads(admin, data ?? [], new Date(Date.parse(since) - 14 * 86_400_000).toISOString());
-      return (data ?? []).map((r: any) => {
+      // batch is tracked or for an outcome it had when the batch closed (batch_closeout.ts inBatch; no day window). Its payload hash
+      // and hand-off time are read beside the receipt read (which stays exactly the query tests/architect/flow-connected pins).
+      const extra = new Map<string, any>();
+      const ids = (data ?? []).map((r: any) => r.id);
+      for (let i = 0; i < ids.length; i += 500) {
+        const x = await admin.from("career_apply_jobs").select("id,payload_hash,handoff_done_at").in("id", ids.slice(i, i + 500));
+        if (x.error) throw new Error(`read finished applications' batches: ${x.error.message}`);
+        for (const r of x.data ?? []) extra.set(r.id, r);
+      }
+      const rows = (data ?? []).map((r: any) => ({ ...r, payload_hash: extra.get(r.id)?.payload_hash ?? null, handoff_done_at: extra.get(r.id)?.handoff_done_at ?? null }));
+      const batched = await batchedPayloads(admin, rows, new Date(Date.parse(since) - 14 * 86_400_000).toISOString());
+      return rows.map((r: any) => {
         const p: any = of.get(r.user_id);
         return { ...r, batched: inBatch(batched, r), tz: p?.tz ?? null, quiet_start: p?.prefs?.quiet_start, quiet_end: p?.prefs?.quiet_end };
       });

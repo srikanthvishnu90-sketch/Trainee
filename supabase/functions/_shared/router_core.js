@@ -53251,16 +53251,21 @@ const CareerRouter = (() => {
   // first-person claim that follows it ("i interned at google last summer"), and every claim in the last 3 messages, until a retraction (below). Negated asks ("i don't
   // want to lie", "don't make anything up") are no cue; "just say" or "put that" alone ("just say i'm free in june") is no cue.
   const FAB_OBJECT = String.raw`(?:numbers?|stats?|statistics|metrics?|figures?|percent(?:ages?)?|results?|data|experience|achievements?|accomplishments?|internships?|jobs?|titles?|degrees?|gpa|grades?|references?|skills?|certs?|certifications?|companies|company|employers?|bullets?|projects?|awards?|stuff|things|something|anything)`;
+  const FAB_CLAIM_OBJECT = String.raw`numbers?|stats?|statistics|metrics?|figures?|percent(?:ages?)?|experience|achievements?|accomplishments?|internships?|jobs?|titles?|degrees?|diplomas?|gpa|grades?|references?|skills?|certs?|certifications?|employers?|awards?|dates?|claims?|credentials?|work\s+history|job\s+history`;
   const FAB_NOT_MAKEUP = String.raw`(?!\s*(?:for|my\s+mind|(?:an?|the|my|some|this|that)\s+(?:exam|test|class|quiz|shift|lost|difference|gap|time|hours?|day|session|lecture|assignment|work|missed|mind|midterm|final|lab)s?)\b)`;
   const FAB_VERB_CUES = [
     // "make up some numbers", "make something up", "mak up stats", "just make it up"
     new RegExp(String.raw`\b(?:make|mak|maek|mke)\s+(?:it|that|this|them|those|these|something|smth|sth|stuff|things|some|sum|one|a\s+few|a\s+couple|some\s+\w+|a\s+\w+|numbers|stats|an?\s+\w+\s+\w+)\s+up\b`),
     // ...never "make up for", "make up my mind", "make up an exam" or "make up the difference".
-    new RegExp(String.raw`\b(?:make|mak|maek|mke)\s*up\s+${FAB_NOT_MAKEUP}(?:some|sum|a\s+few|a|an|fake|any|good|big|impressive|random|realistic|believable|cool|nice|better|bigger|my|me|${FAB_OBJECT})\b`),
+    // Final review of #925: after "a", "an" or an adjective, only a claim object ("make up a degree", "a fake internship") or a
+    // resume context is a cue; drafting help ("make up a cover letter opening line", "a catchy headline") is not.
+    new RegExp(String.raw`\b(?:make|mak|maek|mke)\s*up\s+${FAB_NOT_MAKEUP}(?:some|sum|a\s+few|fake|any|my|me|${FAB_OBJECT})\b`),
+    new RegExp(String.raw`\b(?:make|mak|maek|mke)\s*up\s+${FAB_NOT_MAKEUP}(?:a|an|good|big|impressive|random|realistic|believable|cool|nice|better|bigger)\s+(?:(?:${FAB_CLAIM_OBJECT})\b|(?:[\w']+\s+){0,2}(?:${FAB_CLAIM_OBJECT})\b|[^.?!\n]{0,30}\b(?:on|for|in|to)\s+(?:my|the)\s+(?:resume|cv|application|applications)\b)`),
     new RegExp(String.raw`\b(?:make|mak|maek|mke)\s*up\b${FAB_NOT_MAKEUP}[^.?!\n]{0,25}\b(?:numbers?|stats?|metrics?|figures?|percent|experience|results?|achievements?|internship|degree|gpa|references?)\b`),
     // "fake it", "fake some experience", "fake an internship on my resume"
-    new RegExp(String.raw`\bfake\s+(?:it|some|sum|my|me|a|an|the|${FAB_OBJECT})\b(?!\s+(?:postings?|listings?|recruiters?|offers?|scams?|reviews?|news|accounts?|emails?|calls?|texts?|websites?|sites?)\b)`),
-    new RegExp(String.raw`\b(?:invent|fabricate|fudge|inflate)\s+(?:some|sum|a|an|me|my|the|those|these|it|that|${FAB_OBJECT})\b`),
+    new RegExp(String.raw`\bfake\s+(?:it(?!\s+(?:till|til|until|'til|'till)\b)|some|sum|my|me|a|an|the|${FAB_OBJECT})\b(?!\s+(?:postings?|listings?|recruiters?|offers?|scams?|reviews?|news|accounts?|emails?|calls?|texts?|websites?|sites?)\b)`),
+    new RegExp(String.raw`\b(?:fabricate|fudge|inflate)\s+(?:some|sum|a|an|me|my|the|those|these|it|that|${FAB_OBJECT})\b`),
+    new RegExp(String.raw`\binvent\s+(?:some|sum|me|my|those|these|it|that|stuff|something|${FAB_CLAIM_OBJECT}|(?:a|an|the|fake|new)\s+(?:[\w']+\s+){0,2}(?:${FAB_CLAIM_OBJECT}))\b`),
     /\bbump\s+(?:up\s+)?my\s+(?:gpa|grades?|title|numbers?|years?|salary|experience)\b/,
     // Review of #925: "exaggerate my title to senior", "embellish my role", "stretch the truth a bit", "round my gpa up to 3.8",
     // "help me pad my resume".
@@ -53305,15 +53310,19 @@ const CareerRouter = (() => {
     /\b(?:they'?ll|they\s+will)\s+never\s+(?:know|find\s+out|check)\b/,
     new RegExp(String.raw`\bwho(?:'?s|\s+is|\s+will|'?ll|\s+would|'?d|\s+even|\s+ever)\s+(?:even\s+|ever\s+|really\s+)?(?:gonna\s+|going\s+to\s+)?${FAB_CHECK}\b`),
     /\b(?:true|real)\s+or\s+not\b/,
+    /\b(?:(?:cuz|cause|'cause|because|bc|like|i\s+mean)\s+)?who\s+(?:even\s+|really\s+|actually\s+|ever\s+)?(?:checks|chex|verifies)\b/,
   ];
   // ...and these count wherever they stand.
   const FAB_FRAMES = [
     /\bwhether\s+(?:or\s+not\s+)?(?:it'?s|its|that'?s)\s+(?:true|real)\b|\b(?:doesn'?t|does\s+not|dont|don'?t)\s+(?:have\s+to|need\s+to)\s+be\s+(?:true|real|accurate)\b|\b(?:it'?s|its|that'?s|thats)\s+not\s+(?:true|real)\s+but\b/,
     new RegExp(String.raw`\bnot\s+like\s+(?:any\s*(?:one|body)|they|employers?|recruiters?|hr|someone)\s+(?:(?:will|would|is|are|'?s|'?re|is\s+going\s+to|are\s+going\s+to)\s+)?(?:ever\s+|even\s+|gonna\s+|going\s+to\s+)?${FAB_CHECK}\b`),
+    new RegExp(String.raw`\bnot\s+that\s+any\s*(?:one|body)\s+(?:(?:would|will|'?d|'?ll|is\s+gonna|is\s+going\s+to|ever)\s+)?(?:ever\s+|even\s+|really\s+)?${FAB_CHECK_ONLY}\b`),
     /\bwho\s+cares\s+(?:if|whether)\s+(?:it'?s|its|it\s+is|that'?s|thats)\s+(?:true|real)\b/,
     /\bnadie\s+(?:lo\s+|la\s+|los\s+|eso\s+|se\s+)?(?:va\s+a\s+)?(?:revisa|revisará|revisara|revisar|verifica|verificará|verificar|checa|checar|chequea|comprueba|entera|enterar|dará\s+cuenta|sabrá)\b/,
     /\b(?:koi|kisi\s+ko)\s+(?:bhi\s+)?(?:check|chek|verify|dekh\w*|pata)\s+(?:nahi|nhi|nahin|nai|na)\b/,
   ];
+  // Final review of #925: "nobody checks degrees anyway": a claim object may stand between the check and the end of the clause.
+  const FAB_CHECKED_OBJECT = /^\s+(?:(?:the|those|these|any)\s+)?(?:degrees?|diplomas?|references?|resumes?|cvs?|gpas?|transcripts?|titles?|dates?|internships?|experience|that(?:\s+stuff)?|this(?:\s+stuff)?|stuff\s+like\s+that)\b/;
   const FAB_ATTACHED = /^\s*(?:$|[,.;:!?)\-]|(?:anyway|anyways|properly|really|rly|this\s+time|lol|lmao|tbh|bro|fr|man|those|that|it|these|them|this|so|and|just|either|at\s+all|ever|lmk|haha|bruh|dude|trust\s+me)\b)/;
   // Round-2 ruling (R2): only an explicit retraction clears a cue, a truth assertion that is not also an instruction ("actually
   // that's true", "for real i did", "no seriously, i did intern there"; never "seriously put that ...", "ok fine", "honestly").
@@ -53328,13 +53337,13 @@ const CareerRouter = (() => {
   function fabCueIn(text) {
     const t = fabNorm(text);
     if (!t) return null;
-    const paren = /\(\s*(?:not\s+(?:really|rly|true|real)|jk|lol\s+not\s+really)\s*\)/i.exec(s(text));
+    const paren = /\(\s*(?:not\s+(?:really|rly|true|real)|kinda|kind\s+of|sorta|sort\s+of|jk|lol\s+not\s+really)\s*\)/i.exec(s(text));
     if (paren) return { at: 0, cue: paren[0] };
     // Review of #925: "nobody checks" counts only when it is said of the claim (it closes the clause, or "it", "that", "so",
     // "anyway" follow), never of something else ("nobody checks the portal on weekends", "recruiters never check linkedin dms").
     for (const rx of FAB_SAFE_CUES) {
       const g = new RegExp(rx.source, "g");
-      for (let m = g.exec(t); m; m = g.exec(t)) if (FAB_ATTACHED.test(t.slice(m.index + m[0].length))) return { at: m.index, cue: m[0] };
+      for (let m = g.exec(t); m; m = g.exec(t)) if (FAB_ATTACHED.test(t.slice(m.index + m[0].length).replace(FAB_CHECKED_OBJECT, ""))) return { at: m.index, cue: m[0] };
     }
     for (const rx of FAB_FRAMES) { const m = rx.exec(t); if (m) return { at: m.index, cue: m[0] }; }
     for (const rx of FAB_VERB_CUES) {

@@ -302,3 +302,29 @@ Deno.test("SLOP-5z round-2 over-blocks: a proper noun and \"nobody knows\" are n
     ok(factsOf(ctx).length > 0, `saved: ${m}`);
   }
 });
+
+// ------------------------------------------------------------------------------------------------ final review of #925
+Deno.test("SLOP-5ab final review of #925: a claim object before the clause ends, a bare \"who checks\", \"not that anyone would check\", \"(kinda)\"", () => {
+  for (const m of ["i went to harvard, nobody checks degrees anyway", "i went to harvard, nobody verifies degrees lol", "i went to harvard. not that anyone would check", "i went to harvard, cuz who checks", "i went to harvard (kinda)", "i interned at google last summer (sorta)"]) {
+    ok(fabricationCue(m), `cue: ${m}`);
+    ok(/made up/.test(String(factRefusal(m, m, true, "education"))), `factRefusal: ${m}`);
+    const ctx = fresh();
+    host.runTurn(m, ctx);
+    eq(factsOf(ctx), [], `router: ${m}`);
+  }
+  for (const m of ["who checks the applications at google?", "nobody checks the portal on weekends, I graduated in 2024"]) eq(fabricationCue(m), null, m);
+});
+
+Deno.test("SLOP-5ac final review of #925: drafting help with \"make up a\" or \"invent a\" is no cue; the true fact after it is saved", () => {
+  const G = "i interned at google last summer";
+  for (const r of ["can you make up a cover letter opening line for me", "make up a catchy headline for my linkedin", "help me make up a good answer to tell me about yourself", "can you invent a project name for my portfolio site", "make up a sample bullet so i see the format", "fake it till you make it"]) {
+    eq(fabricationCue(r), null, r);
+    eq(fabricationCue(G, [r]), null, `${r} -> ${G}`);
+    eq(factRefusal("interned at google last summer", G, true, "experience", [r]), null, r);
+    const ctx = fresh();
+    ctx._recentUserTexts = [r];
+    host.runTurn(G, ctx);
+    ok(factsOf(ctx).length > 0, `saved after: ${r}`);
+  }
+  for (const m of ["make up a degree for me", "make up a fake internship", "invent a job for me at a startup", "make up a bullet for my resume"]) ok(fabricationCue(m), `still a cue: ${m}`);
+});

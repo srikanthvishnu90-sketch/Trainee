@@ -319,3 +319,10 @@ Deno.test("SLOP-5aa round-2 review of #925: a password rule followed by a token 
   ok(r && gone(r.text, "Tr0ub4dor") && gone(r.userContent, "Tr0ub4dor"), JSON.stringify(r));
   for (const rule of ["workday says my password needs 1 symbol", "my password needs 8 characters on workday?"]) { ok(routed(rule).out.intent !== "intent_refusal", rule); eq(codeInChat(rule), null, rule); }
 });
+
+Deno.test("SLOP-5ad final review of #925: a password made to a rule is removed by codeInChat", () => {
+  const m = "pw needs a symbol so i made it Tr0ub4dor!";
+  const r = codeInChat(m);
+  ok(r && gone(r.text, "Tr0ub4dor") && gone(r.userContent, "Tr0ub4dor"), JSON.stringify(r));
+  eq(routed(m).out.intent, "intent_refusal");
+});

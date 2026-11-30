@@ -10,7 +10,9 @@ Everything below is a thing YOU do. Where a number appears it says whether it wa
 
 - `workers/career-browser/apply-vm.cjs` (the loop) + `parallel-apply.cjs` (PR #262, the form driver) + `docker/apply-vm/` (image + compose).
 - `supabase/migrations/20261028180000_career_apply_vm_worker.sql` (the database side; you apply it, or nobody does).
-- Greenhouse-style and Lever-style forms only. Ashby submits from page script (a person must press Submit) and is not driven.
+- Greenhouse-style, Lever-style and Ashby (`jobs.ashbyhq.com`, exact host; D-106, migration 20261116150000) forms. Ashby is driven only
+  once `jobs.ashbyhq.com` is in `APPLY_VM_ALLOW_HOSTS`; without it the VM claims each approved Ashby row and refuses it with
+  `host_not_allowed`, so add the host before applying that migration.
   LinkedIn, Indeed and Handshake are refused in the database and again in the worker. Workday, iCIMS, Taleo, SuccessFactors, Oracle
   and similar sign-in portals are handed to the person (section 9). Any other host stays queued and is reported as "not supported yet".
 - Rules that do not move: the person approved the exact payload (the worker re-hashes it and refuses any difference); one resume
@@ -193,7 +195,7 @@ Designed, NOT built (it needs a product decision and a security review; the data
   and asks (`needs_you`, naming the field) rather than guess. Expect a meaningful share of real postings to stop that way until the answers a person confirmed cover their typical questions.
 - **Bot checks on a datacenter address are not measured** (NOT_RUN, as in CLOUD-WORKER.md). A check stops the item and holds that portal off for everyone; it is never solved. If a portal challenges a VM address often, throughput there is near zero and the fix is not ours to buy around.
 - **The Docker image and compose file have not been built.** The seccomp profile is fetched at deploy time and not reviewed here.
-- **Greenhouse and Lever script-submit variants** (where the page needs a person's click) are not driven; Ashby is not driven.
+- **Greenhouse and Lever script-submit variants** (where the page needs a person's click) are not driven. Ashby is driven (D-106) but, like the rest, only proven on fixtures.
 - **Throughput numbers are from a 2-vCPU test machine** that also ran Postgres, not from your VM, and from mock pages. The 205 apps/s is the queue, not the browsers.
 - **`submitted` is the employer page's word.** Only the employer's email makes `confirmed`; email matching is the existing path (WO-032) and was not exercised here.
 - **Screenshots stay on the VM** (30-day cleanup is yours to run) except the small confirmation image kept in the row.

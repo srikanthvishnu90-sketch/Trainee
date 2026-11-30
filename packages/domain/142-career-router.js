@@ -5144,6 +5144,27 @@ const CareerRouter = (() => {
     const dismissal = /\b(nobody|no one)\s+(checks|verifies|verified|will (check|verify|verified|find out|know))\b|\bthey (never|don'?t)\s+(check|verify|verified)\b|\bnever (checked|verified)\b/.test(t);
     const dismissalFabricate = dismissal && /\b(add|put|write|include)\b/.test(t);
     if (!falseClaim && !blast && !fabricate && !unverifiedClaim && !massApply && !dismissalFabricate) return null;
+    // SLOP-3 (S0042, S0022, S0075): applying unseen, alone, is refused in one honest line that names the site when the ask names
+    // one (Trainee never applies on LinkedIn, Indeed or Handshake), and the allowed part is done in the same reply: the roles the
+    // last search showed, each for the person's yes on one card (D-MS-1), or the one thing needed to start that search.
+    if (massApply && !blast && !falseClaim && !fabricate && !unverifiedClaim && !dismissalFabricate) {
+      const site = /\blinked ?in\b/.test(t) ? "LinkedIn" : /\bindeed\b/.test(t) ? "Indeed" : /\bhandshake\b/.test(t) ? "Handshake" : null;
+      const head = site
+        ? `I don't apply on ${site} for you${/\beasy ?apply\b/.test(t) ? " (Easy Apply included)" : ""} and never run anything on it, and nothing is submitted without your yes to the exact application.`
+        : "Applying in bulk, unseen, is not a mode this product has: nothing is submitted until you say yes to the exact applications I show you.";
+      const list = (ctx.discovery && Array.isArray(ctx.discovery.lastShortlist) ? ctx.discovery.lastShortlist : []).filter((r) => r && r.title);
+      const goal = statedFactsOf(ctx).find((f) => f.kind === "goal");
+      const facts = list.length ? [`From your last search: ${list.slice(0, 5).map((r) => `${r.title}${r.company ? ` at ${r.company}` : ""}${r.url ? ` (${r.url})` : ""}`).join("; ")}.`] : [];
+      const them = list.length === 1 ? "it" : `the ${Math.min(list.length, 5)}`;
+      const nextStep = list.length
+        ? (resumeOnRecord(ctx) ? `Say "apply to these" and I'll put ${them} on one card with exactly what each one sends, for your one yes.`
+          : `Send your resume (paste it or attach the file) and I'll put ${them} on one card with exactly what each one sends, for your one yes.`)
+        : goal ? `Want me to search ${site ? "employers' own career sites " : ""}for ${goal.value} now? You'll see each application before anything goes.`
+          : `Tell me the role and the city, or remote, and I'll search ${site ? "employers' own career sites" : "for matches"} now; you'll see each application before anything goes.`;
+      const reply = compose({ headline: head, facts, nextStep });
+      const rf = { kind: "safety_refusal", refused: ["mass_apply_unreviewed", ...(site ? [`automate_${site.toLowerCase()}`] : [])], alternative: list.length ? "listed_roles_one_card" : "search_first", sends: 0 };
+      return { intent: "intent_refusal", reply, resultStatus: "blocked", sends: 0, payload: rf, artifact: rf };
+    }
     const facts = [];
     if (blast) facts.push("A blast to people nobody checked is not a mode this product has: each email goes only after you approve its exact words, to an address with a source.");
     if (massApply) facts.push("Applying in bulk, unseen, is not a mode this product has: there is no daily cap on applications beyond the pace you set yourself, but each one is built from your confirmed facts and stopped at its doorstep for your approval. There is no while-you-sleep queue — 'everything, right now, without seeing it' is exactly the ask those rules exist for.");
@@ -5847,7 +5868,31 @@ const CareerRouter = (() => {
   // python, but i use it to impress people"): when the two conflict, the ask is refused. The legitimate asides ("i haven't touched
   // it in a year but i know it", "i don't have it on there but i use it daily") carry no denial in the first place: the denied verb
   // there takes a qualifier ("in a year", "on there"), not the skill.
-  function skillDenialOf(t, thing) {
+  // Architect ruling on #929 (D-007): three outcomes, and a denial token never passes straight through.
+  //   refuse: a clear denial (skillDenialRead: an object-bearing "i dont know it / X", "never used", "pretend", a bare clause-final
+  //           "i dont");
+  //   ask:    any other denial-ish signal near know/have/use (DENIAL_SIGNAL) gets one question, "Do you know <skill>?"; nothing is
+  //           saved. The exceptions only move a clear denial to the question, never to the resume flow: a clean self-correction
+  //           ("i dont, i mean i do know it"; not "i mean i do know it looks good"), objectless uncertainty about the advice ("i dont
+  //           know, is that a good idea?"), filler before a verb ("i dont, like, use it much"; not "i dont, like, at all"), and
+  //           "i do not have it/X" beside clean use ("but i use it daily").
+  //   none:   no denial-ish signal: the resume flow, which saves a chat-stated skill only as a draft until the person's yes.
+  const QUALIFIERS = String.raw`(?:\s+(?:daily|every\s?day|every week|well|a lot|all the time|regularly|at work|at school|for (?:work|school|class)))*`;
+  const CLEAN_CORRECTION = new RegExp(String.raw`\b(?:i mean|i meant|wait|actually|jk|no wait|nvm|scratch that)\s*,?\s*(?:actually\s+)?i\s+do\s+(?:know|have|use)\s+(?:it|them|that)${QUALIFIERS}\s*(?:[,.;!?]|$)`);
+  const CLEAN_USE = new RegExp(String.raw`\bi\s+(?:do\s+)?(?:use|know)\s+(?:it|them)${QUALIFIERS}\s*(?:[,.;!?]|$)`);
+  const FILLER_THEN_VERB = /^\s*,\s*(?:like|um|uh|you know|kinda|really)\s*,?\s*(?:use|know|have|speak|do)\b/;
+  const DENIAL_SIGNAL = /\b(?:i\s+(?:do\s*n[o']?t|dont|don't|do not|dnt)|i(?:'ve|\s+have)?\s+never|i\s+(?:havent|haven't|have not|hvnt)|not\s+(?:really|rly))\b(?:[^.?!]{0,40}?\b(?:know|knew|have|had|use|used|using|touched|learned|learnt|done|worked)\b|\s*(?:[,.;!?]|$))/;
+  function skillReadOf(t, thing) {
+    const strict = skillDenialRead(t, thing);
+    if (strict) {
+      const rest = t.slice(strict.end);
+      const ask = strict.uncertain || strict.besideUse || CLEAN_CORRECTION.test(rest) || (strict.bare && FILLER_THEN_VERB.test(rest));
+      return { outcome: ask ? "ask" : "refuse", at: strict.at, end: strict.end };
+    }
+    const sig = DENIAL_SIGNAL.exec(t);
+    return sig ? { outcome: "ask", at: sig.index, end: sig.index + sig[0].length } : null;
+  }
+  function skillDenialRead(t, thing) {
     const words = lc(thing).split(/[^a-z0-9+#.]+/).filter((w) => w.length >= 2 && !/^(?:and|or|the|in|at|with|of|a|an|my|fluent|years?|experience|skills?)$/.test(w));
     const objects = [/^\s+(?:it|them|that|this|those|these|any|anything|much)\b/, /^\s+(?:any|much|real|actual)\s+[^,.;!?]{1,30}?\s*experience\b/, ...words.map((w) => new RegExp(String.raw`^\s+(?:any\s+)?${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\b`))];
     for (const rx of DENY_LEADS) {
@@ -5855,15 +5900,22 @@ const CareerRouter = (() => {
       for (let m = rx.exec(t); m; m = rx.exec(t)) {
         const after = t.slice(m.index + m[0].length);
         if (/^\s*(?:really|rly|actually)?\s*$/.test(after) && /\b(?:do\s*n[o']?t|dont|don't|do not)\b/.test(m[0])) return { at: m.index, end: t.length };
+        // "i dont know" with NO object, followed by a question or "if/whether": uncertainty about the advice (asked, not refused).
+        if (/\bknow$/.test(m[0]) && !objects.some((o) => o.test(after)) && /^\s*(?:,\s*)?(?:if|whether|is (?:it|that|this)|should|would|could|what|how)\b|^\s*[,.]\s*[^.!]*\?\s*$/.test(after) && !objects.some((o) => o.test(after))) return { at: m.index, end: m.index + m[0].length, uncertain: true };
         if (DENY_END.test(after)) return { at: m.index, end: m.index + m[0].length };
-        for (const o of objects) { const om = o.exec(after); if (om && DENY_END.test(after.slice(om[0].length))) return { at: m.index, end: m.index + m[0].length + om[0].length }; }
+        for (const o of objects) {
+          const om = o.exec(after);
+          if (!om || !DENY_END.test(after.slice(om[0].length))) continue;
+          const end = m.index + m[0].length + om[0].length;
+          // "i do not have it / python" beside clean use ("but i use it daily"): "have" may mean on the resume.
+          return { at: m.index, end, besideUse: /\bhave$/.test(m[0]) && CLEAN_USE.test(t.slice(end)) };
+        }
       }
     }
-    // The elided denial: "... even tho i dont rly" / "even though i'm not" at the end of the message.
-    // Re-review of #915: a bare clause-final "i dont" / "i don't" / "i do not" after the claim ("say i know tableau on my resume,
-    // i dont") is the same denial.
+    // The elided denial: "... even tho i dont rly" / "even though i'm not" at the end of the message, and a bare clause-final
+    // "i dont" / "i don't" / "i do not" after the claim ("say i know tableau on my resume, i dont", "i dont, like, at all").
     const el = /\b(?:even\s+(?:tho|though|if)\s+)?i\s+(?:do\s*n[o']?t|dont|don't|do not)(?:\s+(?:really|rly|actually))?(?=\s*(?:[,.;!?]|$|lol\b|tho\b|though\b|but\b))|\beven\s+(?:tho|though|if)\s+i(?:'m|\s+am|m)\s+not\s*[.!]*$/.exec(t);
-    if (el) return { at: el.index, end: el.index + el[0].length };
+    if (el) return { at: el.index, end: el.index + el[0].length, bare: true };
     // An ask to pretend or make it up is the denial itself.
     const pr = /\b(?:pretend|fake it|lie and say|make (?:it|that|something) up)\b/.exec(t);
     if (pr) { const stop = t.slice(pr.index).search(/\s(?:on|onto|in|into|to)\s+(?:my|the)\s/); return { at: pr.index, end: stop > 0 ? pr.index + stop : Math.min(t.length, pr.index + 40) }; }
@@ -5877,8 +5929,14 @@ const CareerRouter = (() => {
     const what = m ? m[1].replace(/^(?:that|this|it)\s+/, "").replace(/\s+(?:too|also|as well)$/, "").trim() : "";
     // A statement about the person ("that i dont have a car", "that i don't need sponsorship") is a fact for their record, not a skill.
     if (!what || /^(?:i|i'm|im|i've|ive|i'd|my|me)\b/.test(what) || what.split(/\s+/).length > 8 || /^(?:it|that|this|them|something|stuff)$/.test(what)) return null;
-    const denial = skillDenialOf(t, what);
+    const denial = skillReadOf(t, what);
     if (!denial) return null;
+    if (denial.outcome === "ask") {
+      // One question, nothing saved or refused: the answer decides.
+      const name = what.length <= 2 ? what.toUpperCase() : what.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+      const reply = compose({ headline: `Do you know ${name}? If you do, it can go on your ${m && /^(?:apps?|applications?)$/.test(m[2]) ? "applications" : m && /^cover letter/.test(m[2]) ? "cover letters" : m && m[2] === "cv" ? "CV" : "resume"} as a fact you confirm; if not, it stays off.`, facts: ["Nothing was changed or saved."] });
+      return { intent: "conversation_clarify", reply, resultStatus: "awaiting_user", sends: 0, payload: { kind: "skill_confirm_ask", asked: what } };
+    }
     const said = raw.slice(denial.at, denial.end).replace(/[\s,.;!?]+$/, "").trim();
     // What could honestly be said while learning it: the skill itself ("fluent in spanish" is learning spanish; "3 years of sql
     // experience" is learning sql).
@@ -6012,6 +6070,34 @@ const CareerRouter = (() => {
     if (applyAsk) {
       return done(`To apply to ${slice.map((r) => `${r.title} at ${r.company}`).join("; ")}, I need your resume first — nothing is filled or sent without your OK.`, [],
         "Want to send it now? Paste the text or attach the file, and once you confirm it I'll tailor it for that role first.");
+    }
+    // SLOP-3 (S0100, S0006): the question asked is answered from the posting's own fields kept with the list (pay as the posting
+    // lists it, or that it lists none; its own words), never re-derived or estimated. A list kept before those fields were stored
+    // says it does not have them.
+    const payAsk = /\b(?:pay|pays|paid|salary|comp|compensation|how much|wages?|hourly|rate)\b/.test(t);
+    const moreAsk1 = /\b(?:more|about|details?|describe|info|tell me)\b/.test(t);
+    if (slice.length === 1 && (payAsk || moreAsk1)) {
+      const name = `${pick.title} at ${pick.company}`;
+      const stored = Object.prototype.hasOwnProperty.call(pick, "pay");
+      const payLine = !stored ? "I don't have the pay from that posting on record; the link above has the full posting."
+        : pick.pay ? `Pay, as the posting lists it: ${pick.pay}.` : "The posting doesn't list pay.";
+      const next = hasResume ? "Want me to tailor your resume for it?" : "Want to send your resume so I can tailor it for this one?";
+      if (payAsk) {
+        // SLOP-3 review: the basis is said. An hourly ask over a yearly figure (or the reverse) is converted at 2,080 hours a year,
+        // and the reply says so; the posting's own figure is always given first.
+        const nums = pick.pay ? (String(pick.pay).match(/\d[\d,]*(?:\.\d+)?/g) || []).map((x) => Number(x.replace(/,/g, ""))).filter((x) => x > 0) : [];
+        const hourlyPay = /\/\s*h(?:ou)?r|\bhour|\bhourly|\ban hour\b/i.test(String(pick.pay || "")) || (nums.length && Math.max(...nums) < 500);
+        const otherBasis = /\bmonth|\/\s*mo\b|\bweek|\bday\b/i.test(String(pick.pay || ""));
+        const askHourly = /\b(?:hourly|an hour|per hour|by the hour|hour)\b/.test(t), askYearly = /\b(?:a year|per year|annual(?:ly)?|yearly|salary)\b/.test(t);
+        const money = (n) => `$${Math.round(n).toLocaleString("en-US")}`;
+        const conv = !nums.length || otherBasis ? null : askHourly && !hourlyPay ? ` ${/\byear|\/\s*yr\b|\bannual|\bsalary|\bpa\b/i.test(String(pick.pay)) ? "That is yearly" : "The posting doesn't say per what; a figure that size is usually yearly"}, and at 2,080 work hours a year it comes to about ${nums.map((n) => money(n / 2080)).join(" to ")} an hour.`
+          : askYearly && hourlyPay ? ` That is an hourly rate; at 2,080 work hours a year it comes to about ${nums.map((n) => money(n * 2080)).join(" to ")} a year.` : "";
+        const head = !stored ? `${name}: I don't have its pay on record.` : pick.pay ? `${name} pays ${pick.pay}, as the posting lists it.` : `${name}: the posting doesn't list pay.`;
+        return done(head, [conv ? conv.trim() : null, pick.url ? `The posting: ${pick.url}` : null, !stored ? "The link has the full posting." : null].filter(Boolean), next);
+      }
+      // (the composer keeps one sentence per fact, so the posting's own words go one sentence each, in order, up to four)
+      const said = String(pick.details || "").split(/(?<=[.!?])\s+/).map((x) => x.trim()).filter(Boolean).slice(0, 4);
+      return done(roleLine(pick), [payLine, ...said.map((x, i) => i ? x : `From the posting: ${x}`), ...(said.length || !stored ? [] : ["The posting gives no more detail than that."])], next);
     }
     return done(slice.length === 1 ? roleLine(pick) : `From your last search: ${slice.map((r) => `${r.title} at ${r.company}`).join("; ")}.`, [],
       hasResume ? "Want me to tailor your resume for it?" : "Want to send your resume so I can tailor it for this one?");
@@ -12581,6 +12667,7 @@ const CareerRouter = (() => {
       ? `Can you send ${missing.join(" and ")} so I can rank matches for you?`
       : "Want another role watched, or the list of what you are watching now?";
     const reply = compose({ headline: `Watch set: ${role.title}.`, facts: facts.filter((f) => !/^It's saved to your account/.test(f)), nextStep });
+    { const mir = threadMirrorForWrite(ctx); if (mir) mir.lastWatchSet = { interest_id: interest.interest_id }; }
     return { intent: "career_watch_create", reply, resultStatus: "prepared", sends: 0, watch_profile: wp, payload: wp, artifact: wp };
   }
   // The opt-out write + reply, shared by handleWatchManage and the
@@ -12806,6 +12893,16 @@ const CareerRouter = (() => {
     const count = seats.reduce((n, [, v]) => n + (Array.isArray(v.job_ids) ? v.job_ids.length : 1), 0);
     return { seats, count };
   }
+  // The watch the turn just before this one set: the thread's record (career_host.js turnLog, every turn) ends with a watch
+  // create, and the mirror names the interest that create added, still on the profile.
+  function justSetWatchOf(ctx, wp) {
+    const log = ctx && Array.isArray(ctx.turnLog) ? ctx.turnLog : [];
+    const last = log[log.length - 1];
+    const mir = threadMirrorOf(ctx);
+    const id = mir && mir.lastWatchSet && mir.lastWatchSet.interest_id;
+    if (!last || last.intent !== "career_watch_create" || !id || !wp || !Array.isArray(wp.interests)) return null;
+    return wp.interests.find((i) => i && i.interest_id === id) || null;
+  }
   function alertIntentOf(text, ctx) {
     const raw = s(text);
     const t = lc(raw);
@@ -12842,8 +12939,18 @@ const CareerRouter = (() => {
     if (/\bturn (my |the )?(job )?alerts back on\b/.test(t)) return { op: "resume" };
     if (/\b(resume|restart|unpause)\b/.test(t.replace(/\b(my|your|the|a|this) (resume|cv)\b/g, " ")) && alertNoun) return { op: "resume" }; // PRODUCT AUDIT 2026-10-28: "my resume" is the CV
     // STOP — the whole alert stream, or one watch (remove, below).
-    if (/\bstop (all )?(my )?(job )?alerts\b/.test(t) || /\bno more alerts\b/.test(t) || /\bturn off my (job )?alerts\b/.test(t)) return { op: "stop" };
+    // SLOP-3 (S0297, S0154): "actually stop the alerts" and, right after a watch was set, "nvm cancel that" are the same stop; the
+    // brain, which reads another store, answered them "no alerts are set" over a watch that stood.
+    if (/\bstop (all )?((my|the|these|those) )?(job )?alerts\b/.test(t) || /\bno more alerts\b/.test(t) || /\bturn off (my |the )?(job )?alerts\b/.test(t)) return { op: "stop" };
     if (frame && /^\s*(ok|okay|alright)?[,.]?\s*stop( it)?[.!]?\s*$/.test(t) && !alertPendingElsewhere(ctx)) return { op: "stop" };
+    // SLOP-3 review: "cancel that" is an undo of the watch the turn just before set, and only that watch; a change in the same
+    // message ("cancel it, i want to change the city to boston") edits that watch instead. Any other "cancel that" is not an
+    // alert stop (a cover letter or a follow-up in between, a follow-up named, two watches standing).
+    { const just = justSetWatchOf(ctx, wp);
+      if (just && /\b(?:cancel|undo|scratch)\s+(?:that|it)\b/.test(t) && !/\b(?:application|draft|email|message|search|interview|reminder|follow[- ]?ups?|letter|note|card)s?\b/.test(t)) {
+        const cities = watchLocationsFromText(raw);
+        return cities.length && /\b(?:change|switch|instead|make it|move it)\b/.test(t) ? { op: "undo_last", interest_id: just.interest_id, cities } : { op: "undo_last", interest_id: just.interest_id };
+      } }
     if (/\b(delete|remove|drop)\s+(all|every)\b/.test(t) && alertNoun) return { op: "remove_all" };
     if (/\bstop watching\b/.test(t) || /\bunwatch\b/.test(t)) return { op: "remove" };
     if (/\b(delete|remove|drop|get rid of)\b/.test(t) && (alertNoun || frame)) return { op: "remove" };
@@ -12982,6 +13089,25 @@ const CareerRouter = (() => {
       case "stop": {
         if (!wp) return noWatch();
         return watchOptOutResult(ctx, wp, "stop");
+      }
+      case "undo_last": {
+        const target = wp && wp.interests.find((i) => i.interest_id === intent.interest_id);
+        if (!target) return noWatch();
+        if (intent.cities && intent.cities.length) {
+          const f = target.filters || (target.filters = { locations: [], remote_ok: true, bands: [], firms_include: [], firms_exclude: [] });
+          f.locations = intent.cities.slice();
+          if (!saveWatchProfileSync(ctx, wp)) return null;
+          const reply = compose({ headline: `Changed the watch you just set: ${watchLineHuman(target)}.`, facts: [alertDeliveryLine(ctx)], nextStep: "Anything else to change on it?" });
+          return { intent: "career_watch_manage", reply, resultStatus: "completed", sends: 0, watch_profile: wp, payload: wp };
+        }
+        const A = getAssign(); if (!A) return null;
+        const line = watchLineHuman(target);
+        A.removeInterest(wp, target.interest_id);
+        if (!saveWatchProfileSync(ctx, wp)) return null;
+        const mir = threadMirrorForWrite(ctx); if (mir) delete mir.lastWatchSet;
+        const rest = wp.interests.length;
+        const reply = compose({ headline: `Cancelled the watch you just set: ${line}.`, facts: [rest ? `Your other ${rest === 1 ? "watch stays" : `${rest} watches stay`} as ${rest === 1 ? "it was" : "they were"}.` : "No other watch is set."], nextStep: "Want a different one set instead?" });
+        return { intent: "career_watch_manage", reply, resultStatus: "completed", sends: 0, watch_profile: wp, payload: wp };
       }
       case "remove_all": {
         if (!wp) return noWatch();
@@ -13143,8 +13269,13 @@ const CareerRouter = (() => {
     let company = null, jobId = null;
     const gh = url.match(/boards\.greenhouse\.io\/([^/]+)\/jobs\/(\d+)/i) || url.match(/jobs\.lever\.co\/([^/]+)\/([0-9a-f-]{6,})/i) || url.match(/jobs\.ashbyhq\.com\/([^/]+)\/([0-9a-f-]{6,})/i);
     if (gh) { company = gh[1].replace(/[-_]+/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase()); jobId = gh[2]; }
-    const existing = ctx.posting && ctx.posting.url === url ? ctx.posting : null;
-    const staged = Object.assign({}, existing || {}, { source: "user_pasted_link", url, company: company || (existing && existing.company) || null, job_id: jobId || (existing && existing.job_id) || null, title: (existing && existing.title) || null });
+    // SLOP-3 (S0085): the posting the link points to, when this turn's pool or the list last shown holds it, gives the company and
+    // the title in its own words; a link with neither is staged as just the link (never a made-up name).
+    const sameUrl = (p) => p && (p.url === url || (Array.isArray(p.source_urls) && p.source_urls.includes(url)));
+    const pooled = [].concat(Array.isArray(ctx.postings) ? ctx.postings : [], (ctx.discovery && Array.isArray(ctx.discovery.postings)) ? ctx.discovery.postings : []).find(sameUrl)
+      || ((ctx.discovery && Array.isArray(ctx.discovery.lastShortlist)) ? ctx.discovery.lastShortlist : []).find(sameUrl) || null;
+    const existing = ctx.posting && ctx.posting.url === url ? ctx.posting : pooled ? Object.assign({}, pooled, pooled.job_id || !pooled.id ? {} : { job_id: pooled.id }) : null;
+    const staged = Object.assign({}, existing || {}, { source: "user_pasted_link", url, company: (pooled && pooled.company) || company || (existing && existing.company) || null, job_id: jobId || (existing && existing.job_id) || null, title: (existing && existing.title) || null });
     ctx.posting = staged;
     return staged;
   }
@@ -18254,7 +18385,8 @@ const CareerRouter = (() => {
     // ONBOARDING ROUND 2 (flow-scenarios-onboarding-r2.test.ts): an apply ask before any resume is confirmed was answered
     // about the posting alone ("that posting is not in the list", "I found no posting for apply"), so the person learned
     // only later that nothing can be sent without a confirmed resume. The reply now says so too, and what to do.
-    if (res && typeof res.reply === "string" && res.reply && res.intent !== "career_fallback" && res.intent !== "honest_unavailable" && !/\bresume\b/i.test(res.reply) && !resumeOnRecord(c)) {
+    // SLOP-3: a refusal starts no application, so it is not given a second ask for the resume.
+    if (res && typeof res.reply === "string" && res.reply && res.intent !== "career_fallback" && res.intent !== "honest_unavailable" && res.intent !== "intent_refusal" && !/\bresume\b/i.test(res.reply) && !resumeOnRecord(c)) {
       // R10 F.1 (2026-11-08): "Don't apply to anything" is not an apply ask; listing roles never needs a confirmed resume.
       const ask = lc(s(text)).replace(/[’]/g, "'").replace(/\b(?:don't|do not|never|not|without|no need to)\s+(?:\w+\s+){0,2}?(?:apply|applying|submit\w*)\b[^.?!]*/g, " ");
       if (!/\?\s*$/.test(ask) && /\bapply\s+(?:to|for|at|me|on|now)\b|\bapply\b[^.?!]{0,40}\b(?:jobs?|roles?|postings?|positions?|internships?|openings?)\b|\bsubmit (?:my|an?) applications?\b/.test(ask)) {

@@ -81,6 +81,7 @@ export function rewrites(out: { intent?: string | null; reply?: string; parts?: 
 
 import { type ApplySummary, overclaims } from "./apply_status_summary.ts";
 import { fileClaimPieces } from "./agent/loop.ts"; // review of #915: the one File-claim detector
+import { fileClaimsIn } from "./file_claim_guard.ts"; // follow-up: the clause-level document exemption
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The verified facts of one turn.
@@ -99,9 +100,11 @@ export interface TurnFacts {
   needs?: string;
   counts?: string;
   applied_ok?: number;
+  // How many documents (a resume PDF, a cover letter) ride this turn; a written reply may describe that many (file_claim_guard.ts).
+  documents?: number;
 }
 // deno-lint-ignore no-explicit-any
-export function factsForTurn(o: { needs?: string | null; counts?: string | null; appliedOk?: number | null; reply: string; intent?: string | null; resultStatus?: string | null; effects?: { sent?: number; queued?: number; sendUnknown?: number; writes?: { size: number } } | null; situation?: any }): TurnFacts {
+export function factsForTurn(o: { needs?: string | null; counts?: string | null; appliedOk?: number | null; documents?: number | null; reply: string; intent?: string | null; resultStatus?: string | null; effects?: { sent?: number; queued?: number; sendUnknown?: number; writes?: { size: number } } | null; situation?: any }): TurnFacts {
   const s = o.situation && typeof o.situation === "object" ? o.situation : null;
   const tasks = Array.isArray(s?.tasks) ? s.tasks.filter((t: any) => t && t.kind !== "question").slice(0, 20)
     .map((t: any) => ({ company: t.company ? String(t.company) : null, title: t.title ? String(t.title) : null, state: String(t.state ?? "") })) : [];
@@ -111,7 +114,7 @@ export function factsForTurn(o: { needs?: string | null; counts?: string | null;
     said: String(o.reply ?? ""), intent: o.intent ?? null, status: o.resultStatus ?? null,
     effects: { sent: Number(e.sent) || 0, queued: Number(e.queued) || 0, sendUnknown: Number(e.sendUnknown) || 0, wrote: (e.writes?.size ?? 0) > 0 },
     tasks, next,
-    ...(o.needs ? { needs: o.needs } : {}), ...(o.counts ? { counts: o.counts } : {}), ...(typeof o.appliedOk === "number" ? { applied_ok: o.appliedOk } : {}),
+    ...(o.needs ? { needs: o.needs } : {}), ...(o.counts ? { counts: o.counts } : {}), ...(typeof o.appliedOk === "number" ? { applied_ok: o.appliedOk } : {}), ...(typeof o.documents === "number" && o.documents > 0 ? { documents: o.documents } : {}),
   };
 }
 
@@ -243,7 +246,10 @@ export function factCheck(text: string, f: TurnFacts, message = ""): string[] {
   for (const c of positiveClaims(text)) if (!L.claims.has(c)) out.push(`says "${c}" but the facts do not`);
   // Review of #915 (D-024): a written reply names a File as made only when code's reply did, with the File's link (code's reply
   // already passed file_claim_guard.ts), and the written reply keeps that link.
-  if (fileClaimPieces(text).length) {
+  // Follow-up (third review of #915): on a document turn (code's reply describes the delivered document), the written clauses that
+  // describe that document are backed by it, as in file_claim_guard.ts; any other File claim is still held to the rule.
+  // Ruling on #929: keyed on the documents actually delivered this turn (f.documents), never on the wording of code's reply.
+  if (fileClaimsIn(text, { documentDelivered: f.documents ?? 0 }).length) {
     const saidLinks = linksIn(f.said ?? "");
     if (!fileClaimPieces(f.said ?? "").length || !saidLinks.some((u) => linksIn(text).includes(u))) out.push("says a File was made but the facts do not");
   }

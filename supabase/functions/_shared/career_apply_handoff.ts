@@ -12,6 +12,7 @@
 //   "yes"       -> only when this thread's last reply showed that card: career_apply_handoff_yes_as with the card's hash. The VM
 //                  presses Submit only if the page still holds exactly that card. Any other text approves nothing.
 // Code decides every step; no model, no canned facts: every name and answer shown comes from the row the VM wrote.
+import { yesPromptRow } from "./apply_last_word.ts";
 import { readApproval } from "./approval_words.ts";
 
 export const HANDOFF_INTENT = "career_apply_handoff";
@@ -41,7 +42,12 @@ export interface HandoffStore {
   yes(userId: string, id: string, cardHash: string): Promise<{ ok: boolean; why?: string }>;
   // The hand-off card this thread's last reply showed ({ id, hash }), or null.
   lastShown(threadId: string): Promise<{ id: string; hash: string } | null>;
+  // Re-review of #902 (2): the hand-off card this thread showed when a batch's digest (it asks for "done") was delivered after it, or
+  // null. lastShown is then null: a plain yes sends nothing and is asked, in one line, whether that card is meant.
+  shadowedShown?(threadId: string): Promise<{ id: string; hash: string } | null>;
 }
+export const WHICH_HANDOFF_TEXT = (n: number) =>
+  `Nothing was sent yet. Do you mean the card with the exact answers for ${n === 1 ? "1 application" : `${n} applications`}? Reply "yes" to submit exactly that card.`;
 export interface HandoffTurn { reply: string; intent: string; status: string; meta?: Record<string, unknown> }
 
 // "done", "I'm done", "finished", "did it", "signed in", "verified", "ok done" (a short message, nothing else in it).
@@ -75,7 +81,13 @@ export async function handoffTurn(o: { message: string; userId: string; threadId
   if (!done && !yes) return null;
   // A yes is the hand-off's only when this thread's last reply was the hand-off card (D-MS-1: a yes approves exactly what was shown).
   const shown = yes && o.threadId ? await o.store.lastShown(o.threadId) : null;
-  if (yes && !shown) return null;
+  if (yes && !shown) {
+    // Re-review of #902 (2): the card is behind a batch's digest. Nothing is sent; one line asks, and carries the card, so the
+    // next yes answers exactly it (still checked by its own id and hash).
+    const behind = o.threadId && o.store.shadowedShown ? await o.store.shadowedShown(o.threadId) : null;
+    if (!behind) return null;
+    return { reply: WHICH_HANDOFF_TEXT(1), intent: HANDOFF_CARD_INTENT, status: "which_card", meta: { handoff_card: behind } };
+  }
   const rows = await o.store.rows(o.userId);
   if (yes && shown) {
     const r = rows.find((x) => x.id === shown.id);
@@ -135,9 +147,16 @@ export function supabaseHandoffStore(admin: { from(t: string): any; rpc(n: strin
     },
     async done(userId, id) { return must(await admin.rpc("career_apply_handoff_done_as", { p_user: userId, p_id: id }), "hand-off done") ?? { ok: false }; },
     async yes(userId, id, cardHash) { return must(await admin.rpc("career_apply_handoff_yes_as", { p_user: userId, p_id: id, p_card_hash: cardHash }), "hand-off yes") ?? { ok: false }; },
+    async shadowedShown(threadId) {
+      const { prompt, shadowed } = await yesPromptRow(admin, threadId);
+      const m = shadowed ? prompt?.meta?.handoff_card : null;
+      return m && typeof m.id === "string" && typeof m.hash === "string" ? { id: m.id, hash: m.hash } : null;
+    },
     async lastShown(threadId) {
-      const rows = must(await admin.from("agent_messages").select("meta").eq("thread_id", threadId).eq("role", "assistant").order("id", { ascending: false }).limit(1), "read the last reply");
-      const m = rows?.[0]?.meta?.handoff_card;
+      // A receipt, status line or digest delivered since the hand-off card is not its last word (apply_last_word.ts).
+      // Review of #902 (M1): a batch's digest delivered after it is: a plain yes then binds to no older hand-off card.
+      const { prompt, shadowed } = await yesPromptRow(admin, threadId);
+      const m = shadowed ? null : prompt?.meta?.handoff_card;
       return m && typeof m.id === "string" && typeof m.hash === "string" ? { id: m.id, hash: m.hash } : null;
     },
   };

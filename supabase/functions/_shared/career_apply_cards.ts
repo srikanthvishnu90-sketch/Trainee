@@ -19,6 +19,7 @@
 //
 // WO-027: each answered line is written to the account's timeline (approved, or the reason it was not sent). A timeline
 // that cannot be written never changes the answer.
+import { lastPromptRow, yesPromptRow } from "./apply_last_word.ts";
 import { type EventStore, recordEvents } from "./agent/timeline.ts";
 import { sameCompany } from "./career_mail.ts";
 import { approvalWords, NEGATIONS } from "./approval_words.ts";
@@ -96,6 +97,9 @@ export interface CardStore {
   // SERIAL-1451: the card this thread's last reply showed (its id in that message's meta), or null. A yes answers that
   // card and no other: a newer card shown in another thread closes it, and the yes then approves nothing.
   lastShownCard(threadId: string): Promise<string | null>;
+  // Review of #902 (M1): the card this thread showed when a batch's digest (which asks for a different reply) was delivered
+  // after it, or null. lastShownCard is then null: a plain yes is asked which card it means, never bound to this one.
+  shadowedCard?(threadId: string): Promise<string | null>;
   // SERIAL-1460 (2): the card the given message of this thread showed (meta.card_id), or null when that message is not a
   // card. Read only when the channel passes the id of the message a yes replies to.
   cardOfMessage?(threadId: string, messageId: string | number, userId: string): Promise<string | null>;
@@ -135,6 +139,9 @@ export const MAX_PER_CARD = 8;
 export const CARD_YES_WINDOW_MS = 24 * 3600_000;
 // D-031's 10 minutes, still the window of every other texted yes that reads it (the apply-all offer, a contact card, the rules).
 export const YES_WINDOW_MS = 10 * 60_000;
+// The window a text yes to the application card is checked against (here and before the which-card line; review of #902, LOW a):
+// D-109's day, never D-031's 10 minutes.
+export const CARD_TEXT_YES_WINDOW_MS = CARD_YES_WINDOW_MS;
 export const CARD_CHAR_BUDGET = 1600; // one pushed card with two or more applications stays under this
 export const CARD_HARD_LIMIT = 4000; // one application alone may go up to the outbox's limit, never cut
 // D-MS-2: the batch shown on "show my applications" is paged into messages of at most PAGE_CHARS for reading (one text
@@ -563,7 +570,15 @@ export const IT_UNCLEAR_TEXT = (count: number) =>
 // its id on the reply, so the next "yes" answers it. "card_outdated" waits only when it carries the current card's id.
 // D-094: "file_changed" too: the card is still open and still the thread's last word, so a second yes reaches the database again
 // and is told again that the File changed (never "That card was already answered").
-export const CARD_WAITING = ["shown", "not_on_card", "change", "hold", "wording", "unclear", "not_named", "count_mismatch", "nothing_left", "confirm_except", "file_changed"];
+// Review of #902 (M1): "which_card" too: the one line that asks, after a batch's digest, whether a plain yes means the open card.
+export const WHICH_CARD_STATUS = "which_card";
+export const WHICH_CARD_TEXT = (count: number) =>
+  `Nothing was approved yet. Do you mean the card for ${count === 1 ? "1 application" : `${count} applications`}? Reply "yes" to approve exactly that card, or "show my applications" to see it again.`;
+// Re-review of #902 (LOW a): the card behind the digest is past its text-yes window, so a yes could not approve it: the line sends
+// the person to a fresh card instead of inviting a yes.
+export const WHICH_CARD_STALE_TEXT = (count: number) =>
+  `Nothing was approved. The card for ${count === 1 ? "1 application" : `${count} applications`} was shown too long ago for a text yes; say "show my applications" for a fresh one.`;
+export const CARD_WAITING = ["shown", "not_on_card", "change", "hold", "wording", "unclear", "not_named", "count_mismatch", "nothing_left", "confirm_except", "file_changed", WHICH_CARD_STATUS];
 // WHOLE JOURNEYS R2 (2026-11-02): "show my applications" that showed no card (nothing ready, no resume on file, one too long
 // to show, the resume check not made) is not a card's answer. It was recorded as CARD_ANSWER_INTENT, so the person's next
 // "yes" was told "That card was already answered. Nothing more was sent." about a card that never existed. Its own intent.
@@ -680,6 +695,20 @@ export async function cardTurn(
     if (!repliedCard) return wantsApproval ? { reply: NEEDS_REPLY, status: CARD_NEEDS_REPLY_STATUS } : null;
     shownId = repliedCard;
   } else {
+    // Review of #902 (M1, D-MS-1): a batch's digest delivered after the card was the last thing shown, and it asked for a
+    // different reply. A plain answer is not bound to the older card: nothing is approved or declined, and one line asks
+    // whether the card is meant. That reply carries the card's id, so the next yes answers exactly that card (its hash is
+    // still checked by career_apply_card_answer_for); a tap or a reply to the card's own message answers it as before.
+    // Re-review (LOW a): a card past its text-yes window gets no invitation to say yes; the line sends them to a fresh card.
+    const behind = o.store.shadowedCard ? await o.store.shadowedCard(o.threadId) : null;
+    if (behind) {
+      const open = await o.store.latestOpen(o.userId);
+      if (open && open.id === behind) {
+        if (Date.parse(open.shown_at) < o.now - CARD_TEXT_YES_WINDOW_MS) return { reply: WHICH_CARD_STALE_TEXT(open.items.length), status: "stale_card" };
+        return { reply: WHICH_CARD_TEXT(open.items.length), status: WHICH_CARD_STATUS, card_id: open.id };
+      }
+      return wantsApproval ? { reply: CARD_OUTDATED, status: "card_outdated" } : null;
+    }
     const last = await o.store.lastAssistantIntent(o.threadId);
     // A yes right after the card was answered: said so, never handed to the brain as a fresh yes.
     if (last === CARD_ANSWER_INTENT && wantsApproval) return { reply: CARD_ANSWERED_BEFORE, status: "answered_before" };
@@ -775,7 +804,7 @@ export async function cardTurn(
   // hash the card carries (career_apply_card_answer_as: an item that changed since is refused by name and the rest go
   // on; the card is single-use). The yes approves and never sends: the person's own worker claims and finishes. A "no"
   // declines at any time: declining sends nothing.
-  if (approve.length && Date.parse(card.shown_at) < o.now - CARD_YES_WINDOW_MS) {
+  if (approve.length && Date.parse(card.shown_at) < o.now - CARD_TEXT_YES_WINDOW_MS) {
     return {
       reply:
         `That card was shown more than a day ago, so a text yes can't approve it; nothing was sent. Say "show my applications" for a fresh card, or tap Approve in the app.`,
@@ -919,21 +948,18 @@ export function supabaseCardStore(admin: any): CardStore {
       return await answerGuarded(admin, userId, cardId, approve);
     },
     async lastAssistantIntent(threadId) {
-      const rows = must(
-        await admin.from("agent_messages").select("meta").eq("thread_id", threadId).eq("role", "assistant")
-          .order("id", { ascending: false }).limit(1),
-        "read the last reply",
-      );
-      return rows?.[0]?.meta?.intent ?? null;
+      // A receipt, status line or digest delivered since the card is not its last word (apply_last_word.ts).
+      return (await lastPromptRow(admin, threadId))?.meta?.intent ?? null;
     },
     async lastShownCard(threadId) {
       // The chat's "show" and the scheduled push (career_apply_card_push_for) both write the card's id as meta.card_id.
-      const rows = must(
-        await admin.from("agent_messages").select("meta").eq("thread_id", threadId).eq("role", "assistant")
-          .order("id", { ascending: false }).limit(1),
-        "read the last reply",
-      );
-      const m = rows?.[0]?.meta;
+      const { prompt, shadowed } = await yesPromptRow(admin, threadId);
+      const m = shadowed ? null : prompt?.meta;
+      return m?.intent === CARD_INTENT && typeof m?.card_id === "string" ? m.card_id : null;
+    },
+    async shadowedCard(threadId) {
+      const { prompt, shadowed } = await yesPromptRow(admin, threadId);
+      const m = shadowed ? prompt?.meta : null;
       return m?.intent === CARD_INTENT && typeof m?.card_id === "string" ? m.card_id : null;
     },
     async cardCompanies(userId, ids) {

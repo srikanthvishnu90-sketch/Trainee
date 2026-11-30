@@ -922,8 +922,23 @@ const CareerBatchApply = (() => {
 
   // The first line of every batch reply: the fraction that came
   // through, then each one that did not, named once in plain words.
-  function coverageLines(run) {
+  // SLOP-3 (S0085): an application is named by its company and role as the posting gives them; one the posting gave neither
+  // for is named by its link, never "a company — a role".
+  function appName(run, x) {
+    if (x && x.company && x.role) return `${x.company} — ${x.role}`;
+    if (x && (x.company || x.role)) return x.company || x.role;
+    const app = x && x.postingKey && run && run.apps ? run.apps[x.postingKey] : null;
+    const url = (x && x.url) || (app && app.url);
+    return url ? `the posting at ${url}` : "this posting";
+  }
+  // One application named and stopped: the stop is said once, on its Stopped line (the coverage line would repeat it).
+  function soleStop(run) {
+    const sel = (run.selected || []).map((k) => (run.apps || {})[k]).filter(Boolean);
+    return sel.length === 1 && sel[0].stage === "stopped" && sel[0].stop ? sel[0] : null;
+  }
+  function coverageLines(run, opt) {
     const acc = accountRun(run);
+    const skip = opt && opt.skip ? opt.skip : null;
     const verb = acc.phase === "submitted" ? "submitted" : "ready for your yes";
     const lines = [`${acc.through}/${acc.total} applications ${verb}.`];
     // SPLIT-1146 (d): after the yes, a selected application whose
@@ -937,19 +952,20 @@ const CareerBatchApply = (() => {
       if (unconfirmed.length) {
         const confirmed = selApps.filter((a) => a.stage === "submitted" && a.confirmationId).length;
         lines[0] = `${confirmed}/${acc.total} applications submitted with employer confirmations.`;
-        for (const a of unconfirmed) lines.push(`- ${a.company || "a company"} — ${a.role || "a role"}: the employer's system took the application but recorded no confirmation, so it is not counted as submitted.`);
+        for (const a of unconfirmed) lines.push(`- ${appName(run, a)}: the employer's system took the application but recorded no confirmation, so it is not counted as submitted.`);
       }
     }
     for (const o of acc.outcomes) {
-      if (o.through) continue;
-      lines.push(`- ${o.company || "a company"} — ${o.role || "a role"}: ${plainStop(o.code)}.`);
+      if (o.through || (skip && o.postingKey === skip.postingKey)) continue;
+      lines.push(`- ${appName(run, o)}: ${plainStop(o.code)}.`);
     }
     return lines;
   }
 
   function speakSummary(run) {
     const sm = run.summary || summarizeRun(run);
-    const lines = coverageLines(run);
+    const sole = soleStop(run);
+    const lines = coverageLines(run, { skip: sole });
     lines.push(`Found ${rolesPhrase(sm.found, run.familyText)}${sm.duplicatesRemoved ? ` — ${sm.duplicatesRemoved} duplicate${sm.duplicatesRemoved === 1 ? "" : "s"} removed` : ""}.`);
     if (sm.screenedOut.length) lines.push(`Screened out ${sm.screenedOut.length}: ${sm.screenedOut.map((x) => `${x.company || "a posting"} (${x.code === "KNOCKOUT_UNMET" ? "knockout requirement you don't meet" : x.code === "JOB_CLOSED" ? "posting closed" : plainStop(x.code)})`).join("; ")}.`);
     lines.push(`${sm.eligible} ${sm.eligible === 1 ? "was" : "were"} eligible; I took the ${sm.selected} you named.`);
@@ -962,12 +978,13 @@ const CareerBatchApply = (() => {
         const stage = a.stage === "doorstep" ? "ready at the final review screen"
           : a.stage === "submitted" ? (a.confirmationId ? `submitted — confirmation ${a.confirmationId}` : "sent — no confirmation from the employer is recorded, so this is not counted as submitted")
           : a.stage === "captcha_handoff" ? "a captcha appeared — the last step is yours"
-          : a.stage === "stopped" ? "stopped (named below)"
+          : a.stage === "stopped" ? (sole ? "stopped, see below" : "stopped (named below)")
           : a.stage === "deferred_refusal" ? "waiting for the employer's site to allow it"
           : a.stage === "selected" ? "selected, not prepared yet"
           : a.stage === "excluded_by_user" ? "left out by your yes — not sent"
           : a.stage;
-        lines.push(`- ${a.company || "a company"} — ${a.role || "a role"}${a.url ? ` — ${a.url}` : ""} (${stage})`);
+        const named = appName(run, a);
+        lines.push(`- ${named}${a.url && !named.includes(a.url) ? ` — ${a.url}` : ""} (${stage})`);
       }
     }
     if (sm.status === "awaiting_approval" || run.status === "awaiting_approval") {
@@ -981,7 +998,10 @@ const CareerBatchApply = (() => {
       }
     }
     if (sm.confirmations.length) lines.push(`Submitted ${sm.confirmations.length} with employer confirmations: ${sm.confirmations.map((c) => `${c.company} (${c.confirmationId})`).join("; ")}.`);
-    for (const st of sm.stops) lines.push(`Stopped — ${st.company || "a role"}: ${st.code === "UNCOVERED_QUESTION" ? "a required question has no confirmed fact on your profile, so I stopped instead of inventing an answer" : st.code === "CAPTCHA_HANDOFF" ? `a captcha appeared; the last step is yours here: ${st.handoffUrl || ""}` : `${plainStop(st.code)}.`}`);
+    for (const st of sm.stops) lines.push(`Stopped — ${st.company || (sole ? "that posting" : appName(run, st))}: ${st.code === "UNCOVERED_QUESTION" ? "a required question has no confirmed fact on your profile, so I stopped instead of inventing an answer" : st.code === "CAPTCHA_HANDOFF" ? `a captcha appeared; the last step is yours here: ${st.handoffUrl || ""}` : `${plainStop(st.code)}.`}`);
+    const unreached = sm.stops.filter((x) => x.code === "BOARD_NOT_WIRED").map((x) => { const app = (run.apps || {})[x.postingKey]; return app && app.url; }).filter(Boolean);
+    if (unreached.length === 1) lines.push(`Nothing has been submitted. You can apply on the employer's own page yourself${sole ? ", at the link above" : `: ${unreached[0]}`}.`);
+    else if (unreached.length > 1) lines.push(`Nothing has been submitted from those ${unreached.length}; each one's link above is the employer's own page, where you can apply yourself.`);
     const capDef = sm.deferred.filter((x) => x.code === "PORTAL_REFUSING");
     const countDef = sm.deferred.filter((x) => x.code === "COUNT_DEFERRED");
     if (capDef.length) lines.push(`${capDef.length} wait because the employer's site was turning requests away for a while; they resume ${capDef[0].resumeOn ? `at ${capDef[0].resumeOn}` : "when it allows"} on their own, and nothing of them was sent.`);

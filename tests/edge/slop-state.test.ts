@@ -15,7 +15,7 @@ import * as core from "../../supabase/functions/_shared/router_core.career.js";
 import { CareerHost } from "../../supabase/functions/_shared/career_host.js";
 import { careerTools } from "../../supabase/functions/_shared/agent/career_tools.ts";
 import { memoryAlertStore } from "../../supabase/functions/_shared/career_alert_store.ts";
-import { alertsWithWatch, WATCH_PROFILE_KEY } from "../../supabase/functions/_shared/career_watch_alerts.ts";
+import { chatWatchLine, chatWatchOf, WATCH_PROFILE_KEY } from "../../supabase/functions/_shared/career_watch_alerts.ts";
 
 const ok = (v: unknown, m?: string) => assertNode.ok(v, m);
 const eq = (a: unknown, b: unknown, m?: string) => assertNode.deepStrictEqual(a, b, m);
@@ -69,28 +69,33 @@ Deno.test("SLOP-4 alerts: a watch code saved is read and stopped by the brain's 
     const t = tools();
     const c = { userId: "u-slop4", threadId: "t-slop4", now: NOW, state: ctx, turn: { message: "what alerts do i have" } };
     const got: any = await t.get.run({}, c);
-    ok(got.alerts && got.alerts.on === true, `${set}: the watch is on, as the brain reads it: ${JSON.stringify(got)}`);
+    ok(got.chat_watch && got.chat_watch.alerts_on === true, `${set}: the watch is on, as the brain reads it: ${JSON.stringify(got)}`);
+    eq(got.alerts, null, `${set}: no stored settings are made up for it`);
+    eq(got.chat_watch.delivery, "not on: nothing is texted yet", `${set}: delivery as the host has it`);
     if (place) ok(JSON.stringify(got).includes(place), `${set}: its place: ${JSON.stringify(got)}`);
     const stopped: any = await t.stop.run({}, { ...c, turn: { message: "actually stop the alerts" } });
     ok(stopped.stopped === true && !/no alerts were on/.test(JSON.stringify(stopped)), `${set}: stopped, not "none were on": ${JSON.stringify(stopped)}`);
     eq(ctx.alertWatchState[WATCH_PROFILE_KEY("u-slop4")].opt_out.global, true, `${set}: the watch record itself is stopped, so the next turn's sync keeps it off`);
     const after: any = await t.get.run({}, c);
-    ok(!after.alerts || after.alerts.on === false, `${set}: read back off: ${JSON.stringify(after)}`);
+    ok(after.chat_watch && after.chat_watch.alerts_on === false, `${set}: read back off: ${JSON.stringify(after)}`);
     // and code's own read of the same record agrees
     ok(/stopped|paused|off/i.test(String(host.runTurn("what alerts do i have", ctx).reply)), "code reads the same stop");
   }
 });
-Deno.test("SLOP-4 alerts: the brain's view of the person's alerts includes a watch code saved", () => {
+Deno.test("SLOP-4 alerts: the brain's view of a chat watch says what is true and assumes nothing (no caps, report time or zone)", () => {
   const ctx = fresh();
   host.runTurn("watch for analyst jobs in chicago for me", ctx);
-  const a: any = alertsWithWatch(null, ctx.alertWatchState?.[WATCH_PROFILE_KEY("u-slop4")]);
-  ok(a && a.prefs.on === true && a.prefs.keywords.includes("analyst") && a.prefs.locations.map((x: string) => x.toLowerCase()).includes("chicago"), JSON.stringify(a));
-  eq(alertsWithWatch(null, null), null);
+  const line = chatWatchLine(chatWatchOf(ctx.alertWatchState?.[WATCH_PROFILE_KEY("u-slop4")], false));
+  ok(/analyst/.test(line) && /chicago/i.test(line) && /delivery not on/.test(line), line);
+  ok(!/\b\d{1,2}:\d{2}\b|America\/|per day|a day|report at/i.test(line), `nothing assumed: ${line}`);
+  eq(chatWatchOf(null, false), null);
 });
-Deno.test("SLOP-4 alerts: a watch set says how often it is checked when delivery is on", () => {
-  const live = (CareerHost as any).createCareerHost({ ...deps, jobAlertDelivery: { status: "LIVE", live: true } });
-  const r = String(live.runTurn("watch for analyst jobs in chicago for me", fresh(live)).reply);
-  ok(/every 5 minutes/.test(r), r);
+Deno.test("SLOP-4 alerts: a watch set says how often it is checked only from the delivery capability", () => {
+  const withCadence = (CareerHost as any).createCareerHost({ ...deps, jobAlertDelivery: { status: "LIVE", live: true, check_every_minutes: 5 } });
+  ok(/every 5 minutes/.test(String(withCadence.runTurn("watch for analyst jobs in chicago for me", fresh(withCadence)).reply)));
+  const noCadence = (CareerHost as any).createCareerHost({ ...deps, jobAlertDelivery: { status: "LIVE", live: true } });
+  const r = String(noCadence.runTurn("watch for analyst jobs in chicago for me", fresh(noCadence)).reply);
+  ok(/I will text you matches/.test(r) && !/every \d+ minutes/.test(r), r);
 });
 
 // ------------------------------------------------------------------------------------------------ 5 which is best
@@ -117,4 +122,29 @@ Deno.test("SLOP-4 kept ask: a role is never kept under a family the person did n
     ok(!bad.test(r), `${m}: ${r}`);
     ok(!/will run it as soon as/i.test(r), `${m}: no promise of a later run: ${r}`);
   }
+});
+
+// ------------------------------------------------------------------------------------------------ review of #932
+Deno.test("SLOP-4 calendar: a zone the person gave is echoed; none is said only when none was given", () => {
+  for (const [m, z] of [["put my brightwater interview thursday 2pm ET on my calendar", "ET"], ["add my northline interview friday 10am pacific to my calendar", "pacific"]]) {
+    const r = String(host.runTurn(m, fresh()).reply);
+    ok(r.includes(z) && !/No time zone was given/.test(r), `${m}: ${r}`);
+  }
+});
+Deno.test("SLOP-4 counter: the company is only a name the person gave; a figure below the offer is used and said so", () => {
+  for (const m of ["recruiter offered me 95k, draft a counter asking for 105k", "my manager offered me 95k, draft a counter asking for 105k", "honestly they offered me 95k, draft a counter asking for 105k"]) {
+    const r = String(host.runTurn(m, fresh()).reply);
+    ok(/Subject: Offer — \[Company\]/.test(r) && !/Recruiter(?! name)|My Manager|Honestly/.test(r), `${m}: ${r}`);
+  }
+  const r = String(host.runTurn("brightwater offered me 95k, draft a counter asking for 90k", fresh()).reply);
+  ok(r.includes("$90,000") && /below the \$95,000/.test(r), `the figure is used and said to be below the offer: ${r}`);
+  ok(!/What (?:figure|hourly rate)|Fill in/i.test(r), `not asked for again: ${r}`);
+});
+Deno.test("SLOP-4 best: 'which one is best' with nothing shown is answered as itself", () => {
+  const r = String(host.runTurn("which one is best", fresh()).reply);
+  ok(/no list|haven't shown/i.test(r) && !/I'm Trainee/.test(r), r);
+});
+Deno.test("SLOP-4 kept ask: no claim that an ask was noted or kept", () => {
+  const r = String(host.runTurn("find data analyst jobs", fresh()).reply);
+  ok(!/kept your ask|noted as you said/i.test(r), r);
 });

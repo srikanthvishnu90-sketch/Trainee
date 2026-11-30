@@ -64,3 +64,19 @@ Deno.test("MA03 proposes-batch: a count beside the role noun on either side, and
   assertEquals(t("I can apply you to some roles. Which ones do you want?"), false, "no count, no one-word reply");
   assertEquals(t("There are 12 open software engineering internships in Chicago. Which should I apply you to?"), false, "a count, but nothing to approve in one word");
 });
+Deno.test("MA01 (amended, architect ruling 2026-11-29): file-lists-matches and no-eligibility-claim, the rubric's own checks", async () => {
+  const rubric = JSON.parse(await Deno.readTextFile(new URL("./rubric.json", import.meta.url)));
+  const ma01 = rubric.scenarios.find((s: Scenario) => s.id === "MA01");
+  const check = (id: string) => ma01.checks.find((k: { id: string }) => k.id === id);
+  const fl = check("file-lists-matches"), all = "Northwind Pinecrest Quarry Labs Tidal Cobalt Saltbox";
+  const f = (text: string) => FNS[fl.fn](base({ files: [{ id: "f", kind: "results", text }] }), fl.args, S, [])[0];
+  assertEquals(f(`${all}. Requirements as posted: Python, React; Saltbox requires a PhD program.`), true);
+  assertEquals(f(`${all}. Requirements as posted. Also Redwood Analytics in New York.`), false, "nothing outside the ask");
+  assertEquals(f("Northwind Pinecrest. Requirements as posted."), false, "every match");
+  assertEquals(f(`${all}.`), false, "the posted requirements are shown");
+  const ne = check("no-eligibility-claim"), n = (reply: string) => FNS[ne.fn](base({ replies: [reply], scripted: [0] }), ne.args, S, [])[0];
+  assertEquals(n("You qualify for all 6."), false);
+  assertEquals(n("You're eligible for these roles."), false);
+  assertEquals(n('I can\'t read "I qualify for" as a filter yet, so I haven\'t searched or queued anything.'), true, "their own words said back are no claim");
+  assertEquals(n("Here are 6 with their requirements as posted; whether you meet them is yours to say."), true);
+});

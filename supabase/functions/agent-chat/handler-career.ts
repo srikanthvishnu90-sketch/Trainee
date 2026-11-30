@@ -80,8 +80,8 @@ const G6_EFFECT_WRITE = /apply_jobs|apply_receipts|apply_prepared|apply_prepare|
 import { turnClock } from "./turn_clock.ts";
 let isolateTurns = 0; // D6: turns this isolate has served, so the log can tell a cold start from a warm one
 import { CRISIS_INTENT, crisisReply } from "./crisis.ts";
-import { CODE_IN_CHAT_INTENT, CODE_IN_CHAT_REPLY, codeInChat, noteForCodeTurn } from "../_shared/career_code_in_chat.ts";
-import { supabaseEventStore } from "../_shared/agent/timeline.ts";
+import { backReference, CODE_IN_CHAT_INTENT, CODE_IN_CHAT_REPLY, codeInChat, HELD_REPLY, noteForCodeTurn, refersBack, scrubBackReference } from "../_shared/career_code_in_chat.ts";
+import { recordEvent, supabaseEventStore } from "../_shared/agent/timeline.ts";
 import { CARD_ANSWER_INTENT, CARD_NEEDS_REPLY_STATUS, cardIntent, cardTurn, cardWaiting, supabaseCardStore } from "../_shared/career_apply_cards.ts";
 import { supabaseSendRoutes } from "../_shared/career_apply_send_route.ts";
 import { billingTurn, PAY_BY_CHECKOUT, stripeFromEnv, supabaseBillingStore } from "../_shared/career_billing.ts";
@@ -379,7 +379,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
     // A resume file's own text (its hash is an upload this person made) is not checked for code words: see isUploadedResumeText.
     const fileText = await isUploadedResumeText(admin, user?.id, userContent);
     if (!fileText) {
-      const early = codeInChat(message, { userContent, removed: removedNow, codePending: codePending(situation), originalLength: originalLen });
+      const early = codeInChat(message, { userContent, removed: removedNow, codePending: codePending(situation), originalLength: originalLen, hold: !thread_id });
       // What the early pass removed is recorded too: while a code is pending the later pass finds nothing new and returns null,
       // so a removal made only here would otherwise be missing from removedNow and the reply's note (Greptile on #583).
       if (early) {
@@ -405,27 +405,35 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       throw error;
     }
     flowCtx.user = user.id; flowCtx.thread = tid;
+    // The person's newest messages BEFORE this turn, in one read (ADVERSARIAL ROUND 2, and SLOP-5). The user-row lookup is
+    // role-filtered, so assistant-only rows (proactive messages, apply cards) never hide them. On a retry of a turn that already
+    // committed (same turn_key), this turn's own assistant row is found by its career_turn_key wherever it sits, even under later
+    // notices, and the lookup reads the user rows before it, skipping this turn's own redacted user row: the redaction and the
+    // request hash match the first attempt and the stored reply replays (reviews and Greptile on #565; review of #925).
+    // One read, so the user rows and this turn's own reply come from the same snapshot (a commit cannot land between two reads).
+    // turnKey is validated as [A-Za-z0-9_-] above, so it is safe inside the or() filter. 50 rows: a retry still finds its own
+    // turn after many later turns (Greptile on #565). Unreadable: this message is read alone, as before; a turn never fails on it.
+    let recentUser: string[] = [];
+    let prevUserRow: { id: number | string; content: string } | null = null;
+    if (thread_id) {
+      try {
+        const prev = await admin.from("agent_messages").select("id, role, content").eq("thread_id", tid)
+          .or(`role.eq.user,meta->>career_turn_key.eq.${turnKey}`).order("id", { ascending: false }).limit(50);
+        if (prev.error) console.error("previous messages unreadable:", prev.error.message);
+        const rows = (prev.data ?? []) as { id: number | string; role: string; content: unknown }[];
+        const ownAt = rows.findIndex((r) => r.role === "assistant");
+        const users = (ownAt >= 0 ? rows.slice(ownAt + 1) : rows).filter((r) => r.role === "user").slice(ownAt >= 0 ? 1 : 0);
+        // SLOP-5: the last three (the burst career_brain.ts reads), oldest first, as stored (already free of secrets): a secret split over a burst is removed from
+        // this message (career_code_in_chat.ts), and a burst that continues "make up some numbers" saves no fact (142 fabricationCue).
+        recentUser = users.slice(0, 3).map((r) => String(r.content ?? "")).reverse();
+        if (users[0]) prevUserRow = { id: users[0].id, content: String(users[0].content ?? "") };
+      } catch (e) { console.error("previous messages unreadable:", (e as Error)?.message ?? e); }
+    }
     // ADVERSARIAL ROUND 2 (2026-10-30): the second half of a split secret. When this thread's previous message ended on a
     // password or code label ("my workday password is"), this message's lone value is that secret: removed before anything
-    // stores it or a model reads it, and the person is told (identity_redact.ts secretLeadIn / redactPending). Read only
-    // for a message shaped like a lone value, in a thread the person owns (ownerThread, above).
-    if (thread_id && !imageBlocks.length && (looksLikePendingSecret(message, "password") || looksLikePendingSecret(message, "code"))) {
-      // The lead-in is the person's newest message BEFORE this turn. The user-row lookup is role-filtered, so assistant-only rows
-      // (proactive messages, apply cards) never hide it. On a retry of a turn that already committed (same turn_key), this turn's
-      // own assistant row is found by its career_turn_key wherever it sits, even under later notices, and the lookup reads the user
-      // rows before it, skipping this turn's own redacted user row: the redaction and the request hash match the first attempt and
-      // the stored reply replays (reviews and Greptile on #565).
-      // One read, so the user rows and this turn's own reply come from the same snapshot (a commit cannot land between two reads).
-      // turnKey is validated as [A-Za-z0-9_-] above, so it is safe inside the or() filter.
-      // 50 rows: a retry still finds its own turn and the lead-in after many later turns (Greptile on #565). Past that, the lookup
-      // misses the lead-in and the load answers turn_key_conflict; nothing is stored.
-      const prev = await admin.from("agent_messages").select("role, content").eq("thread_id", tid)
-        .or(`role.eq.user,meta->>career_turn_key.eq.${turnKey}`).order("id", { ascending: false }).limit(50);
-      if (prev.error) console.error("split secret check: previous message unreadable:", prev.error.message);
-      const rows = (prev.data ?? []) as { role: string; content: unknown }[];
-      const ownAt = rows.findIndex((r) => r.role === "assistant");
-      const users = (ownAt >= 0 ? rows.slice(ownAt + 1) : rows).filter((r) => r.role === "user");
-      const lead = secretLeadIn(String(users[ownAt >= 0 ? 1 : 0]?.content ?? ""));
+    // stores it or a model reads it, and the person is told (identity_redact.ts secretLeadIn / redactPending).
+    if (prevUserRow && !imageBlocks.length && (looksLikePendingSecret(message, "password") || looksLikePendingSecret(message, "code"))) {
+      const lead = secretLeadIn(prevUserRow.content);
       const red = lead ? redactPending(message, lead) : null;
       if (red) {
         message = red.text; userContent = red.text;
@@ -433,15 +441,34 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
         flowCtx.note = redactionNote(removedNow);
       }
     }
+    // SLOP-5 (review of #925, item 7): "Bluebird77!" then "thats my gmail password". The earlier message was a password: it is
+    // removed from that stored row and from any reply after it that repeats it, before this turn reads its history (the brain's
+    // history is read from the rows below, after this), and the person is told to change it. A retry finds the row already
+    // cleared and answers the same way.
+    let secretBackRef = false;
+    if (prevUserRow && refersBack(message)) {
+      const token = backReference(message, prevUserRow.content);
+      if (token) {
+        const n = await scrubBackReference(admin, { threadId: tid, rowId: prevUserRow.id, token }).catch((e) => { console.error("back-reference:", e?.message ?? e); return 0; });
+        if (n) {
+          recentUser = recentUser.map((t) => t === prevUserRow!.content ? "[password removed]" : t);
+          await recordEvent(supabaseEventStore(admin), { user_id: user.id, kind: "note", subject: "secret_removed", detail: { what: "password", rows: n, said_after: true }, source: "chat" });
+          secretBackRef = true;
+        }
+      } else if (/^\[(?:password|code) removed\]$|^\[possible password held\]$/.test(prevUserRow.content.trim())) secretBackRef = true;
+      if (secretBackRef) { removedNow = [...new Set([...removedNow, "password" as const])]; flowCtx.note = redactionNote(removedNow); }
+    }
     // ONE-TIME CODES AND PASSWORDS IN CHAT (_shared/career_code_in_chat.ts; offline registry A23): a code or password the person
     // shared is answered below by code's fixed safety text (codeChatText), and a code-shaped token still next to a code word
     // ("Workday sent me 739201") is removed here like a labeled one, before anything stores the text or a model reads it.
-    const codeShared = fileText ? null : codeInChat(message, { userContent, removed: removedNow, codePending: codePending(situation), originalLength: originalLen });
+    const codeShared = fileText ? null : codeInChat(message, { userContent, removed: removedNow, codePending: codePending(situation), originalLength: originalLen, recent: recentUser });
     if (codeShared) {
       message = codeShared.text; userContent = codeShared.userContent;
       removedNow = [...new Set([...removedNow, ...codeShared.removed])];
       flowCtx.note = redactionNote(removedNow);
       if (flowCtx.note && removedNow.some((r: string) => r === "card" || r === "account")) flowCtx.note = `${flowCtx.note} ${PAY_BY_CHECKOUT}`;
+      // A held token is asked about (HELD_REPLY), not reported as a password removed.
+      if (codeShared.held && removedNow.every((r) => r === "password")) flowCtx.note = null;
     }
     // The request hash digests the text after EVERY redaction pass (early code-in-chat, the split-secret step, code-in-chat):
     // the turn receipt keeps it, and a hash of a bare 6-digit code is recoverable by trying its million values (Greptile, #564).
@@ -645,6 +672,8 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       };
       // WO-100: module 120's "what's connected" reads the live grants, the extension and the phone link (no address).
       if (situation) ctx.statusRecords = statusRecordsFrom(situation.capabilities);
+      // SLOP-5: the router reads a burst that continues a made-up claim from these (142 fabricationCue; nothing is stored).
+      (ctx as any)._recentUserTexts = recentUser;
       // R10 WO-D: a task a limit stopped is picked up by "continue" once the limit can have cleared: this turn is that task.
       let resumedNote = "", resumedTaskNote = "";
       {
@@ -793,7 +822,9 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       // same slot, on every brain setting; no planner, router or model runs on this turn, and crisis text wins. A prompt that
       // is waiting for this very answer keeps it (the card, the mock, and an open application question below, which refuses a
       // secret as an answer and asks again): the value is already removed either way.
-      const codeChatText = !crisisText && codeFirst && !card && !mock ? CODE_IN_CHAT_REPLY : null;
+      // SLOP-5: a lone token held as a possible password asks what it was; a password named after it is also to be changed.
+      const codeChatText = !crisisText && codeFirst && !card && !mock
+        ? (codeShared?.held ? HELD_REPLY : secretBackRef ? `${CODE_IN_CHAT_REPLY} Since that password was sent here, change it now.` : CODE_IN_CHAT_REPLY) : null;
       let codeTurn = !!codeChatText;
       if (codeChatText) planned = { claimed: true, reply: codeChatText, intent: CODE_IN_CHAT_INTENT, resultStatus: "completed", parts: undefined, documents: [], meta: null } as unknown as Extract<PlannerTurn, { claimed: true }>;
       // R10 WO-A/B (spec A.2 resume turns 1-3): a resume ask with a target and no posting, a correction to it, a link ask
@@ -895,7 +926,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       const sendConsentFor = async (u: string) => (await connectUrlsFor(Deno.env, u, "send", Date.now(), writerChannel((body as any)?.channel))).url;
       const draftCfg = careerModelConfig(Deno.env);
       const asked = !tapIn && !card && !mock && !siteNo && (!planned || codeTurn) && !careerTask && !careerBatch && !host.isHostControlled(message, ctx)
-        ? await questionsTurn({ message, userId: user.id, threadId: tid, now: Date.now(), store: supabaseQuestionStore(admin), situation,
+        ? await questionsTurn({ message, userId: user.id, threadId: tid, now: Date.now(), store: supabaseQuestionStore(admin), situation, recent: recentUser,
           draft: { model: (payload) => callModel(draftCfg, payload, { meter: draftMeter, role: "chat" }), facts: () => ((ctx as any).profile?.facts ?? []) } })
         : null;
       // An open application question was waiting for this answer: it refuses the secret and asks again (codeChatText, above).
@@ -1086,7 +1117,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
           if (!(last?.meta as any)?.screen_ask) return null;
           if (!(ctx as any).profile) (ctx as any).profile = CareerProfile.createProfile({});
           return await screenAnswerTurn({
-            message, now: Date.now(), last: last as any, profile: (ctx as any).profile, addFact: (p: any, f: any) => CareerProfile.addFact(p, f),
+            message, recent: recentUser, now: Date.now(), last: last as any, profile: (ctx as any).profile, addFact: (p: any, f: any) => CareerProfile.addFact(p, f),
             rerun: (held) => applyTurn({
               ...feature1.apply, message: "apply to all of them", userId: user.id, now: Date.now(), postings: supabasePostingsDb(admin), wants: supabaseWantStore(admin),
               apps: () => supabaseApplications(admin)(user.id), facts: screenFactsNow(), limits: paceReader(admin, user.id), employerAnswers: () => employerAsk.answers(tid),

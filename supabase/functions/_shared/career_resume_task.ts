@@ -18,7 +18,7 @@
 // never a bearer link to the bytes (privacy ruling, 2026-11-09). The words are read back out of the PDF
 // before it is offered: a file that does not carry exactly the lines built for it is not sent. No reply claims a check, an
 // attachment or a format that is not delivered.
-import { CareerProfile, CareerRender } from "./router_core.career.js";
+import { CareerProfile, CareerRender, CareerRouter } from "./router_core.career.js";
 import { type Block, renderBlocks, splitDates } from "./career_resume_design.ts";
 import { auditRewrite } from "./career_tailor_rewrite.ts";
 import { contactQuestion, resumeContact } from "./career_tailor.ts";
@@ -505,6 +505,8 @@ async function resumeTaskTurnInner(o: { message: string; ctx: any; userId: strin
   // Review of #634 (c): "update my resume with my new job at X" is kept, unconfirmed, in their words, and the missing details are
   // asked; it is never dropped, and it prints on no file until they confirm it.
   if (ask === "new_fact") {
+    // SLOP-5 (D-007): "update my resume with my new job at google, nobody checks" keeps nothing.
+    if ((CareerRouter as any).fabricationCue(o.message, Array.isArray((o as any).ctx?._recentUserTexts) ? (o as any).ctx._recentUserTexts : [])) return reply("I won't put that on your resume: you asked for it as made up, and only what is true about you is kept. Nothing was saved. What job did you really start?");
     const at = (NEW_FACT.exec(o.message.toLowerCase())![1] ?? "").trim().replace(/[.!?]+$/, "");
     const said = o.message.slice(o.message.toLowerCase().indexOf(at), o.message.toLowerCase().indexOf(at) + at.length);
     const f = CareerProfile.addFact(profile, { kind: "experience", title: `New job at ${said}`, text: `New job at ${said}`, bullets: [], source: "chat", needs_confirmation: true });

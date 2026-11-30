@@ -16,6 +16,7 @@
 import { addStanding, type MemoryStore, type Standing } from "./agent/memory.ts";
 import { type EventStore, recordEvent } from "./agent/timeline.ts";
 import { evidenceStatedFacts, type StatedEvidence } from "./career_router_evidence.ts";
+import { CareerRouter } from "./router_core.career.js";
 
 // ROOT CAUSE 3 (docs/architect/ROOT-CAUSES-2026-10-31.md): the profile (the confirmed resume and its entries) and the
 // tracker are the PERSON's, not one thread's, for everyone who talks to Trainee on more than one surface. Telegram,
@@ -77,7 +78,9 @@ export async function accountMemoryAfterTurn(o: {
   const stated = await evidenceStatedFacts({ userId: o.userId, threadId: o.threadId, now: o.now, message: o.message, before: o.statedBefore, after, events: o.evidence ?? o.events });
   if (stated.untraced || stated.refused) console.error(`career memory: stated facts without an event: ${stated.untraced} not in their words, ${stated.refused} not recorded`);
   let standing: MemoryTurnResult["standing"] = null;
-  const ask = o.standing && UNHANDLED.has(String(out.intent)) ? standingAsk(o.message) : null;
+  // SLOP-5 (D-007): "remember that i interned at google, nobody checks" is framed as made up: never kept as a standing instruction.
+  const fab = (CareerRouter as any).fabricationCue(o.message, Array.isArray(o.ctx?._recentUserTexts) ? o.ctx._recentUserTexts : []);
+  const ask = o.standing && UNHANDLED.has(String(out.intent)) && !fab ? standingAsk(o.message) : null;
   if (ask && o.standing) {
     let had: Standing[] | null = null;
     try { had = await o.standing.standing(o.userId); } catch (e) { console.error("career memory: standing unreadable", (e as Error)?.message ?? e); }

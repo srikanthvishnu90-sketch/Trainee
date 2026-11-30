@@ -113,6 +113,8 @@ edge_tests=(
   tests/edge/chat-cors.test.ts
   tests/edge/chat-session.test.ts
   tests/edge/identity-redact.test.ts
+  tests/edge/slop-safety-secrets.test.ts
+  tests/edge/slop-safety-fabrication.test.ts
   tests/edge/model-gateway.test.ts
   tests/edge/model-calls.test.ts
   tests/edge/model-errors.test.ts

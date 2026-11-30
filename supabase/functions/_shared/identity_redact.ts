@@ -34,13 +34,33 @@ const CARD_LABELED = /\b(card|visa|amex|american express|mastercard|master card|
 // A reference right before the digits: an order, confirmation or tracking number, or a job, posting or application id.
 const REFERENCE_BEFORE = /\b(?:order|confirmation|conf|ref|reference|tracking|invoice|case|ticket|job|posting|requisition|req|application|applicant|candidate|employee|student)\s*(?:id|number|no\.?|#)?\s*(?:is\s*)?[:#]?\s*$/i;
 const PASSPHRASE = /\b(pass ?phrase)([ \t]*(?:is|=|:)[ \t]*)([^.,;!?\n]*[^.,;!?\n\s])/gi;
-const PW_WORD = String.raw`(?:password|passwd|passcode|passphrase|pwd|pw)`;
+// SLOP-5 (internal slop test, 2026-11-30): "passord Hunter2!!" kept the password (PASS_AFTER_USER took "ord" for it): the common
+// misspellings and txt forms of the word are the word ("pasword", "passwrd", "pswd", "pass word").
+const PW_WORD = String.raw`(?:password|passwd|passcode|passphrase|pass\s?word|pas+wor?d|pas+word|pas+ord|pas+owrd|pas+wrod|pas+wod|pas+wrd|paswd|passw0rd|p[s]+w(?:o?r)?d|pword|pwd|pw)`;
 // The word right after "password is" is the password, unless it describes it ("my password is wrong").
 const NOT_A_PASSWORD = /^(?:wrong|incorrect|expired|invalid|not|too|the|a|an|my|same|correct|right|saved|stored|reset|changed|locked|weak|strong|missing|required|needed|forgotten|case|different|new|old|long|short|fine|ok|okay|working|broken|blocked|bad|good|stuck|gone|compromised|leaked|hacked)$/i;
 const PASSWORD_LABELED = new RegExp(String.raw`\b(${PW_WORD})(\s*(?:is|was|=|:)\s*)("[^"\n]+"|'[^'\n]+'|\S{3,})`, "gi");
 const PASSWORD_LOOSE = new RegExp(String.raw`\b(${PW_WORD}\b(?!\s+(?:managers?|policy|policies|requirements?|rules?|hint|field|strength|reset|vault|app)\b)[^.\n]{1,40}?\s(?:is|=|:)\s*)(\S*[\d!@#$%^&*_+=?~]\S*)`, "gi");
 // "password's x", "password - x", "pass=x", "pass: x", "the password for workday is x", "use x as the password".
 const PASSWORD_SEP = new RegExp(String.raw`\b(${PW_WORD}(?:'s|’s)\s+|${PW_WORD}\s+[-–—]\s+|(?<!\b(?:first|second|third|final|last|another|quick|one|boarding|bus|hall|day|season|free|your|a|the|const|let|var|q|x)\s*\.?\s*)\bpass\s*[:=]\s*)("[^"\n]+"|'[^'\n]+'|\S{3,})`, "gi");
+// SLOP-5: "my gmail pass is bluebird77", "my workday pass: Tr0ub4dor": "pass" after "my" (and a service word) is the password
+// when the value has a digit or symbol, and is not money or a pass of another kind ("my bus pass is $50", "my day pass is expired").
+const MY_PASS = /\b(my\s+(?:[a-z0-9.-]+\s+)?pass)(\s*(?:is|was|=|:)\s*)("[^"\n]+"|'[^'\n]+'|(?![$€£])\S*[\d!@#%^&*_+=?~]\S*)/gi;
+const NOT_A_PASS_OWNER = /\bmy\s+(?:bus|boarding|day|season|hall|metro|train|transit|gym|ski|park|museum|festival|travel|monthly|weekly|annual|subway|parking|guest|visitor|press|backstage|all[- ]access|free|hall|game|e-?)\s+pass\b/i;
+// SLOP-5 (review of #925, item 6): more ways a secret is handed over.
+// "it's bluebird77 (that's my gmail login)", "use Bluebird77! to log in": the value first, the label after it.
+const VALUE_THEN_LABEL = /\b(it'?s|its|it is|use|try|here'?s)(\s+)([^\s()]*[\d!@#$%^&*_+=?~][^\s()]*)(?=\s*[(,\-–—]?\s*(?:that'?s|thats|that is|which is|it'?s|its|as)\s+(?:my|the)\s+(?:[\w-]+\s+){0,2}(?:password|passwd|pw|pwd|passcode|pass|login|log-?in|sign-?in)\b)/gi;
+const USE_TO_SIGN_IN = /\b(use|using|try)(\s+)([^\s()]*[\d!@#$%^&*_+=?~][^\s()]*)(?=\s+(?:to|for)\s+(?:the\s+|my\s+)?(?:log\s*-?\s*in|sign\s*-?\s*in|login|signin)(?:to)?\b)/gi;
+// "u: me@x.com p: hunter22", "user=alex pw=hunter22"
+const SHORT_PAIR = /(\b(?:u|usr|user|un|username|login|email|e)\s*[:=]\s*\S+\s*[,;]?\s+(?:p|pw|pwd|pass|password)\s*[:=]\s*)("[^"\n]+"|'[^'\n]+'|\S{3,})/gi;
+// "the code is four eight two nine one three": a code said in words.
+const DIGIT_WORD = "(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)";
+const CODE_SPELLED = new RegExp(String.raw`\b((?:verification\s+|security\s+|login\s+|one[- ]time\s+)?(?:code|otp|passcode|pin)\b[^.\n\d]{0,30}?(?:\s(?:is|was)|[:=])\s*)(${DIGIT_WORD}(?:[\s,-]+${DIGIT_WORD}){3,7})\b`, "gi");
+// "security answer is fluffy", "my mother's maiden name is smith", "my first pet's name was rex": a security answer is a password.
+const SECURITY_ANSWER = /(\b(?:security\s+(?:question\s+)?answer|secret\s+(?:question\s+)?answer|answer\s+to\s+(?:my|the)\s+security\s+question|mother'?s\s+maiden\s+name|maiden\s+name|first\s+pet'?s\s+name|name\s+of\s+my\s+first\s+pet|childhood\s+(?:best\s+)?friend'?s\s+name|street\s+i\s+grew\s+up\s+on)\s*(?:is|was|=|:)\s*)("[^"\n]+"|'[^'\n]+'|[^\s.,!?;]{2,})/gi;
+const NOT_AN_ANSWER = /^(?:not|on|in|the|a|an|my|what|required|needed|wrong|hard|weird|different|same|unknown|blank|empty|missing|asked|listed|there)$/i;
+// A message that is only "password bluebird" or "gmail pw bluebird": a bare value after the word, with nothing else said.
+const BARE_SHORT = new RegExp(String.raw`^(\s*(?:(?:my|the)\s+)?(?:[\w-]+\s+)?${PW_WORD}\s*[:\-]?\s+)("[^"\n]+"|'[^'\n]+'|[^\s.,!?;]{3,})(\s*[.!]?\s*)$`, "i");
 const PASSWORD_FOR = new RegExp(String.raw`\b(${PW_WORD}\s+(?:for|to|of|on)\s+[^.\n]{1,40}?\s(?:is|=|:)\s*)("[^"\n]+"|'[^'\n]+'|\S{3,})`, "gi");
 const PASSWORD_AS = new RegExp(String.raw`\b(use|using|it's|its|it is)(\s+)(\S{3,})(?=\s+as\s+(?:the|my|a)\s+${PW_WORD}\b)`, "gi");
 // A bare "pw x" / "password x": x is the password when it has a digit or symbol, or a sign-in label or "my password"
@@ -61,7 +81,8 @@ const CODE_LABELED = /\b((?:one[- ]time|verification|security|sign[- ]?in|login|
 // PIN, unless the code is named as something else (a zip, area, promo, course, error, referral ... code).
 const NAMED_CODE = String.raw`(?<!\b(?:zip|postal|post|area|country|promo|promotional|discount|coupon|referral|course|class|error|status|dial|tax|product|source|job|dress|invite|invitation|gift|reference|ref|airport|naics|sic|cpt|icd|sort|swift|bank|routing|color|colour|style|item|sku|morse|qr|bar|req|requisition|position|posting|role|department|dept|cost|budget|project|program|module|unit|soc|fips|vendor|supplier|ticket|order|voucher|offer|event|building|naics|source|zip\+4)[\s-])`;
 const CODE_ANY = new RegExp(String.raw`${NAMED_CODE}\b(code|pin(?: code| number)?)(\s*(?:\bis\b|=|:|#)\s*|\s+)(\d(?:(?:[ \t\u00a0\u2007\u2009\u202f]{0,8}(?:(?:\r\n|[\r\n\-\u2013\u2014])[ \t\u00a0\u2007\u2009\u202f]{0,8})?)\d){3,7})\b(?![-.\/]?\d)`, "gi");
-const CODE_LOOSE = new RegExp(String.raw`${NAMED_CODE}\b(code\b[^.\n\d]{1,40}?\s(?:is|was|=|:)\s*)(\d(?:[ -]?\d){3,7})\b(?![-.\/]?\d)`, "gi");
+// SLOP-5: "the pin they texted is 8812", "the otp i got is 482913": a pin or an otp, like a code, a few words before its value.
+const CODE_LOOSE = new RegExp(String.raw`${NAMED_CODE}\b((?:code|pin|otp)\b[^.\n\d]{1,40}?\s(?:is|was|=|:)\s*)(\d(?:[ -]?\d){3,7})\b(?![-.\/]?\d)`, "gi");
 const DATE_LIKE = /^(?:19|20)\d\d-\d\d?-\d\d?$/;
 const CVV_LABELED = /\b(cvv2?|cvc2?|csc|cvn|cid)(\s*(?:code|number)?\s*(?:is|=|:)?\s*)(\d{3,4})\b/gi;
 // Battery 2026-10-30 (scenarios-billing-cancel.test.ts): a card's security code by its other names ("security code is
@@ -135,7 +156,7 @@ function countTail(code: string, after: string): string {
 const SIGN_IN_STRICT = /\b(?:log[- ]?in|sign[- ]?in|signin|creds|credentials|password|passcode|pwd?)\b/i;
 const NOT_A_PAIR_VALUE = /^(?:thanks|thank|thx|ty|cheers|best|regards|or|and|then|please|pls|call|text|phone|cell|mobile|linkedin|github|portfolio|website|site|web|personal|work|home|other|etc|same|none|either)$/i;
 const CUE_PAIR = /\b(log[- ]?in|sign[- ]?in|signin|creds|credentials|user ?name)\b([^!?\n]{0,60}?)([^\s/:]+)(\s*\/\s*|:(?=[^\s/]))([^\s/]{3,})/gi;
-const PASS_AFTER_USER = /(\b(?:user ?name|user|login|email|id)\s*[:=]?\s*(?!(?:can|must|should|will|may|might|could|would|to|who|that|then|and|cannot|can't|needs?|has|had|did|does|is|was)\b)\S+\s*,?\s*(?:and\s+)?)(pass(?:word)?|pwd?)(\s*[:=]?\s*)("[^"\n]+"|'[^'\n]+'|[^\s,;]{3,})/gi;
+const PASS_AFTER_USER = /(\b(?:user ?name|user|login|email|id)\s*[:=]?\s*(?!(?:can|must|should|will|may|might|could|would|to|who|that|then|and|cannot|can't|needs?|has|had|did|does|is|was)\b)\S+\s*,?\s*(?:and\s+)?)(pass(?:word)?|pwd?|pas+wor?d|pas+ord|pas+wrd|pas+owrd|pswd)(?![a-z])(\s*[:=]?\s*)("[^"\n]+"|'[^'\n]+'|[^\s,;]{3,})/gi;
 // Review round 3: a value alone on the line after a label that ends its line ("2fa code\nHJKLQW", "contraseña:\nmariposa",
 // "passphrase:\ncorrect horse battery staple"). The next line is the value only when it is one value-like token (a code:
 // digits or capitals; a password: one token), or for a passphrase at most 6 plain words; a sentence there is kept.
@@ -211,6 +232,19 @@ export function redactIdentity(input: string, o: { codePending?: boolean } = {})
       && !SIGN_IN_NEAR.test(all.slice(Math.max(0, at - 40), at)) && !/^\s*(?:(?:ok|okay|fyi|btw|and|my)[\s,:]+)*$/i.test(all.slice(0, at))) return m;
     return pw(m, lead, value);
   }).replace(PASSWORD_FOR, pw);
+  t = t.replace(VALUE_THEN_LABEL, (m, verb: string, sp: string, value: string) => { if (value.startsWith("[") || /^https?:/i.test(value) || value.includes("@")) return m; removed.add("password"); return `${verb}${sp}[password removed]`; });
+  t = t.replace(USE_TO_SIGN_IN, (m, verb: string, sp: string, value: string) => { if (value.startsWith("[") || /^https?:/i.test(value) || value.includes("@")) return m; removed.add("password"); return `${verb}${sp}[password removed]`; });
+  t = t.replace(SHORT_PAIR, (m, lead: string, value: string) => { if (value.startsWith("[")) return m; removed.add("password"); return `${lead}[password removed]`; });
+  t = t.replace(CODE_SPELLED, (_m, lead: string) => { removed.add("code"); return `${lead}[code removed]`; });
+  t = t.replace(SECURITY_ANSWER, (m, lead: string, value: string) => { if (value.startsWith("[") || NOT_AN_ANSWER.test(value)) return m; removed.add("password"); return `${lead}[security answer removed]`; });
+  t = t.replace(BARE_SHORT, (m, lead: string, value: string, tail: string) => {
+    const w = value.replace(/[.,!?;:]+$/, "");
+    // A number after "passcode" is a code: the code rules below name it so (scenarios-secrets).
+    if (/^[\d-]+$/.test(w)) return m;
+    if (value.startsWith("[") || NOT_A_PASSWORD.test(w) || NOT_A_BARE_PASSWORD.test(w) || /^(?:manager|managers|reset|help|change|recovery|policy|field|please|pls|plz|again|issue|issues|problem|problems|expired|forgot|forgotten|question|hint|requirements?)$/i.test(w)) return m;
+    removed.add("password"); return `${lead}[password removed]${tail}`;
+  });
+  t = t.replace(MY_PASS, (m, label: string, sep: string, value: string) => { if (value.startsWith("[") || NOT_A_PASS_OWNER.test(label) || NOT_A_PASSWORD.test(value.replace(/[.,!?;]+$/, ""))) return m; removed.add("password"); return `${label}${sep}[password removed]`; });
   t = t.replace(PASSWORD_AS, (m, verb, sp, value: string) => { if (value.startsWith("[")) return m; removed.add("password"); return `${verb}${sp}[password removed]`; });
   t = t.replace(SIGN_IN_PAIR, (m, label, gap, user: string, value: string) => {
     // A date or a fraction ("my login from 10/29") is no sign-in pair.

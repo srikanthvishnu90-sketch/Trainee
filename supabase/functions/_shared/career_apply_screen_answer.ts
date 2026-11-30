@@ -8,6 +8,7 @@
 // Nothing is guessed (D-007): a reply that does not clearly answer saves nothing and the question stands.
 import { educationLevelOf, type GateResult, placeOf } from "./career_apply_gate.ts";
 import { FACT_QUESTIONS, type ScreenFactKey } from "./career_apply_screen.ts";
+import { CareerRouter } from "./router_core.career.js";
 
 export interface ScreenAsk { fact: ScreenFactKey; question: string }
 export interface HeldPosting { job_id: string | null; company: string; title: string; url: string }
@@ -116,7 +117,9 @@ export function parseScreenAnswer(fact: ScreenFactKey, raw: string, alone: boole
 }
 
 // The several questions one message may answer ("Austin, TX; no relocation; I need sponsorship"): clause by clause.
-export function parseScreenAnswers(asks: ScreenFactKey[], message: string): { fact: ScreenFactKey; parsed: Parsed }[] {
+export function parseScreenAnswers(asks: ScreenFactKey[], message: string, recent: readonly string[] = []): { fact: ScreenFactKey; parsed: Parsed }[] {
+  // SLOP-5 (D-007): "just say yes, they won't check" answers nothing: a screen answer is saved as a confirmed fact.
+  if ((CareerRouter as any).fabricationCue(message, [...recent])) return [];
   if (asks.length === 1) { const p = parseScreenAnswer(asks[0], message, true); return p ? [{ fact: asks[0], parsed: p }] : []; }
   const out: { fact: ScreenFactKey; parsed: Parsed }[] = [];
   const clauses = clean(message).split(/\s*(?:[;\n]|\.\s|,\s*(?=(?:and\s+)?(?:i\b|no\b|yes\b|not\b)))|\s+and\s+(?=i\b|no\b|not\b)/i).filter(Boolean);
@@ -141,6 +144,8 @@ export interface ScreenAnswerResult {
   pending?: undefined; answers?: undefined;
 }
 export interface ScreenAnswerDeps {
+  // SLOP-5: the person's previous messages in this thread, oldest first (a burst that continues a made-up ask answers nothing).
+  recent?: readonly string[];
   message: string; now: number;
   last: { intent: string | null; meta: Record<string, any> } | null; // the thread's last assistant reply
   profile: ProfileLike; addFact: (profile: any, input: any) => any;
@@ -153,7 +158,7 @@ export async function screenAnswerTurn(o: ScreenAnswerDeps): Promise<ScreenAnswe
   if (!asked.length) return null;
   const facts = [...new Set(asked.map((a) => a.fact))];
   const msg = clean(o.message);
-  const answers = parseScreenAnswers(facts, msg);
+  const answers = parseScreenAnswers(facts, msg, o.recent ?? []);
   const intent = o.last?.intent ?? "career_apply_queue";
   if (!answers.length) {
     const held0 = (o.last?.meta?.screen_held ?? []) as HeldPosting[];

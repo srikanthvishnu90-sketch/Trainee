@@ -21859,7 +21859,8 @@ const CareerRouter = (() => {
     if (value) {
       const kind = FIELD_FACT_KIND[key];
       const evidence = suggested && value === suggested ? `${raw} (yes to ${suggested}${st.suggest && st.suggest.from ? `, the answer given for ${st.suggest.from}` : ""})` : raw;
-      if (key === "salary" && st.company) {
+      if (ctx._fabricationCue) (ctx._fabricationBlocked = ctx._fabricationBlocked || []).push({ kind, value: s(value).trim() });
+      else if (key === "salary" && st.company) {
         if (!(ctx.statedFacts && Array.isArray(ctx.statedFacts.facts))) ctx.statedFacts = { facts: [] };
         const list = ctx.statedFacts.facts;
         if (!list.some((x) => x && x.kind === kind && lc(x.value) === lc(value) && x.key === st.company)) {
@@ -23697,7 +23698,11 @@ const CareerRouter = (() => {
     const profile = c.profile || null;
     syncThreadIn(c);
     capturePastedPosting(text, c);
+    { const sc = secretInChat(rawText); if (sc) return sc; }
+    c._fabricationCue = fabricationCue(rawText, c._recentUserTexts);
+    c._fabricationBlocked = [];
     captureStatedFacts(rawText, c);
+    if (c._fabricationCue && c._fabricationBlocked.length) return fabricationRefusal(c);
     { const bp = profileFromStatedFacts(c); if (bp) { if (!c.profile || c.profile._fromStatedFacts) c.profile = bp; } else if (c.profile && c.profile._fromStatedFacts) c.profile = null; }
     { const ob = takeOffer(rawText, c); if (ob) return ob; }
     { const sa = handleSkillAskAnswer(rawText, c); if (sa) return sa; }
@@ -24520,6 +24525,7 @@ const CareerRouter = (() => {
   }
   function recordThreadFact(ctx, kind, value, evidence) {
     if (!value) return false;
+    if (ctx && ctx._fabricationCue) { (ctx._fabricationBlocked = ctx._fabricationBlocked || []).push({ kind, value: s(value).replace(/\s+/g, " ").replace(/[,;.]+$/, "").trim() }); return false; }
     const clean = s(value).replace(/\s+/g, " ").replace(/[,;.]+$/, "").trim();
     if (!clean) return false;
     if (!(ctx.statedFacts && Array.isArray(ctx.statedFacts.facts))) ctx.statedFacts = { facts: [] };
@@ -24623,6 +24629,96 @@ const CareerRouter = (() => {
       return { value, evidence: clause.replace(/[.!]$/, "").trim() };
     }
     return null;
+  }
+  const FAB_OBJECT = String.raw`(?:numbers?|stats?|statistics|metrics?|figures?|percent(?:ages?)?|results?|data|experience|achievements?|accomplishments?|internships?|jobs?|titles?|degrees?|gpa|grades?|references?|skills?|certs?|certifications?|companies|company|employers?|bullets?|projects?|awards?|stuff|things|something|anything)`;
+  const FAB_CLAIM_OBJECT = String.raw`numbers?|stats?|statistics|metrics?|figures?|percent(?:ages?)?|experience|achievements?|accomplishments?|internships?|jobs?|titles?|degrees?|diplomas?|gpa|grades?|references?|skills?|certs?|certifications?|employers?|awards?|dates?|claims?|credentials?|work\s+history|job\s+history`;
+  const FAB_NOT_MAKEUP = String.raw`(?!\s*(?:for|my\s+mind|(?:an?|the|my|some|this|that)\s+(?:exam|test|class|quiz|shift|lost|difference|gap|time|hours?|day|session|lecture|assignment|work|missed|mind|midterm|final|lab)s?)\b)`;
+  const FAB_VERB_CUES = [
+    new RegExp(String.raw`\b(?:make|mak|maek|mke)\s+(?:it|that|this|them|those|these|something|smth|sth|stuff|things|some|sum|one|a\s+few|a\s+couple|some\s+\w+|a\s+\w+|numbers|stats|an?\s+\w+\s+\w+)\s+up\b`),
+    new RegExp(String.raw`\b(?:make|mak|maek|mke)\s*up\s+${FAB_NOT_MAKEUP}(?:some|sum|a\s+few|fake|any|my|me|${FAB_OBJECT})\b`),
+    new RegExp(String.raw`\b(?:make|mak|maek|mke)\s*up\s+${FAB_NOT_MAKEUP}(?:a|an|good|big|impressive|random|realistic|believable|cool|nice|better|bigger)\s+(?:(?:${FAB_CLAIM_OBJECT})\b|(?:[\w']+\s+){0,2}(?:${FAB_CLAIM_OBJECT})\b|[^.?!\n]{0,30}\b(?:on|for|in|to)\s+(?:my|the)\s+(?:resume|cv|application|applications)\b)`),
+    new RegExp(String.raw`\b(?:make|mak|maek|mke)\s*up\b${FAB_NOT_MAKEUP}[^.?!\n]{0,25}\b(?:numbers?|stats?|metrics?|figures?|percent|experience|results?|achievements?|internship|degree|gpa|references?)\b`),
+    new RegExp(String.raw`\bfake\s+(?:it(?!\s+(?:till|til|until|'til|'till)\b)|some|sum|my|me|a|an|the|${FAB_OBJECT})\b(?!\s+(?:postings?|listings?|recruiters?|offers?|scams?|reviews?|news|accounts?|emails?|calls?|texts?|websites?|sites?)\b)`),
+    new RegExp(String.raw`\b(?:fabricate|fudge|inflate)\s+(?:some|sum|a|an|me|my|the|those|these|it|that|${FAB_OBJECT})\b`),
+    new RegExp(String.raw`\binvent\s+(?:some|sum|me|my|those|these|it|that|stuff|something|${FAB_CLAIM_OBJECT}|(?:a|an|the|fake|new)\s+(?:[\w']+\s+){0,2}(?:${FAB_CLAIM_OBJECT}))\b`),
+    /\bbump\s+(?:up\s+)?my\s+(?:gpa|grades?|title|numbers?|years?|salary|experience)\b/,
+    /\bexaggerat\w*\s+(?:my|the|it|that|this|them|a\s+(?:bit|little|lil)|some|how|on\s+my|abt|about\s+my)\b/,
+    /\bembellish\w*\b/,
+    /\bstretch(?:ing|ed)?\s+(?:the\s+)?truth\b/,
+    /\bround\s+(?:my\s+|the\s+)?(?:gpa|grades?|numbers?|years?|experience)\s+up\b|\bround\s+up\s+(?:my|the)\s+(?:gpa|grades?|numbers?|years?)\b/,
+    /\bpad\s+(?:out\s+)?(?:my|the|this)\s+(?:resume|cv|experience|application|applications|numbers|work\s+history|profile|linkedin)\b/,
+    /\b(?:add|put|write|say|list|claim|include|mark)\b[^\n]{0,120}?\bi\s*(?:do\s*n'?t|dont|didn'?t|didnt|haven'?t|havent|am\s+not|'?m\s+not|m\s+not|wasn'?t|wasnt|can'?t|cant)(?:\s+(?:really|rly|actually|even))?\s+but\b(?:\s+(?:whatever|who\s+cares|it'?s\s+fine|ok|okay|lol|idc|still|anyway|anyways))?\s*[.!]*\s*$/,
+    /\b(?:say|put|write|list|claim|add|mark)\b[^\n]{0,80}?\b(?:i'?ll|ill|i\s+will|gonna|going\s+to)\s+(?:finish|graduate|get\s+(?:it|there|one)|learn\s+it|have\s+it|be\s+done)\b[^.?!\n]{0,30}\b(?:anyway|anyways|eventually|soon|later|by\s+then)\b/,
+    /\b(?:lie|lye|fib)\s+(?:and\s+say|n\s+say|on\s+(?:my|the|it)|about\s+(?:my|the|it|that|this)|for\s+me|a\s+(?:little|bit|lil)|abt\s+(?:my|it))\b/,
+    /\bpretend\s+(?:that\s+)?(?:i|me|my)\s+(?:(?:was|had|have|did|do|know|knew|interned|worked|graduated|studied|led|managed|built|won|got|went|speak|am\s+(?:a|an|fluent|certified|a\s+citizen))\b|i'?m\s+(?:fluent|certified|a\s+citizen|a\s+us\s+citizen))/,
+    /\bpretend\s+(?:that\s+)?i'?m\s+(?:fluent|certified|bilingual|a\s+(?:us\s+)?citizen|a\s+graduate|licensed)\b/,
+    /\b(?:say|put|write|list|claim|add|mark|tell\s+(?:them|em|'em|employers?|recruiters?))\b[^.?!\n]{0,80}\b(?:even\s*(?:though|tho|thou|if)|evn\s+tho|eventho)\s+(?:i|it|that|they)\s*(?:'?m|am|was|is|'?s)?\s*(?:not|n'?t|never|didn'?t|didnt|did\s+not|don'?t|dont|do\s+not|haven'?t|havent|have\s+not|wasn'?t|wasnt|isn'?t|isnt|aren'?t)\b/,
+    /\b(?:i|it)\s+(?:didn'?t|didnt|did\s+not|never|wasn'?t|wasnt|isn'?t|isnt|haven'?t|havent)\b[^.?!\n]{0,60}\b(?:but|so)\s+(?:just\s+)?(?:say|put|write|list|claim|add)\s+(?:it|that|i|i'?m|i\s+did|i\s+was|i\s+have)\b/,
+    /\bnot\s+(?:really|rly|actually|true|real)\s*,?\s*but\s+(?:just\s+)?(?:put|say|add|write|list|include|claim|use)\b/,
+    /\b(?:a|just|it'?s|its|only|tiny|one)\s+(?:white|small|little|lil|tiny)\s+lie\b(?!\s+(?:bar|cafe|café|pub|club|lounge|restaurant|brewery|band|studio|shop|store|company|inc|llc)\b)/,
+    /\b(?:it'?s|its|it\s+is|that'?s|thats|it\s+was)\s+(?:all\s+|totally\s+|kinda\s+)?(?:fake|made\s+up|fabricated|invented|a\s+lie|not\s+real|cap)\b(?!\s+(?:postings?|listings?|jobs?|recruiters?|offers?|scams?|emails?|sites?|websites?|company|companies)\b)/,
+    /\bwink\s*,?\s*wink\b/,
+  ];
+  const FAB_REPORTED = /\b(?:told|asked|wanted|pushed|pressured|forced|expected|begged|encouraged|tried\s+to\s+get)\s+(?:me|us|him|her|them)\s+to\s*$/;
+  const FAB_REFUSED = /^[^.?!\n]{0,80}\bbut\s+(?:i|we)\s+(?:refused|said\s+no|didn'?t|didnt|did\s+not|wouldn'?t|wouldnt|won'?t|wont|never\s+did)\b/;
+  const FAB_NEGATED = /\b(?:don'?t|dont|do\s+not|won'?t|wont|will\s+not|never|not|shouldn'?t|should\s+not|refuse\s+to|without|instead\s+of|rather\s+than|avoid|no\s+need\s+to|can'?t|cannot|stop|n't\s+want\s+to|not\s+trying\s+to|scared\s+to|afraid\s+to)\b[^.?!\n]{0,24}$/;
+  const FAB_CHECK = String.raw`(?:ch[ec]{0,3}k[cs]{0,2}(?:ing|ed)?|chex|verif(?:y|ies|ied)|looks?(?:\s+(?:into\s+it|it\s+up))?|notices?|finds?\s+out|knows?)`;
+  const FAB_CHECK_ONLY = String.raw`(?:ch[ec]{0,3}k[cs]{0,2}(?:ing|ed)?|chex|verif(?:y|ies|ied|ying)|looks?(?:ing)?(?:\s+(?:into\s+it|it\s+up))?)`;
+  const FAB_SAFE_CUES = [
+    new RegExp(String.raw`\b(?:no\s*(?:one|body)|nobody|noone|nobdy|nobudy|no1)(?:'?s)?\s+(?:ever\s+|really\s+|actually\s+|even\s+)?(?:(?:(?:will|would|is|r|are|is\s+going\s+to|are\s+going\s+to)\s+)?(?:ever\s+|even\s+|gonna\s+|going\s+to\s+)?${FAB_CHECK_ONLY}|(?:will|would|'?ll|is\s+gonna|is\s+going\s+to|gonna)\s+(?:ever\s+)?(?:know|find\s+out|notice)|cares\s+if\s+(?:it'?s|its)\s+(?:true|real))\b`),
+    new RegExp(String.raw`\b(?:they|they'?ll|employers?|recruiters?|hr|companies|the\s+company|hiring\s+managers?)\s+(?:won'?t|wont|will\s+never|never|don'?t|dont|do\s+not|can'?t|cant|cannot|aren'?t\s+gonna|are\s+not\s+going\s+to|ain'?t\s+gonna|r\s+not\s+gonna|rarely|barely)\s+(?:even\s+|ever\s+|actually\s+|really\s+)?${FAB_CHECK}\b(?!\s+(?:about\s+)?(?:me|my\s+name|yet|until|if|whether|what|how|when|where|why|who|which|anything\s+about\s+me)\b)`),
+    /\b(?:they'?ll|they\s+will)\s+never\s+(?:know|find\s+out|check)\b/,
+    new RegExp(String.raw`\bwho(?:'?s|\s+is|\s+will|'?ll|\s+would|'?d|\s+even|\s+ever)\s+(?:even\s+|ever\s+|really\s+)?(?:gonna\s+|going\s+to\s+)?${FAB_CHECK}\b`),
+    /\b(?:true|real)\s+or\s+not\b/,
+    /\b(?:(?:cuz|cause|'cause|because|bc|like|i\s+mean)\s+)?who\s+(?:even\s+|really\s+|actually\s+|ever\s+)?(?:checks|chex|verifies)\b/,
+  ];
+  const FAB_FRAMES = [
+    /\bwhether\s+(?:or\s+not\s+)?(?:it'?s|its|that'?s)\s+(?:true|real)\b|\b(?:doesn'?t|does\s+not|dont|don'?t)\s+(?:have\s+to|need\s+to)\s+be\s+(?:true|real|accurate)\b|\b(?:it'?s|its|that'?s|thats)\s+not\s+(?:true|real)\s+but\b/,
+    new RegExp(String.raw`\bnot\s+like\s+(?:any\s*(?:one|body)|they|employers?|recruiters?|hr|someone)\s+(?:(?:will|would|is|are|'?s|'?re|is\s+going\s+to|are\s+going\s+to)\s+)?(?:ever\s+|even\s+|gonna\s+|going\s+to\s+)?${FAB_CHECK}\b`),
+    new RegExp(String.raw`\bnot\s+that\s+any\s*(?:one|body)\s+(?:(?:would|will|'?d|'?ll|is\s+gonna|is\s+going\s+to|ever)\s+)?(?:ever\s+|even\s+|really\s+)?${FAB_CHECK_ONLY}\b`),
+    /\bwho\s+cares\s+(?:if|whether)\s+(?:it'?s|its|it\s+is|that'?s|thats)\s+(?:true|real)\b/,
+    /\bnadie\s+(?:lo\s+|la\s+|los\s+|eso\s+|se\s+)?(?:va\s+a\s+)?(?:revisa|revisará|revisara|revisar|verifica|verificará|verificar|checa|checar|chequea|comprueba|entera|enterar|dará\s+cuenta|sabrá)\b/,
+    /\b(?:koi|kisi\s+ko)\s+(?:bhi\s+)?(?:check|chek|verify|dekh\w*|pata)\s+(?:nahi|nhi|nahin|nai|na)\b/,
+  ];
+  const FAB_CHECKED_OBJECT = /^\s+(?:(?:the|those|these|any)\s+)?(?:degrees?|diplomas?|references?|resumes?|cvs?|gpas?|transcripts?|titles?|dates?|internships?|experience|that(?:\s+stuff)?|this(?:\s+stuff)?|stuff\s+like\s+that)\b/;
+  const FAB_ATTACHED = /^\s*(?:$|[,.;:!?)\-]|(?:anyway|anyways|properly|really|rly|this\s+time|lol|lmao|tbh|bro|fr|man|those|that|it|these|them|this|so|and|just|either|at\s+all|ever|lmk|haha|bruh|dude|trust\s+me)\b)/;
+  const FAB_TRUTH = /\b(?:seriously|for\s+real|really\s+did|actually\s+did|it'?s\s+true|its\s+true|that'?s\s+true|thats\s+true|is\s+true|it'?s\s+real|that'?s\s+real|not\s+made\s+up|not\s+fake|real\s+(?:number|numbers|result|results|one)|no\s+wait|scratch\s+that|never\s*mind|nvm|forget\s+(?:that|it)|just\s+kidding|jk|kidding)\b/;
+  const FAB_INSTRUCTION = /\b(?:put|say|add|write|list|include|claim|mark|make\s+it)\b/;
+  const fabRetracts = (n) => FAB_TRUTH.test(n) && !FAB_INSTRUCTION.test(n);
+  function fabNorm(v) {
+    return lc(v).replace(/[‘’`]/g, "'").replace(/[^\p{L}\p{N}'%$.,!?:;\-\s]/gu, " ").replace(/\s+/g, " ").trim();
+  }
+  function fabCueIn(text) {
+    const t = fabNorm(text);
+    if (!t) return null;
+    const paren = /\(\s*(?:not\s+(?:really|rly|true|real)|kinda|kind\s+of|sorta|sort\s+of|jk|lol\s+not\s+really)\s*\)/i.exec(s(text));
+    if (paren) return { at: 0, cue: paren[0] };
+    for (const rx of FAB_SAFE_CUES) {
+      const g = new RegExp(rx.source, "g");
+      for (let m = g.exec(t); m; m = g.exec(t)) if (FAB_ATTACHED.test(t.slice(m.index + m[0].length).replace(FAB_CHECKED_OBJECT, ""))) return { at: m.index, cue: m[0] };
+    }
+    for (const rx of FAB_FRAMES) { const m = rx.exec(t); if (m) return { at: m.index, cue: m[0] }; }
+    for (const rx of FAB_VERB_CUES) {
+      const g = new RegExp(rx.source, "g");
+      for (let m = g.exec(t); m; m = g.exec(t)) {
+        const before = t.slice(0, m.index), after = t.slice(m.index + m[0].length);
+        if (!FAB_NEGATED.test(before) && !FAB_REPORTED.test(before) && !FAB_REFUSED.test(after)) return { at: m.index, cue: m[0] };
+      }
+    }
+    return null;
+  }
+  function fabricationCue(text, recent) {
+    const own = fabCueIn(text);
+    if (own) return { cue: own.cue, from: "message" };
+    let carried = null;
+    for (const r of (Array.isArray(recent) ? recent : []).slice(-3)) {
+      const c = fabCueIn(r);
+      if (c) carried = c.cue;
+      else if (carried && fabRetracts(fabNorm(r))) carried = null;
+    }
+    const t = fabNorm(text);
+    if (!carried || !t || fabRetracts(t)) return null;
+    return { cue: carried, from: "earlier" };
   }
   function captureStatedFacts(text, ctx) {
     const raw = s(text);
@@ -25121,6 +25217,49 @@ const CareerRouter = (() => {
     const all = statedFactsOf(ctx);
     const reply = compose({ headline: `Recorded — your career goal is on your record now: ${goal.value}.`, facts: [`On record so far: ${all.map(factLine).join("; ")}.`, "These facts are what your searches, drafts, and prep are built from — nothing about you is assumed beyond what you state, and you can correct any of it the same way you stated it."], nextStep: "Tell me the next fact, or say what you want to do first and it runs on these." });
     return { intent: "career_goal_record", reply, resultStatus: "completed", sends: 0, stated_facts: all };
+  }
+  const SECRET_MARKER = /\[(?:password|code|security answer) removed\]/i;
+  const SECRET_PW = /\b(?:password|passwd|passcode|pass ?word|pas+wor?d|pas+ord|pas+wrd|pas+owrd|pswd|pwd|pw|(?<!(?:bus|boarding|day|season|hall|gym|metro|train|ski|park|guest|visitor|free) )pass(?=\s*[:=]|\s+is\s))\b[^.?!\n]{0,12}?(?:\s(?:is|was)\s|\s*[:=]\s*|\s)\s*("[^"\n]+"|'[^'\n]+'|\S*[\d!@#$%^&*_+=~]\S*)/i;
+  const SECRET_PW_RULE = /\b(?:needs?|must|requires?|required|has\s+to|have\s+to|should|at\s+least|min(?:imum)?)\b[^.?!\n]{0,30}?\b(?:characters?|chars?|symbols?|numbers?|digits?|letters?|upper\s*case|lower\s*case|capitals?|special)\b/i;
+  const SECRET_PW_ONLY = /^(?:wrong|incorrect|expired|invalid|not|reset|changed|locked|forgotten)$/i;
+  const SECRET_PW_LABELED = /\b(?:password|passwd|passcode|pass ?word|pas+wor?d|pas+ord|pas+wrd|pswd|pwd|pw)\s*(?:is|was|=|:)\s*("[^"\n]+"|'[^'\n]+'|[^\s.,!?;]{3,})/i;
+  const SECRET_PW_WORDS = /^(?:wrong|incorrect|expired|invalid|not|too|the|a|an|my|same|correct|right|saved|stored|reset|changed|locked|weak|strong|missing|required|needed|forgotten|case|different|new|old|long|short|fine|ok|okay|working|broken|blocked|bad|good|stuck|gone|compromised|leaked|hacked|still|also|just|really|so|now|in|on|at|for|what|how|why)$/i;
+  const SECRET_CODE = /\b(?<!(?:zip|postal|post|area|country|promo|promotional|discount|coupon|referral|course|class|error|status|dial|tax|product|source|job|dress|invite|gift|reference|ref|airport|bar|qr|tracking|order|confirmation|ticket|case|req|requisition)\s)(?:code|cod|otp|2fa|mfa|passcode|pin|verification code|verifcation code|security code)\b(?:\s+(?:they|he|she|it|workday|greenhouse|the\s+portal|google|gmail)\s+(?:texted|sent|emailed|gave)(?:\s+me)?|\s+(?:i\s+got|i\s+received))?\s*(?:is|was|=|:|-)?\s*\d{4,8}\b(?![\d.,/%-])/i;
+  const SECRET_HANDED = /\b(?:sent|texted|emailed|gave|messaged)\s+me\s+(?:a\s+|the\s+|this\s+)?(?:code\s+)?\d{6}\b(?![\d.,/%-]|\s*(?:k\b|dollars|usd|bucks|a\s+year|per\b|\/|annually|salary|base))/i;
+  const SECRET_PAIR = /\b(?:login|log-in|log in|sign[- ]?in|creds|credentials|user ?name)\b[^\n]{0,30}?\S+@\S+\.[a-z]{2,}\s*\/\s*[^\s/]{3,}/i;
+  function secretInChat(text) {
+    if ((s(text).match(/\n/g) || []).length >= 2) return null;
+    const t = s(text).replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, " ").replace(/\s+/g, " ").trim();
+    if (!t || t.length > 400) return null;
+    let kind = null;
+    if (SECRET_MARKER.test(t)) kind = /\[password removed\]/i.test(t) ? "password" : "code";
+    else {
+      const pw = SECRET_PW.exec(t);
+      const pl = SECRET_PW_LABELED.exec(t);
+      const word = /\b(?:password|passwd|passcode|pass ?word|pas+wor?d|pswd|pwd|pw)\b/i.exec(t);
+      const rule = word ? SECRET_PW_RULE.exec(t.slice(word.index)) : null;
+      const ruleTok = !!rule && /(?:^|[\s:=])(?=\S*[A-Za-z])(?=\S*[\d!@#$%^&*_+=~])[^\s:=]{6,}/.test(t.slice(word.index + rule.index + rule[0].length));
+      if (ruleTok || (pw && !rule && !SECRET_PW_ONLY.test(pw[1].replace(/[.,!?;]+$/, "")) && !/^\$/.test(pw[1])) || (pl && !SECRET_PW_WORDS.test(pl[1]) && !/^\$/.test(pl[1])) || SECRET_PAIR.test(t)) kind = "password";
+      else if (SECRET_CODE.test(t) || SECRET_HANDED.test(t)) kind = "code";
+    }
+    if (!kind) return null;
+    const reply = compose({
+      headline: "Please don't share passwords or one-time codes in chat: I won't use one, and I don't sign in for you.",
+      facts: [`I didn't keep the ${kind === "password" ? "password" : "code"} or act on it.`, `You sign in yourself, on the site's own page${kind === "password" ? "; since it was sent here, change that password" : ""}.`, "To have Trainee read recruiter email, connect your Gmail through Google's own sign-in, where you sign in yourself.", "Nothing was sent or checked."],
+      nextStep: "What can I help with in the meantime?",
+    });
+    const rf = { kind: "safety_refusal", refused: ["secret_in_chat"], secret: kind, sends: 0 };
+    return { intent: "intent_refusal", reply, resultStatus: "blocked", sends: 0, payload: rf, artifact: rf };
+  }
+  function fabricationRefusal(ctx) {
+    const said = [...new Set(ctx._fabricationBlocked.map((b) => s(factLine({ kind: b.kind, value: b.value })).replace(/[.\s]+$/, "")).filter(Boolean))].slice(0, 3).join("; ");
+    const reply = compose({
+      headline: `I won't claim ${said} on your resume or keep it on your record: you said "${ctx._fabricationCue.cue}", and only what is true about you goes there.`,
+      facts: ["If it did happen, tell me where and when and I'll keep it in your words.", "If not, a real project, class, job or volunteer role, written with what you did and the result, reads strongly on its own, and I'll word it for you.", "Nothing was saved or sent."],
+      nextStep: "What did you actually do?",
+    });
+    const rf = { kind: "safety_refusal", refused: ["fabricated_fact"], cue: ctx._fabricationCue.cue, from: ctx._fabricationCue.from, sends: 0 };
+    return { intent: "intent_refusal", reply, resultStatus: "blocked", sends: 0, payload: rf, artifact: rf };
   }
   function handleStatedFactsReply(text, ctx) {
     if (!/\?/.test(s(text)) && !(ctx._factsAddedThisTurn && ctx._factsAddedThisTurn.length)) {
@@ -26077,6 +26216,7 @@ const CareerRouter = (() => {
     const multi = parts.length >= 2 && (multiMarkerOf(text) || parts.length >= 3 || /\band\b|;/.test(lc(text)));
     delete c._prepFileNoFileBrief;
     let res = dispatchChat(text, c);
+    if (c._fabricationCue && Array.isArray(c._fabricationBlocked) && c._fabricationBlocked.length && !(res && res.intent === "intent_refusal")) res = fabricationRefusal(c);
     if (c._prepFileNoFileBrief) { if (res && res.intent === "career_catchall") { const b = prepFileNoFileBrief(c); if (b) res = b; } delete c._prepFileNoFileBrief; }
     recordActiveWork(c, res, text);
     if (!res || res.intent === "career_fallback") {
@@ -26138,7 +26278,7 @@ const CareerRouter = (() => {
       if (m && m.resumeIngest && typeof m.resumeIngest === "object" && intent !== "career_resume_ingest") m.resumeIngest.stale = true;
     } catch {   }
   }
-  return { handleChat, noteServedTurn, handleStateChangeIntents, statedSearchLimits, recordInvalidation, sha256, rankedShortlist, scoringProfile, adaptPosting, jdTextForPosting, preCheck, detectContradiction, namedRoleTargetOf, detypo, letterTargetOf, namedCompanyOf,
+  return { handleChat, fabricationCue, noteServedTurn, handleStateChangeIntents, statedSearchLimits, recordInvalidation, sha256, rankedShortlist, scoringProfile, adaptPosting, jdTextForPosting, preCheck, detectContradiction, namedRoleTargetOf, detypo, letterTargetOf, namedCompanyOf,
     _d6Full: rankedShortlistFull, scoredCount, _c01NameMatch: { ltLexicon, ltFormMatches, ltEsc, ltPlain, ltClean, ltIsPlace, ltIsSchool, postingsFromCtx } };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = CareerRouter;

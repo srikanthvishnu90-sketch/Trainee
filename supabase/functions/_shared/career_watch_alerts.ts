@@ -162,3 +162,32 @@ export function alertWithinLimits(prefs: Pick<AlertPrefs, "min_fit" | "max_insta
   if (typeof fit === "number" && typeof prefs.min_fit === "number" && fit < prefs.min_fit) return false;
   return sentToday < Math.min(MAX_INSTANT_PER_DAY, Math.floor(Number(prefs.max_instant_per_day) || 0));
 }
+
+// SLOP-4 (S0154, S0515): one record of the person's alerts. A watch the chat router saved (152's watch profile, on the turn's
+// state as alertWatchState) is what the alerts run will send from once this turn is saved (syncWatchAlerts), so the brain reads
+// it and stops it there too: before, its tools read only career_alert_prefs, said "no alerts" over a standing watch, and a stop
+// written only there was turned back on by the next turn's sync from the unchanged watch.
+export function watchOfState(state: Record<string, unknown> | null | undefined, userId: string): any | null {
+  const box = state && typeof state === "object" ? (state as any).alertWatchState : null;
+  const wp = box && typeof box === "object" && !Array.isArray(box) ? box[WATCH_PROFILE_KEY(userId)] : null;
+  return wp && wp.type === "career_watch_profile" ? wp : null;
+}
+// The alert settings as the person has them: the stored row, or, with none on, the watch the router saved (as the sync will
+// store it); null when neither stands.
+export function alertsWithWatch(row: AlertRow | Pick<AlertRow, "prefs" | "tz"> | null | undefined, wp: any): { prefs: AlertPrefs; tz: string } | null {
+  if (row && row.prefs.on) return { prefs: row.prefs, tz: row.tz };
+  const interests = interestsFromWatch(wp), active = interests.length > 0 && !wp?.opt_out?.global;
+  if (!active) return row ? { prefs: row.prefs, tz: row.tz } : null;
+  const v = validPrefs({ keywords: [...new Set(interests.flatMap((i) => i.keywords))].slice(0, 10), locations: [...new Set(interests.flatMap((i) => i.locations))].slice(0, 10),
+    remote_ok: interests.some((i) => i.remote_ok) }, row?.prefs ?? DEFAULT_PREFS);
+  return v.ok ? { prefs: { ...v.prefs, interests, on: true }, tz: row?.tz ?? DEFAULT_TZ } : null;
+}
+// Stop the router's watch on the turn's state (all watches kept, alerts off: 152's global opt-out, as "stop my job alerts"
+// does in the chat). True when a watch was on and is now stopped.
+export function stopWatchInState(state: Record<string, unknown> | null | undefined, userId: string, now: number): boolean {
+  const wp = watchOfState(state, userId);
+  if (!wp || wp.opt_out?.global === true || !interestsFromWatch(wp).length) return false;
+  wp.opt_out = { global: true, companies: Array.isArray(wp.opt_out?.companies) ? wp.opt_out.companies : [] };
+  wp.updated_at = new Date(now).toISOString();
+  return true;
+}

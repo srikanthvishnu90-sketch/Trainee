@@ -7001,9 +7001,11 @@ const CareerNegotiation = (() => {
     else if (!fig) asks.push({ lever: "base_salary", ask: "No sourced benchmark figure exists for this company — anchor the ask on your competing offer / floor instead of an invented market number", evidence: null });
     asks.push({ lever: "signing_bonus", ask: "If base cannot move, ask for a signing-bonus increase to close the year-1 gap (one-time cost to them, real money to you)" });
     asks.push({ lever: "start_date_or_review", ask: "Ask for a 6-month comp review in writing if neither cash lever moves" });
-    const target = fig ? `$${fig.high.toLocaleString()}` : "the top of your stated range";
-    const email = `Subject: ${offer.role || "Offer"} — ${offer.company || "your company"}\n\nHi [Recruiter name],\n\nThank you — I'm genuinely excited about the ${offer.role || "role"} and the team. I've reviewed the offer (base $${(offer.base_salary || 0).toLocaleString()}${offer.signing_bonus ? `, $${offer.signing_bonus.toLocaleString()} signing` : ""}).\n\nBased on the sourced range for this role${fig ? ` (${fig.figure_text}; source: ${fig.source_url}, as of ${fig.as_of})` : ""}, I was hoping we could get base closer to ${target}. If base is fixed, a signing-bonus adjustment or a written 6-month review would help close the gap.\n\nI'm ready to sign promptly once we land — this is my first choice.\n\nThanks for working with me on this,\n[Your name]`;
-    const call = `OPEN: "Thanks for the offer — I'm excited, and I want to find a version I can say yes to today."\nANCHOR: "Looking at the sourced range for this role${fig ? ` — ${fig.figure_text} (${fig.source_url})` : ""} — I was hoping base could land closer to ${target}."\nIF PUSHED BACK: "I understand bands are real. If base can't move, could we look at the signing bonus, or a written 6-month review?"\nCLOSE: "If we can get there, I'm ready to accept and stop my other processes."\n(Stay warm, don't bluff a competing offer you don't have, and let silences sit.)`;
+    const named = Number.isFinite(Number(opts.target)) && Number(opts.target) > 0 ? Number(opts.target) : null;
+    const target = named ? `$${named.toLocaleString()}` : fig ? `$${fig.high.toLocaleString()}` : "[your target base]";
+    const askLine = !named && fig ? `Based on the sourced range for this role (${fig.figure_text}; source: ${fig.source_url}, as of ${fig.as_of}), I was hoping we could get base closer to ${target}.` : `I was hoping we could bring base to ${target}.`;
+    const email = `Subject: ${offer.role || "Offer"} — ${offer.company || "[Company]"}\n\nHi [Recruiter name],\n\nThank you — I'm genuinely excited about the ${offer.role || "role"} and the team. I've reviewed the offer (base $${(offer.base_salary || 0).toLocaleString()}${offer.signing_bonus ? `, $${offer.signing_bonus.toLocaleString()} signing` : ""}).\n\n${askLine} If base is fixed, a signing-bonus adjustment or a written 6-month review would help close the gap.\n\nThanks for working with me on this,\n[Your name]`;
+    const call = `OPEN: "Thanks for the offer — I'm excited, and I want to find a version I can say yes to today."\nANCHOR: "${fig && !named ? `Looking at the sourced range for this role — ${fig.figure_text} (${fig.source_url}) — ` : ""}I was hoping base could land closer to ${target}."\nIF PUSHED BACK: "I understand bands are real. If base can't move, could we look at the signing bonus, or a written 6-month review?"\nCLOSE: "If we can get there, I'm ready to accept and stop my other processes."\n(Stay warm, don't bluff a competing offer you don't have, and let silences sit.)`;
     const text = fig
       ? `Counter plan for ${offer.company || "this offer"}: ask base toward $${fig.high.toLocaleString()} — the top of the sourced range from the company file${fig.as_of ? `, as of ${fig.as_of}` : ""} — and trade a signing-bonus increase or a written 6-month review if base cannot move. Nothing goes out without your yes on the card.`
       : `Counter plan for ${offer.company || "this offer"}: no sourced benchmark figure exists in the company file for this company, so the ask anchors on your competing offer or your own floor instead of an invented market number. Nothing goes out without your yes on the card.`;
@@ -13992,7 +13994,7 @@ const CareerRouter = (() => {
       const facts = [scope ? "I checked the postings I have on hand and found no open roles for that (career sites outside them were not checked), and I won't make any up."   : namedRole ? "I won't make any up." : "I have no open roles on my list right now, and I won't make any up."];
       const asked = statedSearchLimits(text);
       if (asked.length) facts.push(`You asked for ${asked.join("; ")}; no limit was applied, since there were no postings to apply it to.`);
-      if (fams && fams.length) facts.push(`I've kept your ask (${fams.map(familyLabel).join(" + ")}) and will run it as soon as matching roles come in.`);
+      if (lp.roleText && lp.ask === s(text).slice(0, 200) && lc(s(text)).includes(lc(String(lp.roleText).split(/\s+/)[0])) && /\b(?:analyst|engineer|developer|designer|scientist|coordinator|manager|intern|associate|consultant|marketing|product|data|finance|financial|software|ux|operations|sales|nurse|teacher|accountant|writer|research\w*)\b/i.test(String(lp.roleText))) facts.push(`What you asked for is noted as you said it: ${lp.roleText}.`);
       const newPerson = !(profile && (profile.facts || []).length);
       const widen = scope && lp.whereText && !lp.remoteOnly ? `Want me to look beyond ${lp.whereText}, remote roles included?` : null;
       const headline = scope ? `No open ${scope} on my list right now.` : (o.headline || (namedRole ? "No open roles on my list match that right now." : "Nothing to show yet."));
@@ -17609,7 +17611,7 @@ const CareerRouter = (() => {
     const facts = ["Tailoring runs on confirmed facts only — your resume's real experience, education, and projects. There is no resume or profile on file in this conversation yet, so any 'tailored' version produced now would be invented, and invented resumes are the one thing this product never ships."];
     if (target.cir) { const bar = cirFieldText(target.cir.hiring_bar_summary); if (bar) facts.push(`The target's bar, from its company file: ${bar.split(/(?<=[.!?])\s/)[0]} That is what your real material will be cut against.`); }
     const reply = target.label
-      ? compose({ headline: `The target is set — ${target.label}. One input is missing: your resume.`, facts, nextStep: "Paste your resume (or its facts: school, year, experience), and the tailored version for this exact target is produced in this conversation." })
+      ? compose({ headline: target.company ? `The target is set — ${target.label}. One input is missing: your resume.` : `To tailor it for ${target.label}, one input is missing: your resume.`, facts, nextStep: "Paste your resume (or its facts: school, year, experience), and the tailored version for this exact target is produced in this conversation." })
       : compose({ headline: "Tailoring needs two inputs: your resume and the role it is for.", facts, nextStep: "Paste your resume (or its facts: school, year, experience) and name the role or paste the posting, and the tailored version is produced in this conversation." });
     return { intent: "career_tailor", reply, resultStatus: "awaiting_user", sends: 0, artifact: null };
   }
@@ -18374,7 +18376,18 @@ const CareerRouter = (() => {
     for (const f of INTERVIEW_FAMILIES) if (f.re.test(t)) return f;
     return null;
   }
+  function calendarAskOf(text) {
+    const raw = s(text).replace(/\s+/g, " ").trim();
+    const m = raw.match(/\b(?:put|add|block|save|schedule|stick)\s+(.{3,100}?)\s+(?:on|to|in|into)\s+(?:my\s+|the\s+)?(?:google\s+|outlook\s+|apple\s+|work\s+)?cal(?:endar)?\b/i);
+    if (!m || /\?\s*$/.test(raw)) return null;
+    const event = m[1].replace(/^my\b/i, "your").replace(/\bmy\b/gi, "your").trim();
+    return { intent: "calendar_not_connected", resultStatus: "blocked", sends: 0, reply: compose({
+      headline: "I can't put events on your calendar from here, so nothing was added to it.",
+      facts: [`To add it yourself: ${event}, as you said it.`, "No time zone was given, so it is in yours."],
+      nextStep: /\binterview\b/i.test(event) ? "Want me to prep you for it?" : "Anything to get ready for it?" }) };
+  }
   function handlePrepExtras(text, ctx) {
+    { const cal = calendarAskOf(text); if (cal) return cal; }
     if (!Prep) return null;
     const profile = ctx.profile;
     const t = lc(text);
@@ -19660,7 +19673,8 @@ const CareerRouter = (() => {
         if (offerText && Negotiation.parseOffer) { try { offerObj = Negotiation.parseOffer(offerText, {}); } catch { offerObj = null; } }
         if (!offerObj) offerObj = { company: thread.firm || (ctx.offer && ctx.offer.company) || null, role: thread.role || (ctx.offer && ctx.offer.role) || null, base_salary: thread.amount || (ctx.offer && (ctx.offer.base_salary || (ctx.offer.stated_figure ? Number(String(ctx.offer.stated_figure).replace(/[$,]/g, "")) : null))) || null };
         const extensionContext = /\bextension\b|\bmore time\b|\bdeadline\b[^.]*\bpush\b/.test(tt) || (thread.topic === "extension" && !/\bcounter\b/.test(tt));
-        const amtLine = offerObj.base_salary ? `The figure it runs on is the one from your letter: $${Number(offerObj.base_salary).toLocaleString()} base${offerObj.company ? ` at ${offerObj.company}` : ""}${thread.deadline ? `, decide by ${thread.deadline}` : ""}.` : null;
+        if (!offerObj.company) { const coM = s(text).match(/^\s*(?:so\s+|ok\s+|well\s+)?([a-z][a-z&.'-]{1,30}(?:\s+[a-z][a-z&.'-]{1,30})?)\s+offered\b/i); if (coM && !/^(?:they|she|he|it|someone|the company|my|i|we)$/i.test(coM[1])) offerObj.company = coM[1].replace(/\b[a-z]/g, (ch) => ch.toUpperCase()); }
+        const amtLine = offerObj.base_salary ? `The offer it runs on, as you stated it: $${Number(offerObj.base_salary).toLocaleString()} base${offerObj.company ? ` at ${offerObj.company}` : ""}${thread.deadline ? `, decide by ${thread.deadline}` : ""}.` : null;
         if (/\bask(ing)?\b[^.]*\b(details|about|for those)\b|\basking for those\b|\bquestions\b[^.]*\b(draft|email|reply)\b/.test(tt) || (/\bdraft\b|\bwrite\b/.test(tt) && /\bask\b/.test(tt) && thread.topic === "grant")) {
           const who = offerObj.company || thread.descriptor || "the team";
           const body = `Subject: A few questions on the offer — ${offerObj.role || "role"}\n\nHi [Recruiter name],\n\nThank you for the offer${offerObj.base_salary ? ` — base $${Number(offerObj.base_salary).toLocaleString()}` : ""}${thread.shares ? ` with ${thread.shares} shares` : ""}. I'm excited about ${who} and want to understand the full package before I sign. Could you share:\n\n1. The strike price and the most recent 409A valuation for the option grant\n2. The vesting schedule and cliff, in writing\n3. The exercise window if I were to leave\n4. The grant as a percentage of the fully diluted share count\n5. Any liquidity or secondary-sale path for option holders\n\nHappy to move quickly once I have those — this is my first choice.\n\nThank you,\n[Your name]`;
@@ -19715,14 +19729,15 @@ const CareerRouter = (() => {
         }
         if (!extensionContext && Negotiation.counterStrategy) {
           try {
-            const strat = Negotiation.counterStrategy(offerObj, bench, {});
+            const targetM = tt.match(/\bcounter\w*\s+(?:at|to|of|for|with|asking\s+for)\s+\$?\s?(\d{2,3}(?:,\d{3})?|\d{2,3}\s?k)\b/) || tt.match(/\bask(?:ing)?\s+(?:them\s+)?for\s+\$?\s?(\d{2,3}(?:,\d{3})?|\d{2,3}\s?k)\b/);
+            const tv = targetM ? (targetM[1].includes("k") ? Number(targetM[1].replace(/\s?k/i, "")) * 1000 : Number(targetM[1].replace(/,/g, ""))) : null;
+            const named = tv && (!offerObj.base_salary || tv > Number(offerObj.base_salary)) ? tv : null;
+            const strat = Negotiation.counterStrategy(offerObj, bench, named ? { target: named } : {});
             const email = strat && strat.scripts && strat.scripts.email;
             if (email) {
-              const facts = [amtLine || "The counter email itself, composed from your offer record — held on its card, nothing sent:", email];
-              if (amtLine) facts.splice(1, 0, "The actual email, verbatim — held on its card, nothing sent:");
-              const targetM = tt.match(/\bcounter\s+(?:at|to)\s+\$?\s?(\d{2,3}(?:,\d{3})?|\d{2,3}\s?k)\b/);
-              if (targetM) { const tv = targetM[1].includes("k") ? Number(targetM[1].replace(/\s?k/i, "")) * 1000 : Number(targetM[1].replace(/,/g, "")); facts.splice(1, 0, `Your target, as you named it: $${tv.toLocaleString()} — the draft is written to land the counter at that figure.`); try { const thw = negotiationThreadForWrite(ctx); const pc = (thw.counter && typeof thw.counter === "object") ? thw.counter : {}; thw.counter = Object.assign({}, pc, { amount: tv }); thw.topic = "counter"; } catch {   } }
-              const reply = compose({ headline: "The counter email, written out — the real words, held for your approval.", facts, nextStep: "Approve it as written, or tell me the figure or the tone to change." });
+              if (named) { try { const thw = negotiationThreadForWrite(ctx); const pc = (thw.counter && typeof thw.counter === "object") ? thw.counter : {}; thw.counter = Object.assign({}, pc, { amount: named }); thw.topic = "counter"; } catch {   } }
+              const head = compose({ headline: named ? `Here is the counter asking for $${named.toLocaleString()}: a draft, nothing sent.` : "Here is the counter email: a draft, nothing sent.", facts: [amtLine].filter(Boolean) }).trim();
+              const reply = `${head}\n\n${email}\n\n${named ? "Tell me the figure or the tone to change." : "Fill in [your target base], or tell me the figure and I'll put it in."}`;
               return { intent: "negotiation_draft", reply, resultStatus: "awaiting_user", sends: 0, draft: strat.scripts, strategy: strat, offer: offerObj, payload: offerObj };
             }
           } catch {   }
@@ -22249,7 +22264,7 @@ const CareerRouter = (() => {
   }
   function alertDeliveryLine(ctx) {
     return alertDeliveryLive(ctx)
-      ? "I will text you matches as they post."
+      ? "I check new postings every 5 minutes and text you matches as they post."
       : "Alert delivery isn't on yet, so I won't text you matches until it is — the watch stays saved on your list.";
   }
   function watchLineHuman(i) { return watchInterestLine(i).replaceAll("new_grad", "new grad"); }
@@ -25370,7 +25385,14 @@ const CareerRouter = (() => {
     if (C.year) criteria.push(`your year — you're a ${C.year.value}`);
     if (!pool.length) {
       if (!C.facts.length && !C.discovery) return null;
-      const reply = compose({ headline: "The fit order follows your record — here is what it ranks by.", facts: [criteria.length ? `From what you stated: ${criteria.join("; ")}. The moment roles are in hand, the ranking runs on exactly those facts — a role in your city asking for your major outranks a generic match, and the reason is spoken per role.` : "You have not stated the facts a fit ranking runs on yet — city, major, year — so there is no honest order to give.", ...(C.discovery ? [`Your standing search is on record${C.discovery.roleText ? ` (${C.discovery.roleText})` : ""} — it re-runs first when the list lands.`] : [])], nextStep: "Name a company to watch, or paste a posting, and the fit check runs on it now." });
+      const shown = (ctx.discovery && Array.isArray(ctx.discovery.lastShortlist) ? ctx.discovery.lastShortlist : []).filter((r) => r && r.title);
+      if (!shown.length) return { intent: "career_discovery", resultStatus: "awaiting_user", sends: 0, reply: compose({ headline: "There's no list to pick from: your last search found no open roles.", facts: [], nextStep: "Want me to widen it to related titles or another place?" }) };
+      if (!criteria.length) {
+        const p = shown[0];
+        return { intent: "career_discovery", resultStatus: "prepared", sends: 0, reply: compose({ headline: `${p.title}${p.company ? ` at ${p.company}` : ""} is my pick, as the first on the list I showed${p.url ? ` (${p.url})` : ""}.`,
+          facts: ["Nothing about you is on file yet (city, major, year), so that order is the search's own, not a fit to you."], nextStep: "Tell me your city, major or year and I'll rank the list on them." }) };
+      }
+      const reply = compose({ headline: "The fit order follows your record — here is what it ranks by.", facts: [criteria.length ? `From what you stated: ${criteria.join("; ")}. The moment roles are in hand, the ranking runs on exactly those facts — a role in your city asking for your major outranks a generic match, and the reason is spoken per role.` : "You have not stated the facts a fit ranking runs on yet — city, major, year — so there is no honest order to give."], nextStep: "Name a company to watch, or paste a posting, and the fit check runs on it now." });
       return { intent: "career_discovery", reply, resultStatus: "prepared", sends: 0 };
     }
     let ranked = [];

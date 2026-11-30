@@ -11,6 +11,7 @@ import { searchWords, wordStem } from "../career_ingest.ts";
 import { liveOnly, type LinkCheck } from "../link_check.ts";
 import { startWatching, validPrefs, validZone, type AlertStore } from "../career_alert_store.ts";
 import { DEFAULT_PREFS } from "../career_alerts.ts";
+import { alertsWithWatch, stopWatchInState, watchOfState } from "../career_watch_alerts.ts";
 import { applyFloor } from "../career_floor.ts";
 import { closerSearch } from "./floor_reply.ts"; // S3 r12i (H035)
 import { addStanding, instructionShaped, type MemoryStore, plantedRefusal, quotedFrom, ungroundedWords } from "./memory.ts";
@@ -973,7 +974,8 @@ export function careerTools(deps: {
       name: "get_job_alerts", effect: "read",
       description: "Read the person's job-alert settings: what is watched, how many instant alerts a day, when the report comes, and whether alerts are on.",
       input_schema: obj(),
-      run: async (_i, c) => { const r = await alertsOf().get(c.userId); return r ? { alerts: { ...r.prefs, timezone: r.tz } } : { alerts: null }; },
+      // SLOP-4: with a watch the chat saved, read as the alerts run will send from it (career_watch_alerts.ts alertsWithWatch).
+      run: async (_i, c) => { const r = alertsWithWatch(await alertsOf().get(c.userId), watchOfState(c.state, c.userId)); return r ? { alerts: { ...r.prefs, timezone: r.tz } } : { alerts: null }; },
     },
     {
       name: "stop_job_alerts", effect: "write_own",
@@ -981,10 +983,12 @@ export function careerTools(deps: {
       input_schema: obj(),
       run: async (_i, c) => {
         const store = alertsOf(), r = await store.get(c.userId);
-        if (!r) return { stopped: true, note: "no alerts were on" };
-        await store.save({ ...r, prefs: { ...r.prefs, on: false } });
-        if (r.prefs.on) await record(c, "alert_stopped", r.prefs.keywords.join(", "), { keywords: r.prefs.keywords });
-        return { stopped: true };
+        // SLOP-4: the watch the chat saved is stopped on the same turn, so the next turn's sync keeps the alerts off.
+        const seen = alertsWithWatch(r, watchOfState(c.state, c.userId)), watchStopped = stopWatchInState(c.state, c.userId, c.now);
+        if (!r && !watchStopped) return { stopped: true, note: "no alerts were on" };
+        if (r) await store.save({ ...r, prefs: { ...r.prefs, on: false } });
+        if (seen?.prefs.on) await record(c, "alert_stopped", seen.prefs.keywords.join(", "), { keywords: seen.prefs.keywords });
+        return { stopped: true, ...(watchStopped ? { watches_kept: "the saved watches stay on the list, stopped; turning alerts back on resumes them" } : {}) };
       },
     },
     {

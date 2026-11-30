@@ -87,6 +87,8 @@ Deno.test("SLOP-4 alerts: the brain's view of a chat watch says what is true and
   host.runTurn("watch for analyst jobs in chicago for me", ctx);
   const line = chatWatchLine(chatWatchOf(ctx.alertWatchState?.[WATCH_PROFILE_KEY("u-slop4")], false));
   ok(/analyst/.test(line) && /chicago/i.test(line) && /delivery not on/.test(line), line);
+  // S0515: the earlier reply that set it is true; the brain is told so, so it never retracts it ("no alert is on").
+  ok(/an earlier reply saying it was set is true/i.test(line), line);
   ok(!/\b\d{1,2}:\d{2}\b|America\/|per day|a day|report at/i.test(line), `nothing assumed: ${line}`);
   eq(chatWatchOf(null, false), null);
 });

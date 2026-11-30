@@ -336,6 +336,16 @@ const POSTING_CLAIM = /\b(?:openings?|postings?|posted|vacanc(?:y|ies)|hiring|hi
 // (a posting denied, "not postings", "no openings", claims none)
 const NO_POSTING = /\b(?:not|no|never|nor|zero|0)\s+(?:an?\s+|any\s+)?(?:[\p{L}-]+\s+){0,2}?(?:openings?|postings?|listings?|vacanc(?:y|ies))\b/giu;
 // (R13b, dev H022: "All the skills you listed match: …" is no posting claim; what the person listed, named or told is their own words)
+// (R13b: a count of the clause's own items, "all four", "both", "the three", "four of your skills", and a pronoun "each one" at the
+// clause's end, count nothing beyond the list the clause names; a count that differs from that list stays, and is checked)
+const COUNT_N: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6 };
+export function countFree(t: string): string {
+  const items = (hardParts(t.replace(/(?<![\p{L}])(?:all|both|the|each\s+of\s+(?:the|your)|every)\s+(?:two|three|four|five|six|[2-6])(?![\p{L}\p{N}])|(?<![\p{L}])(?:two|three|four|five|six|[2-6])\s+of\s+(?:your|the|them|these|those)(?![\p{L}])/giu, " ")).names.length) +
+    (t.match(/(?<![\p{L}\p{N}])\d+\s+years?(?![\p{L}])/giu) ?? []).length;
+  return t.replace(/(?<![\p{L}])(all|both|the|each\s+of\s+(?:the|your)|every)\s+(two|three|four|five|six|[2-6])(?![\p{L}\p{N}])/giu, (m, _a: string, n: string) => COUNT_N[n.toLowerCase()] === items ? "all" : m)
+    .replace(/(?<![\p{L}])(two|three|four|five|six|[2-6])\s+of\s+(your|the|them|these|those)(?![\p{L}])/giu, (m, n: string, w: string) => COUNT_N[n.toLowerCase()] === items ? `all ${w}` : m)
+    .replace(/(?<![\p{L}])(each|every)\s+one(?=\s*(?:[.,;:!?)]|$))/giu, "$1 of them");
+}
 const GENERAL_FIELD = /(?<![\p{L}])(?:commonly|typically|usually|generally|often|in\s+general)\s+(?:involves?|uses?|includes?|calls?\s+for|relies\s+on|needs?)(?![\p{L}])/iu;
 const YOU_SAID = /(?<![\p{L}])you(?:['’]ve|\s+have)?\s+(?:just\s+|already\s+)?(?:listed|named|mentioned|told\s+me|gave|said|shared|described)(?![\p{L}])/giu;
 const forClaim = (us: EvidenceUnit[], text: string) => POSTING_CLAIM.test(String(text).replace(NO_POSTING, " ").replace(YOU_SAID, " ")) ? us.filter((u) => u.kind !== "suggestion" && u.kind !== "said") : us;
@@ -628,7 +638,7 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
   // requirement, "The role requires SQL, which you know", "Your SQL fits their reporting team", "their team needs you")
   const mapsOwn = (t: string, whole = t) => aboutThem(t) && GENERAL_FIELD.test(whole) && !SAID_THIRD.test(whole) && !SAID_EMBEDDED_ROLE.test(whole) && !SAID_TRAINEE.test(t) && !SAID_MONEY.test(t) && !SAID_STATUS.test(t) && !hireStatus(t) && !OUTCOME_THEM.test(t) &&
     !NOT_PAIR.test(t) && !POSTING_CLAIM.test(t.replace(NO_POSTING, " ").replace(YOU_SAID, " ")) && !saidBarred(t) && !mentioned(t).length && !unknownIn(t) &&
-    ownUnits.some((u) => wholeNumbersIn(t, u.text) && hardParts(t).names.length > 0 && !missingSpecifics(t, [u], true).some((m) => /\d/.test(m) || !jobTitleWord(m, t)));
+    ((x) => ownUnits.some((u) => wholeNumbersIn(x, u.text) && hardParts(x).names.length > 0 && !missingSpecifics(x, [u], true).some((m) => /\d/.test(m) || !jobTitleWord(m, x))))(countFree(t));
   lines.forEach((l, a) => l.forEach((x, b) => {
     if (/^\s*(?:https?:\/\/\S+\s*)*$/.test(x)) return;
     const { ids, text } = tagsOf(x);
@@ -765,11 +775,14 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
     // it. The judge holds the rest: a yes means each half is stated by its own passage. Never for a clause with an employer subject or
     // frame (c.units holds their unit only then; saidBarred), a posting claim (forClaim), or a pay, status or outcome claim.
     let paired = false, pairAsks: { k: number; claim: string; source: string }[] = [];
+    // (R13b: a count word that counts the clause's own list, "All four of your skills match: SQL, Excel, Tableau and 2 years …", is
+    // read without it; any other count stays a figure)
+    const pc = countFree(c.clause), hpc = hardParts(pc);
     if (o.judge && !c.subject && (saidSubject(c.clause) || mapsOwn(c.clause, c.claim)) && !saidBarred(c.clause) && !saidBarred(c.claim) && !NOT_PAIR.test(c.clause) && !POSTING_CLAIM.test(c.clause.replace(NO_POSTING, " ").replace(YOU_SAID, " ")) &&
-      !hp.quant.length && !hp.years.length && hp.numbers.length === (c.clause.match(/\d+(?:[.,]\d+)?/g) ?? []).length) {
+      !hpc.quant.length && !hpc.years.length && hpc.numbers.length === (pc.match(/\d+(?:[.,]\d+)?/g) ?? []).length) {
       const roleHalf = ledger.units.filter((u) => u.kind === "suggestion");
-      const own = (u: EvidenceUnit) => wholeNumbersIn(c.clause, u.text) && !missingSpecifics(c.clause, [u], true).some((m) => /\d/.test(m) || !jobTitleWord(m, c.clause)) &&
-        (hp.numbers.length > 0 || hardParts(c.clause).names.length > 0);
+      const own = (u: EvidenceUnit) => wholeNumbersIn(pc, u.text) && !missingSpecifics(pc, [u], true).some((m) => /\d/.test(m) || !jobTitleWord(m, pc)) &&
+        (hpc.numbers.length > 0 || hpc.names.length > 0);
       const theirs = c.units.filter((u) => (u.kind === "said" || u.kind === "record") && own(u)).slice(0, 2);
       // (B3: checked against every field knowledge unit of the turn, so a second suggestion unit never carries what the first refuses)
       const usesTexts = ledger.units.filter((u) => u.uses).map((u) => u.text);

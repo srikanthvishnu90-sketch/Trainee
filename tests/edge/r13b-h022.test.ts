@@ -19,6 +19,9 @@ const DRAFTS = [
   "All the skills you listed match: SQL as the database query language, Excel as the spreadsheet, Tableau as the dashboard tool, and your 2 years of reporting for the recurring reporting this work commonly involves [E4].",
   "All of what you told me lines up: SQL, Excel, Tableau and your 2 years of reporting match the query language, spreadsheet, dashboard tool and recurring reporting that data analyst work commonly involves [E4].",
   "All the skills you named match: data analyst work commonly involves a database query language (your SQL), a spreadsheet (Excel), a dashboard tool (Tableau) and recurring reporting (your 2 years) [E4].",
+  // (a count of the clause's own list, and "each one": shapes from the full dev pass at b682e03fa)
+  "All four of your skills match: SQL, Excel, Tableau and 2 years of reporting line up with the query language, spreadsheets, dashboard tool and recurring reporting data analyst work commonly involves [E4].",
+  "Data analyst work commonly involves a query language, spreadsheets, a dashboard tool and recurring reporting, and your SQL, Excel, Tableau and 2 years of reporting cover each one [E4].",
 ];
 Deno.test("R13b H022: a mapping of their own stated skills to the field stands, judged against their words and the field unit together", async () => {
   const l = await emptySearch();
@@ -43,6 +46,9 @@ Deno.test("R13b H022: review 3's inputs and unstated skills or figures are still
     [["I know SQL", H022], "Data analyst work commonly involves SQL and Power BI, both of which you named."],
     [["I know SQL", H022], "Data analyst work commonly involves SQL (yours) and 5 years of reporting (yours)."],
     [["I know SQL, Excel and Tableau and did 2 years of reporting", H022], "All the skills you listed match: SQL, Excel, Tableau and your 3 years of reporting fit data analyst work [E4]."],
+    // (a count that is not the clause's own list stays a figure)
+    [["I know SQL, Excel and Tableau and did 2 years of reporting", H022], "All five of your skills match: SQL, Excel, Tableau and 2 years of reporting line up with what data analyst work commonly involves [E4]."],
+    [["I know SQL", H022], "All four of your skills match what data analyst work commonly involves: SQL [E4]."],
   ];
   for (const [said, d] of cases) {
     const v = await verifyTagged(d, l, { ask: H022, judge: pairJudge().fn, said });

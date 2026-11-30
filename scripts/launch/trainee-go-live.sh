@@ -137,6 +137,8 @@ fi
 # mark reads Ashby in both functions. Rollback: supabase/rollbacks/20261116150000_career_apply_vm_ashby.down.sql.
 # 20261129130000 (D-108): the VM's found questions gathered per batch (a table, the trigger body, two functions).
 # Rollback: supabase/rollbacks/20261129130000_career_apply_reprepare_gather.down.sql.
+# 20261129140000 (D-109): a yes to an application card counts up to 24 hours while nothing on it changed. Function body only.
+# Rollback: supabase/rollbacks/20261129140000_career_apply_card_late_yes.down.sql.
 # 20261112160000 (D-072 item 4, round 2): the hand-off's re-check and yes on the apply rows; a hand-off row leaves the queue only
 # through career_apply_vm_claim_handoff (the guard trigger). Rollback: supabase/rollbacks/20261112160000_career_apply_handoff_recheck.down.sql.
 # 20261113140000 (D-075): an approved hosted application stating a fact the person set aside or corrected is stopped (the chat's
@@ -325,6 +327,7 @@ MIGRATIONS=(
   20261117120000_career_apply_card_file_any_path.sql
   20261129120000_career_apply_batch_tailored_resumes.sql
   20261129130000_career_apply_reprepare_gather.sql
+  20261129140000_career_apply_card_late_yes.sql
 )
 MIGRATION_MARK=(
   "to_regclass('public.channel_threads') is not null"
@@ -510,6 +513,7 @@ MIGRATION_MARK=(
   "to_regprocedure('public.career_apply_card_open_batch_as(uuid,uuid[],text)') is not null and exists (select 1 from pg_proc where proname = 'career_apply_card_confirm_for' and prosrc like '%FILE_CHANGED%')"
   "to_regclass('public.career_apply_posting_resume_map') is not null and exists (select 1 from pg_proc where proname = 'career_apply_cloud_resume_for_posting' and prosrc like '%career_apply_posting_resume_map%')"
   "to_regclass('public.career_apply_reprepare_pending') is not null and to_regprocedure('public.career_apply_reprepare_flush(timestamptz,interval)') is not null"
+  "exists (select 1 from pg_proc where proname = 'career_apply_card_answer_for' and prosrc like '%closed_at is not null%' and prosrc like '%FILE_CHANGED%')"
 )
 # The career chat (agent-chat's career entry) already reads these; checked, never applied here.
 EARLIER=(20261015010000_career_knowledge_base.sql 20261015020000_career_watch_kv.sql 20261015234000_career_task_intents_v1.sql

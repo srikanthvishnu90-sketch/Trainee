@@ -128,10 +128,13 @@ Deno.test("WO-022/4 a text yes within 10 minutes approves exactly what it says (
   const yes = await turn(m.store, "yes but not 2", T, "M-C1");
   eq(yes?.status, "answered", "SERIAL-1440 (1) / 1461: a yes in direct reply to the card's message, within 10 minutes, approves the batch it names");
   eq(m.answers, [[1, 3]], "exactly the numbers the yes left in");
+  // Architect amendment (D-109, owner 2026-11-29 "Yes, up to 24 hours if unchanged"): a yes 11 minutes after an unchanged card
+  // now approves it (the database refuses a late yes only when something on the card changed: tests/db/career_apply_card_late_yes
+  // .test.sql); was: stale_card, nothing approved. The card older than a day below still approves nothing, unchanged.
   const late = memoryCards({ shownAt: T - 11 * 60000 });
   await turn(late.store, "show my applications", T - 11 * 60000);
-  eq((await turn(late.store, "yes", T, "M-C1"))?.status, "stale_card", "a yes more than 10 minutes after the card approves nothing");
-  eq(late.answers.length, 0);
+  eq((await turn(late.store, "yes", T, "M-C1"))?.status, "answered", "Architect amendment (D-109): a yes 11 minutes after an unchanged card approves it");
+  eq(late.answers.length, 1);
   const old = memoryCards({ shownAt: T - 25 * 3600000 });
   await turn(old.store, "show my applications", T - 25 * 3600000);
   eq((await turn(old.store, "yes", T, "M-C1"))?.status, "stale_card");

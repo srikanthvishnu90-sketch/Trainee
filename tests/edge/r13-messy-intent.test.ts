@@ -220,3 +220,73 @@ Deno.test("D-110: side asks: outreach drafts handed on, cover letters said unava
   const c: any = await v.turn("apply to every da job in chi and write cover letters for each and tailor my resume");
   assert(/Cover letters aren't available yet/.test(c.reply) && /resume tailored to it/.test(c.reply) && !c.side, c.reply);
 });
+
+// Review of #901 (rejected at a78c04c44), every reviewer input. 1: an exclusion it can't read is never an employer, and nothing is
+// queued; a title word filters only titles that literally carry it. 2: a misspelled employer is that employer, named by its real
+// name. 3: a hedge is said back and offered, never queued.
+const R901 = () => {
+  const L = [posting("Data Analyst", "Chicago, IL", "Amazon"), posting("Senior Data Analyst", "Chicago, IL"), posting("Data Analyst", "Chicago, IL"),
+    posting("Data Analyst, Entry Level", "Chicago, IL"), posting("Data Analyst", "Chicago, IL")];
+  return L;
+};
+Deno.test("review of #901 (1): an unreadable exclusion is asked, never read as an employer, never queued; with and without a list", async () => {
+  for (const tail of ["except the sketchy ones", "but not the big ones", "no weird ones", "but not the shady ones"]) {
+    for (const listed of [false, true]) {
+      const L = R901();
+      const ask = listed ? `apply to every data analyst job in chicago ${tail}` : `apply to every data analyst job in chicago ${tail}`;
+      const w = await world(L, { shortlist: listed ? listOf(L) : null });
+      const r = await w.turn(ask);
+      eq(await w.queued(), [], `${ask} (list ${listed}): ${r?.reply}`);
+      assert(!/skipping (?:Sketchy|Big|Weird|Shady)\b/.test(r?.reply ?? ""), `${ask}: read as an employer: ${r?.reply}`);
+      assert(((r?.reply ?? "").match(/\?(?=\s|$)/g) ?? []).length <= 1, `${ask}: ${r?.reply}`);
+    }
+  }
+});
+Deno.test("review of #901 (1): 'avoid anything senior' / 'skip anything entry level' leave out the titles that literally say so, and say so", async () => {
+  for (const [tail, word] of [["but avoid anything senior", /Senior/], ["skip anything entry level", /Entry Level/]] as [string, RegExp][]) {
+    for (const listed of [false, true]) {
+      const L = R901();
+      const w = await world(L, { shortlist: listed ? listOf(L) : null });
+      const r = await w.turn(`aply to every da job in chi ${tail}`);
+      const want = L.filter((p) => !word.test(p.title));
+      eq(await w.queued(), keys(want), `${tail} (list ${listed}): ${r?.reply}`);
+      assert(/titles/.test(LINE.exec(r!.reply)?.[1] ?? "") && /in the title/.test(r!.reply), r!.reply);
+    }
+  }
+});
+Deno.test("review of #901 (2): a misspelled employer is that employer, named by its real name; a name near none asks", async () => {
+  for (const typo of ["amzon", "amazom"]) {
+    for (const listed of [false, true]) {
+      const L = R901();
+      const w = await world(L, { shortlist: listed ? listOf(L) : null });
+      const r = await w.turn(`apply to every data analyst job in chicago no ${typo}`);
+      eq(await w.queued(), keys(L.slice(1)), `${typo} (list ${listed}): ${r?.reply}`);
+      assert(new RegExp(`skipping Amazon \\(you wrote ${typo}\\)`).test(LINE.exec(r!.reply)?.[1] ?? ""), r!.reply);
+    }
+  }
+  const w = await world(R901());
+  const r = await w.turn("apply to every data analyst job in chicago no zorblax");
+  eq(await w.queued(), [], r?.reply);
+  assert(/"zorblax"/.test(r!.reply) && (r!.reply.match(/\?(?=\s|$)/g) ?? []).length === 1, r!.reply);
+});
+Deno.test("review of #901 (3): a hedge is said back with an offer and queues nothing, on every path into the apply turn", async () => {
+  for (const m of ["im thinking about applying to 50 data analyst jobs in chicago", "thinking of applying to every data analyst job in chicago",
+    "i'm considering applying to all the data analyst jobs in chicago", "i might apply to every data analyst job in chicago", "planning to apply to 20 da jobs in chi",
+    "maybe i apply to all the da jobs in chi", "wondering if i should apply to every data analyst role in chicago", "i might apply to the Data Analyst role at Amazon"]) {
+    const w = await world(R901());
+    const r = await w.turn(m);
+    eq(await w.queued(), [], `${m}: ${r?.reply}`);
+    if (r && /every|all|\d/.test(m)) assert(/^I read that as: /.test(r.reply) && /Want me to apply to these\?/.test(r.reply), `${m}: ${r.reply}`);
+  }
+  // The planner's apply step is given what was typed: a hedge typed is a hedge there too.
+  const db = memoryPostingsDb(); await db.putMany(R901());
+  const wants = memoryWantStore();
+  await applyTurn({ message: "apply to every data analyst job in chicago", typed: "im thinking about applying to every data analyst job in chicago", userId: "u1", now: T, wants, apps: async () => [], facts: [],
+    shortlist: null, postings: { search: async (w: string[], n: number) => await db.search(w, n) }, resumeOnFile: async () => true } as any);
+  eq((await wants.list("u1")).length, 0);
+});
+Deno.test("review of #901: namedCanon never reads an article as a role", async () => {
+  const { namedCanon } = await import("../../supabase/functions/_shared/career_messy_ask.ts");
+  eq(namedCanon("apply to the role at google"), null);
+  eq(namedCanon("aply to the da role at google"), "apply to the Data Analyst role at Google");
+});

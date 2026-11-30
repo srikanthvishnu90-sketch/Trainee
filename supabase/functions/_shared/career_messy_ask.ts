@@ -64,6 +64,18 @@ function osa(a: string, b: string): number {
   }
   return d[a.length][b.length];
 }
+// An employer the person typed, read against a posting's employer name: the same name (any case or suffix), or one slip in a
+// 4- or 5-letter name and up to two in a longer one ("amzon", "amazom" are Amazon). Never a different longer name.
+const coKey = (s: unknown) => String(s ?? "").toLowerCase().replace(/\(test\)/g, " ").replace(/\b(?:inc|llc|ltd|corp|corporation|co|company|plc|gmbh|services|technologies|labs?)\b\.?/g, " ").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+export function nearEmployer(typed: string, company: unknown): "same" | "slip" | null {
+  const t = coKey(typed), c = coKey(company);
+  if (!t || !c) return null;
+  if (t === c || c.split(" ")[0] === t && t.length >= 3 || c.startsWith(`${t} `) && t.split(" ").length >= 2) return "same";
+  const tt = t.replace(/ /g, ""), first = c.split(" ")[0], whole = c.replace(/ /g, "");
+  if (tt.length < 4) return null;
+  const max = tt.length <= 5 ? 1 : 2;
+  return [first, whole].some((w) => w.length >= 4 && w[0] === tt[0] && osa(tt, w) <= max) ? "slip" : null;
+}
 function fixWord(w: string): string {
   if (FIX[w] !== undefined) return FIX[w];
   if (w.length < 6 || REAL.has(w) || LONG.includes(w)) return w;
@@ -129,14 +141,16 @@ export interface MassRead {
   kinds: string[]; // a kind of employer the postings can't tell ("startups", "big banks"): never queued on
   unread: string[]; // a criterion the postings can't check ("that pay well", "above 150k"): never queued on
   also: string[]; // other asks in the same message ("tailor my resume")
+  hedge?: boolean; // "thinking about applying to ...": said back and offered, never queued (review of #901)
   list: boolean; // the ask names the thread's own list ("all of them except google"): filter that list, never a search
   canon: string; // the ask in the shape the clean reader reads ("apply to 50 data analyst roles in chicago that sponsor")
 }
 const NUM_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, fifteen: 15, twenty: 20,
   thirty: 30, forty: 40, fifty: 50, hundred: 100, "a hundred": 100 };
 const ROLE_NOUN = /\b(?:jobs?|roles?|positions?|postings?|openings?|gigs?|spots?|opportunities|opps|listings?|internships?|ones)\b/;
-const TITLE_SKIP = /^(?:senior|sr|lead|principal|staff|manager|management|director|contract|contractor|contracts|part[- ]time|temp|temporary|unpaid|internships?|interns?|managerial|exec|executive)$/;
-const KIND_SKIP = /^(?:startups?|start ups?|big tech|faang|maang|banks?|big banks|the big banks|agencies|staffing(?: agencies)?|recruiting firms|recruiters|crypto|defense|government|gov|consulting(?: firms)?|nonprofits?|non profits?|small companies|big companies|large companies|mlms?|f500|fortune 500)$/;
+const TITLE_SKIP = /^(?:senior|sr|junior|jr|entry[- ]level|lead|principal|staff|manager|management|director|contract|contractor|contracts|part[- ]time|temp|temporary|unpaid|internships?|interns?|managerial|exec|executive)$/;
+// A size or kind of employer the postings can't show: never a filter, asked (review of #901).
+const KIND_SKIP = /^(?:big|small|large|huge|tiny|famous|unknown|startups?|start ups?|big tech|faang|maang|banks?|big banks|the big banks|agencies|staffing(?: agencies)?|recruiting firms|recruiters|crypto|defense|government|gov|consulting(?: firms)?|nonprofits?|non profits?|small companies|big companies|large companies|mlms?|f500|fortune 500)$/;
 const APPLIED_SKIP = /^(?:(?:the\s+)?(?:ones?|jobs?|roles?|places?|companies|those|any)?\s*(?:that\s+)?(?:i'?ve|i\s+have|i|we)?\s*(?:already\s+)?(?:applied(?:\s+(?:to|for|at))?|sent(?:\s+to)?)(?:\s+(?:before|already|yet))?|(?:already\s+)?applied(?:\s+ones?)?|dupes|duplicates|repeats|ones?\s+i\s+did)$/;
 // A limit word and what follows it, to the next comma, "but", a positive clause or the end.
 const EXCL_HEAD = /(?:^|,\s*|\s)(?:but\s+|and\s+)?(?:not\s+(?:at|in|from|for)\s+|not\s+|no\s+(?:more\s+)?|nothing\s+(?:at|from|in)\s+|none\s+(?:at|from|in)\s+|skip(?:ping)?\s+(?:(?:the\s+)?(?:ones?|jobs?|roles?|anything)\s+(?:at|from|in)\s+)?|except(?:\s+for)?\s+(?:(?:the\s+)?(?:ones?|jobs?|roles?|anything)\s+(?:at|from|in)\s+)?|excluding\s+|exclude\s+|without\s+|avoid(?:ing)?\s+|minus\s+|besides\s+|other\s+than\s+|ignore\s+|leave\s+out\s+|(?:do\s+not|don't)\s+(?:include|do|apply\s+(?:to|at)|want|send\s+(?:to|any\s+to))\s+(?:(?:the\s+)?(?:ones?|anything|jobs?|roles?)\s+(?:at|from|in)\s+)?|not\s+interested\s+in\s+)/;
@@ -146,6 +160,12 @@ const OTHER_ASK = /\s*(?:,\s*)?\b(?:and\s+then|then|and\s+also|also|plus|after\s
 const UNREAD_TAIL = /\b(?:that|which|who|with|where)\s+(?:are\s+|is\s+|have\s+|has\s+|offer\s+|give\s+)?(?:pay(?:s|ing)?\s+(?:well|good|a lot|more)|good\s+(?:pay|benefits|culture|wlb|work life balance)|chill|great\s+\w+|high\s+pay(?:ing)?|nice\s+\w+|are\s+good|actually\s+\w+(?:\s+\w+)?)\b.*$|\b(?:high|well|good|best)[- ]paying\b|\b(?:above|over|more\s+than|at\s+least|min(?:imum)?)\s+\$?\d+(?:k|,000)?(?:\s*(?:\/yr|a year|per year|salary|base))?|\$\d+k?\+?/;
 const PLACE_PREP = /\b(?:in|near|around|based\s+in|within|out\s+of)\s+((?:the\s+)?[a-z][a-z .'-]*?(?:(?:\s*,\s*|\s+or\s+|\s+and\s+|\s*\/\s*)(?:[a-z][a-z .'-]*?))*)(?=\s*(?:,|\bthat\b|\bwhich\b|\bwith\b|\bbut\b|\bno\b|\bnot\b|\bskip|\bexcept|$))/;
 
+// A judgement the postings can't check ("the sketchy ones", "no weird ones"): unread, asked, never an employer (review of #901).
+const VAGUE = /^(?:sketchy|shady|weird|bad|sus|suspicious|scammy|scams?|crappy|lame|low[- ]quality|boring|toxic|terrible|meh|questionable|random|spammy|fake|dodgy|cringe|mid|trash|garbage|bad\s+reviews?|low\s+paying|bad\s+pay|underpaid|cheap)$/;
+// A hedge (review of #901): "im thinking about applying to 50 ...", "considering applying to every ...", "i might apply ...":
+// said back and offered, never queued (G8, G6).
+export const HEDGE = /\b(?:i'?m|im|i\s+am|i\s+was|i'?ve\s+been|been|we'?re|we\s+are)\s+(?:thinking|considering|planning|debating|wondering|torn|tempted)\b|\bthinking\s+(?:about|of)\s+(?:applying|apply)|\bconsidering\s+(?:applying|apply)|\bplanning\s+(?:to|on)\s+(?:apply|applying)|\b(?:i|we)\s+(?:might|may|could)\s+(?:apply|applying)|\bmaybe\s+(?:i|we|i'?ll|ill|apply|applying)\b|\bwondering\s+(?:if|whether)\b|\bshould\s+i\b|\bnot\s+sure\s+(?:if|whether)\b/;
+export const hedgeOf = (message: string) => HEDGE.test(tidyWords(message));
 const BOUNDARY = /\b(?:don'?t|do\s+not|dont)\s+(?:do|actually|really)\b|\bjust\s+(?:explain\w*|asking|curious|wondering|thinking)\b|\brealistically\b|\bwhat\s+would\s+(?:that|it|this)\b|\bin\s+theory\b|\bhypothetical\w*\b|\bnot\s+yet\b|\bwait\b/;
 const QUESTIONISH = /^(?:how|what|where|when|why|which|should|is|are|am|do|does|did)\b/;
 const NOT_A_COMMAND = /\b(?:i|we)\s+(?:wouldn'?t|would\s+not|won'?t|shouldn'?t|don'?t|do\s+not|didn'?t|never)\s+(?:want\s+to\s+)?apply\b|\b(?:should|would)\s+(?:i|we)\b|\b(?:if|what\s+if|suppose|unless|whether|hypothetically)\b|\b(?:don'?t|do\s+not|never|stop)\s+(?:apply|applying|submit|send)\b/;
@@ -173,6 +193,7 @@ export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}
     if (t === b) break;
   }
   if (QUESTIONISH.test(t) || NOT_A_COMMAND.test(t)) return null;
+  const hedge = HEDGE.test(t);
   // The apply verb, and what the ask is about (after it, or in "find X and apply to them").
   let body: string | null = null, n: number | null | undefined;
   const find = /^(?:find|search\s+for|search|look\s+for|look\s+up|get|grab|pull)\s+(?:me\s+)?(.+?)\s*,?\s+(?:and|then|and\s+then|n)\s+(?:mass\s+)?apply(?:\s+me)?(?:\s+(?:to|for))?\s*(?:(?:the\s+)?(?:top|first|best)\s+(\d{1,3}|\w+)(?:\s+(?:ones?|of\s+them))?|all(?:\s+of)?(?:\s+(?:them|em|those))?|them(?:\s+all)?|em|every\s+one(?:\s+of\s+them)?|each(?:\s+one)?(?:\s+of\s+them)?|those)?(?=$|,|\s+(?:but|except|skip|no|not|and|then|also|plus)\b)(.*)$/.exec(t);
@@ -225,13 +246,15 @@ export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}
     const real = items.filter((x) => !NEVER_NAME.has(x) && !/^(?:sure|really|just|now|yet|rush|matter|problem|cap|kidding|joke)$/.test(x));
     if (!real.length) { b = `${b.slice(0, start)} ${b.slice(start + consumed)}`; continue; }
     for (const x0 of real) {
-      const x = x0.replace(/\s+(?:roles?|jobs?|positions?|titles?|ones?|companies|firms)$/, "").trim();
+      const x = x0.replace(/^(?:anything|any|all|the|those|these|ones?\s+(?:that\s+are|that's|thats)|stuff\s+that'?s?)\s+/, "").replace(/\s+(?:roles?|jobs?|positions?|titles?|ones?|companies|firms|places|stuff|employers)$/, "").replace(/^(?:anything|any|the)\s+/, "").trim();
       const pl = placeOf(x);
       if (APPLIED_SKIP.test(x0) || APPLIED_SKIP.test(x)) skipApplied = true;
       else if (/^(?:onsite|on site|in office|in person|in-person|hybrid)$/.test(x)) skipPlaces.push(x);
       else if (pl) skipPlaces.push(pl.key);
       else if (TITLE_SKIP.test(x)) skipTitles.push(x.replace(/^sr$/, "senior").replace(/^part time$/, "part-time"));
       else if (KIND_SKIP.test(x)) kinds.push(x.replace(/^the\s+/, ""));
+      else if (VAGUE.test(x)) unread.push(`${h[0].trim()} ${x0}`.replace(/\s+/g, " "));
+      // A name: an employer only once the turn finds it among the postings, exactly or by a slip (messyManyTurn); else asked.
       else if (/^[a-z0-9][a-z0-9&.' -]{0,40}$/.test(x) && x.split(" ").length <= 4) skipEmployers.push(title(x));
       else unread.push(`${h[0].trim()} ${x0}`);
     }
@@ -253,7 +276,7 @@ export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}
     else if (!list) return null;
   }
   if (n === 0) return null;
-  if (list) return { n: n ?? null, role: "", places: [], sponsor, qualify, skipEmployers, skipApplied, skipTitles, skipPlaces: skipPlacesOut, kinds, unread, also, list: true, canon: "" };
+  if (list) return { n: n ?? null, role: "", places: [], sponsor, qualify, skipEmployers, skipApplied, skipTitles, skipPlaces: skipPlacesOut, kinds, unread, also, list: true, canon: "", ...(hedge ? { hedge: true } : {}) };
   // The places: after "in" / "near", and any known place said alone ("da jobs chi", "remote swe roles").
   const places: { key: string; name: string }[] = [];
   const pm = PLACE_PREP.exec(rest);
@@ -291,7 +314,7 @@ export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}
   if (!ROLE_NOUN.test(role)) role = `${role} roles`.trim();
   const placeWords = places.filter((p) => p.key !== "remote").map((p) => p.key);
   const canon = `apply to ${n ? n : "every"} ${places.some((p) => p.key === "remote") ? "remote " : ""}${role}${placeWords.length ? ` in ${placeWords.join(" or ")}` : ""}${sponsor ? " that sponsor" : ""}`;
-  return { n: n ?? null, role, places, sponsor, qualify, skipEmployers: [...new Set(skipEmployers)], skipApplied, skipTitles: [...new Set(skipTitles)], skipPlaces: [...new Set(skipPlacesOut)], kinds: [...new Set(kinds)], unread, also, list: false, canon };
+  return { n: n ?? null, role, places, sponsor, qualify, skipEmployers: [...new Set(skipEmployers)], skipApplied, skipTitles: [...new Set(skipTitles)], skipPlaces: [...new Set(skipPlacesOut)], kinds: [...new Set(kinds)], unread, also, list: false, canon, ...(hedge ? { hedge: true } : {}) };
 }
 
 // ------------------------------------------------------------------------------------------------ the one line said back
@@ -348,7 +371,7 @@ export function namedCanon(message: string): string | null {
     const pm = NAMED_PART.exec(p.replace(/\s+(?:and|n)$/, ""));
     if (!pm) return null;
     let role = pm[1].replace(/\bda\b/, "data analyst").replace(/\bswe\b/, "software engineer").replace(/\b(analyst|engineer|scientist)s\b/, "$1").trim();
-    if (!role || /\b(?:all|every|top|\d+)\b/.test(role)) return null;
+    if (!role || /\b(?:all|every|top|\d+)\b/.test(role) || /^(?:the|a|an|that|this|it|any|some|those|these)$/.test(role)) return null;
     role = title(role);
     out.push(`the ${role} role at ${title(pm[2])}`);
   }

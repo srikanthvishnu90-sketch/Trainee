@@ -21,7 +21,7 @@ import { sameCompany, type TrackedApp } from "./career_mail.ts";
 import { fitOf, scoringProfileFor } from "./career_search.ts";
 import { refusesSponsorship, sameEmployerName } from "./posting_constraints.ts";
 import { US_CITIES } from "./posting_place.ts";
-import { exclusionsOf, type MassRead, namedCanon, readMassAsk, restateOf, tidyWords } from "./career_messy_ask.ts";
+import { exclusionsOf, hedgeOf, type MassRead, namedCanon, nearEmployer, readMassAsk, restateOf, tidyWords } from "./career_messy_ask.ts";
 // FEATURE 1 (2026-10-25): positions in the list, the listed postings checked on file, no resume on file, the server
 // prepare asked for the rows queued, and the coverage line (career_apply_from_chat.ts).
 import { contentOf, type GateResult, gateSummary } from "./career_apply_gate.ts";
@@ -572,6 +572,13 @@ const NOTHING_SENT = (company: string, prepares = true) => prepares
 
 const BARE_NUMBER = /^(?:please\s+)?apply\s+(?:me\s+)?(?:to|for)\s+(\d{1,2})(?:\s+please)?[.!]?$/i;
 export async function applyTurn(o: ApplyChatDeps): Promise<ApplyChatResult | null> {
+  // Review of #901: a hedge ("im thinking about applying to ...", "i might apply to ...", "considering applying to every ...") is
+  // never an ask to act on any path into this turn (the handler's chain and the planner's apply step alike): a mass ask is said
+  // back with its matches and an offer; anything else is not this turn's. Nothing is queued.
+  if (hedgeOf(o.message) || (o.typed && hedgeOf(o.typed))) {
+    const r = messyAskFor({ message: o.typed ?? o.message, shortlist: o.shortlist });
+    return r?.hedge ? await messyManyTurn(o, r) : null;
+  }
   // FEATURE E2E: a pasted posting link, or a role named by the company's possessive, read from the ATS on demand
   // (career_apply_link.ts); only with the link deps wired (agent-chat), otherwise as before.
   if (o.link) {
@@ -780,6 +787,8 @@ export function messyAskFor(o: { message: string; shortlist?: ShortlistEntry[] |
   if (NOT_A_COMMAND.test(String(o.message ?? "")) || QUESTION.test(String(o.message ?? "").replace(/^\s*(?:can|could|would)\s+(?:you|u)\b/i, ""))) return null;
   const r = readMassAsk(o.message, { listOnThread: threadList.length > 0 });
   if (!r) return null;
+  // A hedge is always this turn's: said back and offered, never queued (review of #901).
+  if (r.hedge) return r;
   const clean = applyManyAsk(o.message) as any;
   const typedPlain = plainOf(tidyWords(o.message)) === plainOf(o.message);
   // #890's list reader takes a plainly typed ask on the thread's list itself (its filter, "except the ones at <employer>", the
@@ -853,7 +862,8 @@ export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<App
   // "all 8 of them except google" on a list of 8 is every one of them, minus Google: the count is the list, not a cut.
   const r: MassRead = r0.list && r0.n && r0.n >= threadList.length ? { ...r0, n: null } : r0;
   const fromList = threadList.length > 0;
-  const said = `I read that as: ${restateOf(r, { listSize: fromList && r.list ? threadList.length : undefined })}.`;
+  // `said` is redrawn once the employers to skip are found among the postings (review of #901: "skipping Amazon (you wrote amzon)").
+  let said = `I read that as: ${restateOf(r, { listSize: fromList && r.list ? threadList.length : undefined })}.`;
   if (r.list && !fromList) return { reply: `${said} There's no list of postings in this thread yet, so nothing was queued. Say "find <role> jobs in <place>" and I'll list them.`, status: "no_list", intent, queued: [], refused: [] };
   const raw = new Map<string, any>();
   const recOf = async (e: ShortlistEntry) => {
@@ -903,9 +913,25 @@ export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<App
     await leave("by their numbers on the list", (e) => at.has(threadList.indexOf(e) + 1))();
     r.skipEmployers = [];
   }
+  // Review of #901: an employer to skip is one of THESE postings' employers, by its name or a slip of it ("amzon" is Amazon), and
+  // is said by its real name. A name none of them is near ("the sketchy ones" read as "Sketchy", or an employer not here) is
+  // never a filter: nothing is queued and the one question asks which employer they mean.
+  const typedNames = r.skipEmployers.slice(), unknownNames: string[] = [], hitCos = new Map<string, string>();
+  const pool = cands.slice();
+  for (const n of typedNames) {
+    const same = pool.find((e) => sameEmployerName(e.company, n) || nearEmployer(n, e.company) === "same");
+    const slip = same ? null : pool.find((e) => nearEmployer(n, e.company) === "slip");
+    const hit = same ?? slip;
+    if (!hit) { unknownNames.push(n); continue; }
+    const real = String(hit.company ?? n).replace(/\s*\(TEST\)\s*$/i, "").trim();
+    hitCos.set(n, real);
+  }
+  r.skipEmployers = typedNames.filter((n) => hitCos.has(n)).map((n) => { const real = hitCos.get(n)!; return lower(real) === lower(n) || nearEmployer(n, real) === "same" ? real : `${real} (you wrote ${lower(n)})`; });
+  said = `I read that as: ${restateOf(r, { listSize: fromList && r.list ? threadList.length : undefined })}.`;
   // Every exclusion read, applied and named with what it left out.
-  const named = new Set<string>();
-  if (r.skipEmployers.length) await leave("you said to skip", (e) => r.skipEmployers.some((n) => { const hit = sameEmployerName(e.company, n); if (hit) named.add(n); return hit; }))();
+  const named = new Set<string>(typedNames.filter((n) => hitCos.has(n)));
+  const skipCos = typedNames.filter((n) => hitCos.has(n)).map((n) => hitCos.get(n)!);
+  if (skipCos.length) await leave("you said to skip", (e) => skipCos.some((c) => sameEmployerName(e.company, c) || nearEmployer(c, e.company) === "same"))();
   if (r.skipTitles.length) await leave(`${r.skipTitles.join(" or ")} in the title`, (e) => r.skipTitles.some((w) => new RegExp(`\\b${w.replace(/[-\s]/g, "[-\\s]?")}`, "i").test(String(e.title ?? ""))))();
   if (r.skipPlaces.length) await leave(`in places you said to skip`, (e) => r.skipPlaces.some((p) => placeOk(e, p)))();
   if (r.skipApplied) {
@@ -914,7 +940,7 @@ export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<App
     catch { return { reply: `${said} I couldn't read your applications just now, so I couldn't leave out the ones you applied to; nothing was queued. Ask again in a minute.`, status: "unreadable", intent, queued: [], refused: [] }; }
     await leave("you already applied to", (e) => apps.some((a) => (a.url && e.url && samePostingUrl(a.url, e.url)) || (sameCompany(a.company, String(e.company ?? "")) && lower(a.role) === lower(e.title))))();
   }
-  const notMatched = r.skipEmployers.filter((n) => !named.has(n));
+  const notMatched: string[] = [];
   // Said as the clean reader says them (sponsorNote, skipNote), so a messy and a clean ask read the same.
   const noSp = out.find((x) => x.why.startsWith("say they do not sponsor"))?.es ?? [];
   const silent = r.sponsor ? (await Promise.all(cands.map(async (e) => raw.get(String(e.id ?? "")) ?? await recOf(e)))).filter((p) => !SPONSOR_MENTION.test(String(p?.description ?? ""))).length : 0;
@@ -928,6 +954,15 @@ export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<App
   }
   const plain = `apply to every ${r.role}${where && !fromList ? ` in ${where}` : ""}`;
   const found = `${fromList ? `${cands.length} of the ${threadList.length} on the list I showed fit` : `I found ${cands.length} open on file`}${r.n && cands.length < r.n ? `, not ${r.n}` : ""}.`;
+  // Review of #901: a name to skip that none of these postings' employers is near: nothing queued, one question.
+  if (unknownNames.length) {
+    const quoted = unknownNames.map((n) => `"${lower(n)}"`).join(" or ");
+    return { reply: `${said} None of ${fromList ? `the ${threadList.length} on the list I showed` : `the ${cands.length} I found`} is at an employer called ${quoted}, so I haven't queued anything rather than guess what to leave out. ${found} ${leftOut ? `${leftOut} ` : ""}${shownList(cands)}. Which employer should I leave out, or should I apply to all ${cands.length}?`, status: "none", intent, queued: [], refused: [] };
+  }
+  // Review of #901: a hedge ("thinking about applying to 50 ..."): said back, the matches shown, an offer; nothing queued.
+  if (r.hedge) {
+    return { reply: `${said} ${found} ${leftOut ? `${leftOut} ` : ""}${shownList(cands)}. Nothing is queued. Want me to apply to these? Say "${r.n ? plain.replace(/^apply to every /, `apply to ${r.n} `) : plain}" and I'll queue them for your card.`, status: "none", intent, queued: [], refused: [] };
+  }
   // A fit ask: the matches and what each posting asks for, never an eligibility claim, never queued (MA01 ruling).
   if (r.qualify) {
     const sp = (() => { try { return scoringProfileFor({ facts: o.facts ?? [] }); } catch { return null; } })();

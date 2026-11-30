@@ -128,6 +128,7 @@ edge_tests=(
   tests/edge/slop-state.test.ts
   tests/edge/slop-fix-1b.test.ts
   tests/edge/slop-skill-ruling.test.ts
+  tests/edge/slop-fix-1c.test.ts
   tests/edge/slop-research-world.test.ts
   tests/edge/s3-r12-fixes.test.ts
   tests/edge/s3-r12c-h022.test.ts

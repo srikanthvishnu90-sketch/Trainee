@@ -30,7 +30,12 @@ const OTHER_NOUN = /\b(?:(?<!\b(?:one|single|two|three|1|2|3|per)[- ])pages?|doc
 const CLAUSE_SPLIT = /\s*(?:,\s*(?:and|but|plus)\s+|;\s*|\s[—–-]\s|,\s+|\s+and\s+|\s+but\s+|\s+plus\s+|\s+with\s+(?=(?:a|an|the|your|my)\s))\s*/;
 // The kinds of document a clause names: a resume (or CV) and a cover letter are two; "PDF" or "Word copy" alone names none new.
 const DOC_KINDS: [string, RegExp][] = [["resume", /\b(?:resumes?|résumés?|cvs?)\b/i], ["cover letter", /\bcover letters?\b/i]];
-const kindsIn = (text: string) => DOC_KINDS.filter(([, rx]) => rx.test(text)).length || (DOC_NOUN.test(text) ? 1 : 0);
+// (Follow-up to #929: a number said is a count too: "Your two PDFs", "both PDFs", "3 documents".)
+const COUNT_WORDS: Record<string, number> = { two: 2, both: 2, "2": 2, three: 3, "3": 3, four: 4, "4": 4, five: 5, "5": 5 };
+const kindsIn = (text: string) => {
+  const said = /\b(two|both|three|four|five|[2-5])\b(?=[^.,;]{0,30}\b(?:pdfs|documents|files|copies|resumes|cover letters|docs)\b)/i.exec(text);
+  return Math.max(DOC_KINDS.filter(([, rx]) => rx.test(text)).length || (DOC_NOUN.test(text) ? 1 : 0), said ? COUNT_WORDS[said[1].toLowerCase()] : 0);
+};
 // A sentence read clause by clause: docOnly (every claim in it is the delivered document), or the sentence with the other claims cut.
 // delivered: how many documents ride the turn (true: some, count unknown). A sentence naming more kinds than were delivered is not
 // backed by them (ruling on #929: "resume PDF and cover letter PDF" with one PDF delivered).
@@ -47,10 +52,11 @@ function docClauses(sentence: string, delivered: number = Infinity): { docOnly: 
   }
   if (!dropped) return { docOnly: doc && kindsIn(kept.join(" ")) <= delivered, kept: null };
   if (!doc || !kept.length) return { docOnly: false, kept: null };
-  let text = kept.join(", ");
+  // A kept list reads as a list: "Your resume PDF and cover letter are attached", never "Your resume PDF, cover letter is attached".
+  let text = kept.length > 1 ? `${kept.slice(0, -1).join(", ")} and ${kept[kept.length - 1]}` : kept[0];
   // "Your resume and interview prep document are attached." -> "Your resume is attached."
   const state = /\b(?:is|are)\s+(attached|ready|here|below)\b/i.exec(dropped);
-  if (state && !/\b(?:is|are|attached|here'?s|here is|made|put|built|i|i've)\b/i.test(text)) text += ` is ${state[1]}`;
+  if (state && !/\b(?:is|are|attached|here'?s|here is|made|put|built|i|i've)\b/i.test(text)) text += ` ${kept.length > 1 ? "are" : "is"} ${state[1]}`;
   return { docOnly: false, kept: `${text}.` };
 }
 type Delivered = boolean | number | undefined;

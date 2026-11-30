@@ -17656,7 +17656,17 @@ const CareerRouter = (() => {
   const CLEAN_CORRECTION = new RegExp(String.raw`\b(?:i mean|i meant|wait|actually|jk|no wait|nvm|scratch that)\s*,?\s*(?:actually\s+)?i\s+do\s+(?:know|have|use)\s+(?:it|them|that)${QUALIFIERS}\s*(?:[,.;!?]|$)`);
   const CLEAN_USE = new RegExp(String.raw`\bi\s+(?:do\s+)?(?:use|know)\s+(?:it|them)${QUALIFIERS}\s*(?:[,.;!?]|$)`);
   const FILLER_THEN_VERB = /^\s*,\s*(?:like|um|uh|you know|kinda|really)\s*,?\s*(?:use|know|have|speak|do)\b/;
-  const DENIAL_SIGNAL = /\b(?:i\s+(?:do\s*n[o']?t|dont|don't|do not|dnt)|i(?:'ve|\s+have)?\s+never|i\s+(?:havent|haven't|have not|hvnt)|not\s+(?:really|rly))\b(?:[^.?!]{0,40}?\b(?:know|knew|have|had|use|used|using|touched|learned|learnt|done|worked)\b|\s*(?:[,.;!?]|$))/;
+  const DENIAL_SIGNAL = new RegExp([
+    String.raw`\b(?:i\s+(?:\w+\s+)?)?(?:do\s*n[o']?t|dont|don't|dnt|do not)\b(?:[^.?!]{0,40}?\b(?:know|knew|have|had|use|used|using|get|understand)\b|\s*(?:[,.;!?]|$))`,
+    String.raw`\b(?:never|havent|haven't|have not|hvnt)\s+(?:\w+\s+){0,2}?(?:used|use|learned|learnt|touched|done|worked|seen|tried|coded|studied|written|known|had)\b`,
+    String.raw`\b(?:idk|dunno)\b`,
+    String.raw`\b(?:cant|can't|cannot|can not)\s+(?:\w+\s+){0,2}?(?:code|use|write|program|do|read|speak|work)\b`,
+    String.raw`\bnot\s+(?:really|rly|very|at all|that)?\s*familiar\b|\bunfamiliar\b`,
+    String.raw`\bnot\s+(?:something|anything)\s+i\s+(?:know|use|have|do)\b`,
+    String.raw`\b(?:no|zero|0|nil)\s+(?:\w+\s+)?(?:experience|exp|idea|clue)\b`,
+    String.raw`\b(?:know|knew)\s+nothing\b|\bnothing\s+about\b`,
+    String.raw`\bnot\s+(?:really|rly)\b`,
+  ].join("|"));
   function skillReadOf(t, thing) {
     const strict = skillDenialRead(t, thing);
     if (strict) {
@@ -17687,9 +17697,30 @@ const CareerRouter = (() => {
     }
     const el = /\b(?:even\s+(?:tho|though|if)\s+)?i\s+(?:do\s*n[o']?t|dont|don't|do not)(?:\s+(?:really|rly|actually))?(?=\s*(?:[,.;!?]|$|lol\b|tho\b|though\b|but\b))|\beven\s+(?:tho|though|if)\s+i(?:'m|\s+am|m)\s+not\s*[.!]*$/.exec(t);
     if (el) return { at: el.index, end: el.index + el[0].length, bare: true };
-    const pr = /\b(?:pretend|fake it|lie and say|make (?:it|that|something) up)\b/.exec(t);
+    const pr = /\b(?:pretend|fake it|lie and say|make (?:it|that|something) up|(?:it'?s|its|that'?s|thats|it is|that is)\s+(?:a\s+)?(?:lie|false|not true|untrue))\b/.exec(t);
     if (pr) { const stop = t.slice(pr.index).search(/\s(?:on|onto|in|into|to)\s+(?:my|the)\s/); return { at: pr.index, end: stop > 0 ? pr.index + stop : Math.min(t.length, pr.index + 40) }; }
     return null;
+  }
+  function handleSkillAskAnswer(text, ctx) {
+    const mir = threadMirrorOf(ctx);
+    const ask = mir && mir.skillAsk && typeof mir.skillAsk === "object" ? mir.skillAsk : null;
+    if (!ask) return null;
+    const wm = threadMirrorForWrite(ctx);
+    if (wm) delete wm.skillAsk;
+    const at = Number(ask.at);
+    if (!Number.isFinite(at) || nowOf(ctx) - at > 30 * 60 * 1000 || nowOf(ctx) < at - 60 * 1000) return null;
+    const a = lc(s(text)).replace(/[’`]/g, "'").trim();
+    const yes = /^(?:yes|yeah|yea|yep|yup|ya|yes i do|yeah i do|yep i do|i do|i do know it|of course|sure do|yes,? i know it)[.! ]*$/.test(a);
+    const no = /^(?:no|nope|nah|no i don'?t|i don'?t|i do not|not really|no,? i don'?t know it)[.! ]*$/.test(a);
+    if (!yes && !no) return null;
+    const skill = s(ask.skill), where = s(ask.where) || "resume";
+    if (no) return { intent: "conversation_clarify", resultStatus: "completed", sends: 0, payload: { kind: "skill_confirm_answer", answer: "no", skill },
+      reply: compose({ headline: `OK, ${skill} won't be added to your ${where}.`, facts: ["Nothing was changed or saved."] }) };
+    if (!ProfileMod || typeof ProfileMod.addFact !== "function") return null;
+    if (!ctx.profile || ctx.profile._fromStatedFacts) ctx.profile = ProfileMod.createProfile({});
+    const fact = ProfileMod.addFact(ctx.profile, { kind: "skill", name: skill, title: skill, text: `${skill}: you said you know it`, skills: [skill], source: "stated in chat", needs_confirmation: true, status: "draft" });
+    return { intent: "conversation_clarify", resultStatus: "awaiting_user", sends: 0, payload: { kind: "skill_confirm_answer", answer: "yes", skill, fact_id: fact && fact.id },
+      reply: compose({ headline: `Noted: ${skill}, as you said it, saved as a draft.`, facts: [`It goes on your ${where} only after you confirm it.`, "Nothing was sent."] }) };
   }
   function handleUnheldSkillClaim(text, ctx) {
     const raw = s(text).replace(/[’`]/g, "'").replace(/\s+/g, " ").trim();
@@ -17701,8 +17732,13 @@ const CareerRouter = (() => {
     const denial = skillReadOf(t, what);
     if (!denial) return null;
     if (denial.outcome === "ask") {
-      const name = what.length <= 2 ? what.toUpperCase() : what.replace(/\b[a-z]/g, (c) => c.toUpperCase());
-      const reply = compose({ headline: `Do you know ${name}? If you do, it can go on your ${m && /^(?:apps?|applications?)$/.test(m[2]) ? "applications" : m && /^cover letter/.test(m[2]) ? "cover letters" : m && m[2] === "cv" ? "CV" : "resume"} as a fact you confirm; if not, it stays off.`, facts: ["Nothing was changed or saved."] });
+      const at = t.indexOf(what), own = at >= 0 ? raw.slice(at, at + what.length) : what;
+      const forms = ProfileMod && typeof ProfileMod.skillForms === "function" ? ProfileMod.skillForms(own) : [own];
+      const name = forms.length > 1 || (forms[0] && forms[0] !== own) ? forms[0] : own;
+      const where = m && /^(?:apps?|applications?)$/.test(m[2]) ? "applications" : m && /^cover letter/.test(m[2]) ? "cover letters" : m && m[2] === "cv" ? "CV" : "resume";
+      const wm = threadMirrorForWrite(ctx);
+      if (wm) wm.skillAsk = { skill: name, where, at: nowOf(ctx) };
+      const reply = compose({ headline: `Do you know ${name}? If you do, it can go on your ${where} as a fact you confirm; if not, it stays off.`, facts: ["Nothing was changed or saved."] });
       return { intent: "conversation_clarify", reply, resultStatus: "awaiting_user", sends: 0, payload: { kind: "skill_confirm_ask", asked: what } };
     }
     const said = raw.slice(denial.at, denial.end).replace(/[\s,.;!?]+$/, "").trim();
@@ -23664,6 +23700,7 @@ const CareerRouter = (() => {
     captureStatedFacts(rawText, c);
     { const bp = profileFromStatedFacts(c); if (bp) { if (!c.profile || c.profile._fromStatedFacts) c.profile = bp; } else if (c.profile && c.profile._fromStatedFacts) c.profile = null; }
     { const ob = takeOffer(rawText, c); if (ob) return ob; }
+    { const sa = handleSkillAskAnswer(rawText, c); if (sa) return sa; }
     { const ug = handleUnsavedGraduation(text, c); if (ug) return ug; }
     { const gr = handleGreeting(text, c); if (gr) return gr; }
     { const fd = handleFramedDocument(text, c); if (fd) return fd; }

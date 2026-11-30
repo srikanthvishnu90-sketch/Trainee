@@ -9,7 +9,7 @@ import assertNode from "node:assert/strict";
 import * as core from "../../supabase/functions/_shared/router_core.career.js";
 import { CareerHost } from "../../supabase/functions/_shared/career_host.js";
 import { searchTextOf } from "../../supabase/functions/_shared/posting_constraints.ts";
-import { multiAsk } from "../../supabase/functions/_shared/ask_language.ts";
+import { multiAsk, severalAsks } from "../../supabase/functions/_shared/ask_language.ts";
 import { asksMissing, multiAskNote, replyKind } from "../../supabase/functions/_shared/agent/turn_notes.ts";
 import { plannerTurn } from "../../supabase/functions/agent-chat/career_planner.ts";
 import { makeBrain } from "../../evals/career/run.ts";
@@ -78,9 +78,11 @@ const SINGLE = ["analyst jobbs either remote or in chicago, pay over 80k if poss
 Deno.test("SLOP-B1d a compound message is read as its ordered asks and goes to the brain (D-058); a search with its limits is one ask", () => {
   for (const [m, kinds] of COMPOUND) {
     eq(R.asks(m).map((a: any) => a.kind), kinds, m);
-    ok(multiAsk(m), `several asks: ${m}`);
+    ok(severalAsks(m), `several asks: ${m}`);
   }
-  for (const m of SINGLE) ok(!multiAsk(m), `one ask: ${m}`);
+  for (const m of SINGLE) ok(!severalAsks(m), `one ask: ${m}`);
+  // D-058's own reading (multiAsk) is unchanged: the reader widens G13 only.
+  ok(!multiAsk(COMPOUND[0][0]));
 });
 Deno.test("SLOP-B1e the brain's note lists each ask in order with the search's clean slots, and a compound reply gets the long budget", () => {
   const note = multiAskNote(COMPOUND[0][0]);

@@ -13670,14 +13670,15 @@ const CareerTurnReader = (() => {
     for (const [k, re] of KINDS) if (re.test(seg)) return k;
     if (QUESTION.test(seg)) return "question";
     const words = WORDS(seg.toLowerCase().replace(/[^a-z0-9\s-]/g, " "));
-    if (JOB.test(seg) && (ASKING.test(seg) || titleOf(words) || CONSTRAINT.test(seg))) return "search";
+    const own = seg.replace(/\bmy\s+(?:\w+\s+)?jobs?\b/gi, " ");
+    if (JOB.test(own) && (ASKING.test(seg) || /\b(?:jobs|roles|internships|openings|positions|postings)\b/i.test(own) && (titleOf(words) || CONSTRAINT.test(seg)))) return "search";
     if (ASKING.test(seg) && words.some(isHead)) return "search";
     return null;
   }
   const LIST_LEAD = /^(?:(?:ok(?:ay)?|so|hey|and)[,\s]+)*(?:\d+|two|three|four|five|a few|couple(?: of)?|some)\s+(?:things|questions|asks|qs)\s*[:.,-]\s*/i;
   const NEW_ASK_VERB = "(?:write|send|draft|email|message|remind|tell|find|look|search|show|apply|practice|prep|help|give|make|set|watch|text|update|check|reply|explain)";
   function asks(text) {
-    const t = clean(text).replace(LIST_LEAD, "");
+    const t = clean(text).replace(LIST_LEAD, "").replace(/\b(?:don'?t|dont|do not|never)\s+(?:\w+\s+){0,2}?(?:save|apply|send|submit|e-?mail|message|contact|share|post|tell)\b[^.!?;]*/gi, " ");
     const pieces = t.split(new RegExp(`(?<=[.!?;:])\\s+|;\\s*|,\\s*(?:and\\s+)?(?:also|then|plus)\\b\\s*|\\s+(?:and also|and then|also|plus)\\s+|,\\s*(?=and\\s+)|\\s+and\\s+(?=(?:also\\s+|then\\s+)?(?:can you\\s+|could you\\s+)?${NEW_ASK_VERB}\\b)|\\s+and\\s+(?=(?:is|are|whats|what's|what|how|should|which|can i|do i)\\s)|,\\s+`, "i"))
       .map((p) => s(p).replace(/^(?:and|also|then|plus|so|but)\s+/i, "").replace(/[\s,.;:]+$/, "").trim()).filter(Boolean);
     const out = [];
@@ -13695,7 +13696,7 @@ const CareerTurnReader = (() => {
     const a = asks(text);
     if (a.length < 2) return false;
     const kinds = new Set(a.map((x) => x.kind));
-    return !(kinds.size === 2 && kinds.has("search") && kinds.has("apply"));
+    return kinds.size >= 2 && !(kinds.size === 2 && kinds.has("search") && kinds.has("apply"));
   }
 
   const LEAD_ONLY = /^(?:ok(?:ay)?\s+so|so|and|also|wait|hold on|one sec(?:ond)?|real quick|quick (?:thing|question|q)|(?:are\s+)?(?:u|you)\s+(?:there|around|up|awake)|anyone there)$/i;

@@ -116,11 +116,11 @@ export function replyKind(message: string, history?: Msg[], open?: { restoreAnsw
   if (history && (practiceAnswerOf(message, history) || roastOf(message, history))) return "answer";
   if (history && practiceNextOf(message, history)) return "question";
   if (ackOnly(t) && !open?.restoreAnswer && !acceptsAsked(t, history)) return "ack";
-  // SLOP-B1: several asks in one message (the turn reader) are each answered: the long budget, never one draft's.
-  if (EVERYTHING.test(t) || CareerTurnReader.several(message)) return "everything";
+  if (EVERYTHING.test(t)) return "everything";
   if (QUESTION_ASK.test(t) || practiceAskOf(t)) return "question"; // D-070: a practice question said any way
   if (recapAskOf(message)) return "recall"; // SLOP-3: "what did you actually do" is a recap, one or two sentences
-  if (DRAFT.test(t)) return "draft";
+  // SLOP-B1 (S0104): a draft asked with other asks is not the reply's whole length: each ask is answered, on the long budget.
+  if (DRAFT.test(t)) return CareerTurnReader.several(message) ? "everything" : "draft";
   if (RECALL.test(t) && /\?\s*$/.test(t) && t.length <= 140) return "recall";
   return "answer";
 }

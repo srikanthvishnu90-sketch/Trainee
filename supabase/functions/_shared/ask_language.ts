@@ -62,15 +62,15 @@ const twoQuestions = (t: string) => t.split(/(?<=[.?!])\s+|\n+/).map((x) => x.tr
 // "multi_part" reason keeps D-058's own reading (multiAsk), and the wider reading reaches the brain through g1CodeAnswers.
 export function severalAsks(message: string): boolean {
   const t = String(message ?? "").replace(/[’]/g, "'");
-  return multiAsk(t) || COUNTED_SEMI.test(t) || AND_SECOND.test(t) || twoQuestions(t);
+  // SLOP-B1: the turn reader's ordered asks (158 CareerTurnReader.asks), wider again: two or more asks in any wording ("3 things:
+  // jobs in chicago for analysts, a follow up email for northline, and what should i learn next"; "look for analyst jobs remote and
+  // write a msg to a recruiter and remind me ..."). D-058's own reading (multiAsk) is unchanged; this reaches the brain through
+  // G13 (career_staged.ts g1Override), after every specific route. A search and applying to what it finds is one flow, not two.
+  return multiAsk(t) || COUNTED_SEMI.test(t) || AND_SECOND.test(t) || twoQuestions(t) || CareerTurnReader.several(t);
 }
 export function multiAsk(message: string): boolean {
   const t = String(message ?? "").replace(/[’]/g, "'");
   if (TWO_ASK_MARKER.test(t) || SECOND_REQUEST.test(t)) return true;
-  // SLOP-B1: the turn reader's ordered asks (158 CareerTurnReader.asks): two or more asks in any wording ("3 things: jobs in
-  // chicago for analysts, a follow up email for northline, and what should i learn next"; "look for analyst jobs remote and
-  // write a msg to a recruiter and remind me ..."). A search and applying to what it finds is one flow, not two asks.
-  if (CareerTurnReader.several(t)) return true;
   const semi = SEMI_SECOND.exec(t);
   return !!semi && REQUEST_HEAD.test(t.slice(0, semi.index));
 }

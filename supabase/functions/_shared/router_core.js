@@ -37349,7 +37349,11 @@ const CareerTurnReader = (() => {
     for (const [k, re] of KINDS) if (re.test(seg)) return k;
     if (QUESTION.test(seg)) return "question";
     const words = WORDS(seg.toLowerCase().replace(/[^a-z0-9\s-]/g, " "));
-    if (JOB.test(seg) && (ASKING.test(seg) || titleOf(words) || CONSTRAINT.test(seg))) return "search";
+    // "at my job", "my current job": the person's own work, never a search.
+    // A job noun asks for a search with a verb of asking, or as a plural with a title or a limit ("jobs in chicago for analysts");
+    // "an interview for the associate role" and "at my job" are about the person, never a search.
+    const own = seg.replace(/\bmy\s+(?:\w+\s+)?jobs?\b/gi, " ");
+    if (JOB.test(own) && (ASKING.test(seg) || /\b(?:jobs|roles|internships|openings|positions|postings)\b/i.test(own) && (titleOf(words) || CONSTRAINT.test(seg)))) return "search";
     if (ASKING.test(seg) && words.some(isHead)) return "search"; // "find me a data analyst", never "i only want media"
     return null;
   }
@@ -37358,7 +37362,9 @@ const CareerTurnReader = (() => {
   const LIST_LEAD = /^(?:(?:ok(?:ay)?|so|hey|and)[,\s]+)*(?:\d+|two|three|four|five|a few|couple(?: of)?|some)\s+(?:things|questions|asks|qs)\s*[:.,-]\s*/i;
   const NEW_ASK_VERB = "(?:write|send|draft|email|message|remind|tell|find|look|search|show|apply|practice|prep|help|give|make|set|watch|text|update|check|reply|explain)";
   function asks(text) {
-    const t = clean(text).replace(LIST_LEAD, "");
+    // A negated instruction ("Do not save these as facts about me, apply, send email or contact anyone.") is a boundary to the end
+    // of its sentence: none of its verbs is an ask.
+    const t = clean(text).replace(LIST_LEAD, "").replace(/\b(?:don'?t|dont|do not|never)\s+(?:\w+\s+){0,2}?(?:save|apply|send|submit|e-?mail|message|contact|share|post|tell)\b[^.!?;]*/gi, " ");
     const pieces = t.split(new RegExp(`(?<=[.!?;:])\\s+|;\\s*|,\\s*(?:and\\s+)?(?:also|then|plus)\\b\\s*|\\s+(?:and also|and then|also|plus)\\s+|,\\s*(?=and\\s+)|\\s+and\\s+(?=(?:also\\s+|then\\s+)?(?:can you\\s+|could you\\s+)?${NEW_ASK_VERB}\\b)|\\s+and\\s+(?=(?:is|are|whats|what's|what|how|should|which|can i|do i)\\s)|,\\s+`, "i"))
       .map((p) => s(p).replace(/^(?:and|also|then|plus|so|but)\s+/i, "").replace(/[\s,.;:]+$/, "").trim()).filter(Boolean);
     const out = [];
@@ -37376,8 +37382,10 @@ const CareerTurnReader = (() => {
   function several(text) {
     const a = asks(text);
     if (a.length < 2) return false;
+    // Asks of different kinds: several questions on one topic ("does a yes send it, or must I tap?") stay one ask here
+    // (ask_language.ts reads two questions by its own rule).
     const kinds = new Set(a.map((x) => x.kind));
-    return !(kinds.size === 2 && kinds.has("search") && kinds.has("apply"));
+    return kinds.size >= 2 && !(kinds.size === 2 && kinds.has("search") && kinds.has("apply"));
   }
 
   // ---------------------------------------------------------------------------------------------- bursts

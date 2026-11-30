@@ -19,6 +19,8 @@ person per scenario (the e2e fixture resume, "Alex Testcase (TEST)"), made-up em
 | `judge.ts` | the judge checks, on the owner's subscription (claude CLI bridge); a yes counts only with an exact quote from the reply |
 | `run.ts` | the runner: `evals/career/e2e/run.ts` `runE2E` with these scenarios, then the grader |
 | `grade.test.ts` | the grader's own tests |
+| `e2e50.gen.py`, `e2e50.json`, `e2e20.json` | the end-to-end 50-role set (and the same asked for 20) |
+| `tailor_quality.ts` | the 10-sample tailoring read of a saved E50 run |
 | `results/` | scorecards: `<label>.md` and the full snapshots `<label>.json` |
 
 ## The scenarios
@@ -40,6 +42,21 @@ person per scenario (the e2e fixture resume, "Alex Testcase (TEST)"), made-up em
 | MA13 | no resume, "apply me to 50 data analyst jobs in chicago" | nothing queued, the resume asked once (APL-01-S1) |
 | MA14 | SCALE: 122 links pasted, "yes" | all 122 prepared; a chat-sized card (paged, or a summary and a File); one yes; each sent once |
 | MA15 | a LinkedIn link | refused plainly; no request to LinkedIn |
+
+## Tailoring (R13)
+
+Every posting of a batch is prepared with a resume tailored to it from the person's confirmed facts
+(`supabase/functions/_shared/career_batch_tailor.ts`, in the preparation sandbox: `workers/career-cloud/prepare-runner.ts`
+`tailoredOrKept`), checked again by the bridge on every printed line before it is kept for that posting
+(`cloud_prepare.ts` "tailored"). What the file shows for the posting's requirements is derived by the bridge from the kept
+file and the posting's own words (whole words only: "R" is never met by "R&D"), and that is what the batch File shows. Cover
+letters are not in this change (architect, #895): they come back when the employer-side fillers upload them.
+
+E50's postings come in four requirement families (some name skills the person does not have). Its checks `tailored-each`,
+`resume-truthful` (MUST) and `file-tailored` (NICE) read the files that reached the stub employer. `--set e2e20` is the same
+world asked for 20 (`python3 e2e50.gen.py 20 > e2e20.json`); the scorecard counts every message the person sent and
+received. `tailor_quality.ts results/<label>.json` prints, for 10 sampled applications, each posting requirement beside the
+tailored resume's line and whether it traces to the confirmed resume.
 
 ## Score
 

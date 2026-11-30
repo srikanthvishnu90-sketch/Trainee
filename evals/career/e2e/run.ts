@@ -287,6 +287,8 @@ export async function runE2E(o: { label: string; brain: string; model: "fake" | 
     let batchWith: ((user: string, rows: any[]) => Promise<{ id: string; url: string } | null>) | undefined;
     runner = createRunnerHandler({ env: { get: (k: string) => RUNNER_ENV[k] ?? (k === "SUPABASE_URL" ? SUPABASE_URL : k === "SUPABASE_SERVICE_ROLE_KEY" ? SERVICE_KEY : undefined) }, host: host as any, fetch: ((i: any, n?: any) => globalThis.fetch(i, n)) as typeof fetch, waitUntil: (p) => { prepWaits.push(p); },
       describe: (user, rows) => describeWith ? describeWith(user, rows) : Promise.resolve(rows),
+      // R13: as career-cloud-runner/index.ts, a batch posting's tailored resume is checked and kept (conversation evals only).
+      ...(o.onTask ? { tailored: true } : {}),
       ...(o.onTask ? { batchFile: (user: string, rows: any[]) => batchWith ? batchWith(user, rows) : Promise.resolve(null) } : {}) });
     // A started sandbox runs on its own machine, with that machine's real clock (its card's expiry, its attempts' times),
     // between the person's turns: the pinned clock is lifted while it runs and pinned again where it stood.

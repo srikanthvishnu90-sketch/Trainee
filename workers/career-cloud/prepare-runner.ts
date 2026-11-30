@@ -12,6 +12,8 @@ import { postingSchema, schemaCache } from "../../supabase/functions/_shared/pos
 import { engineRunner, type RunEngine } from "../career-browser/approve-first.ts";
 import { PacedLimiter } from "../career-browser/mass-run.ts";
 import { prepareAhead, type PreparedResume, type ServiceRpc, storedProfile } from "../career-browser/prepare-ahead.ts";
+import { type BatchCache, newBatchCache, tailorForBatch } from "../../supabase/functions/_shared/career_batch_tailor.ts";
+import { edgeRenderer, type ResumeRenderer } from "../../supabase/functions/_shared/career_tailor.ts";
 
 export function prepareBridge(o: { url: string; id: string; sandbox: string; token: string; fetch?: typeof fetch }) {
   const f = o.fetch ?? fetch;
@@ -54,6 +56,50 @@ export function keptResume(call: (op: string, extra?: Record<string, unknown>) =
   };
 }
 
+// R13 (tailor-batch): every posting of a batch gets a resume tailored to it from the person's confirmed facts (the trusted
+// profile prepareOne hands this, career_batch_tailor.ts tailorForBatch: the WO-028 engine, the field-and-level format
+// rules, the ATS file rules). Rendered here, once per role family
+// (one cache per process, BATCH_CACHE); the file is handed to the bridge, which checks it again against the confirmed
+// record (every printed line) before it keeps it for that posting (career_apply_posting_resume_put) and answers with its
+// hash. A posting that already has its own tailored file ("tailor ... and apply with it") keeps it. When no tailored file
+// can be made (no confirmed facts, no confirmed name and email, a refused check), the kept resume goes as before, and
+// the card says it is not tailored: nothing is asked of the person for it (owner, 2026-11-29: as simple as a text).
+export const BATCH_CACHE = newBatchCache();
+export function tailoredOrKept(call: (op: string, extra?: Record<string, unknown>) => Promise<any>, o: { render?: ResumeRenderer; cache?: BatchCache; log?: (l: string) => void } = {}) {
+  const kept = keptResume(call);
+  const render = o.render ?? edgeRenderer();
+  return async (c: unknown, dir: string, profile: any | null): Promise<PreparedResume | null> => {
+    const cand = c && typeof c === "object" ? c as Record<string, unknown> : {};
+    const posting = typeof cand.job_id === "string" ? cand.job_id : null;
+    if (!posting) return await kept(c, dir);
+    const own = await call("resume", { posting }).catch(() => null);
+    const theirs = !!own && own.posting === posting && own.origin !== "batch";
+    const base = async () => await kept({}, dir); // the kept resume itself (no posting: never a posting's tailored copy)
+    if (!profile) return theirs ? await kept(c, dir) : await base();
+    const t = await tailorForBatch({ userId: String(cand.user_id ?? profile.user_id ?? ""), profile, render, cache: o.cache ?? BATCH_CACHE,
+      posting: { job_id: posting, company: String(cand.company ?? ""), title: String(cand.title ?? ""), description: String(cand.description ?? "") } }).catch((e) => ({ ok: false as const, why: String((e as Error)?.message ?? e), ms: 0 }));
+    // Their OWN tailored file for this posting ("tailor ... and apply with it", origin 'person', another file than this one)
+    // goes as before. A file a batch made in an earlier round (origin 'batch') is never theirs: it is made again from the
+    // record as it is now, or the true base resume goes (review of #899, D-007). The bridge also hands a posting's file out
+    // only while it still matches their current record.
+    if (theirs && (!t.ok || own.sha256 !== t.sha256)) return await kept(c, dir);
+    if (!t.ok) { o.log?.(`tailor ${posting}: not tailored (${t.why.slice(0, 160)}); the kept resume goes`); return await base(); }
+    // A file byte for byte their base resume is their base resume: never called tailored (architect, #895).
+    const b0 = await base();
+    if (b0 && b0.sha256 === t.sha256) return b0;
+    // Already kept for this posting (a second round of the same preparation, after the person's answers): not sent again.
+    const already = !!own && own.posting === posting && own.sha256 === t.sha256;
+    let b64 = "";
+    if (!already) for (let i = 0; i < t.pdf.length; i += 0x8000) b64 += String.fromCharCode(...t.pdf.subarray(i, i + 0x8000));
+    const put = already ? { sha256: t.sha256 } : await call("tailored", { posting, filename: t.filename, b64: btoa(b64) }).catch((e) => ({ error: String((e as Error)?.message ?? e) }));
+    if (!put || put.sha256 !== t.sha256) { o.log?.(`tailor ${posting}: the bridge did not keep it (${String(put?.error ?? "no answer").slice(0, 160)}); the kept resume goes`); return await base(); }
+    await Deno.mkdir(`${dir}/tailored`, { recursive: true, mode: 0o700 });
+    const path = `${dir}/tailored/${t.filename.replace(/[^A-Za-z0-9._-]/g, "_") || "resume.pdf"}`;
+    await Deno.writeFile(path, t.pdf, { mode: 0o600 });
+    return { path, sha256: t.sha256, tag: { tailored: true, persona: null }, tailoring: t.tailoring };
+  };
+}
+
 // One request, start to finish. `urlFor` is the tests' (a local copy of the employer's form); production opens the
 // posting's own link.
 // One cache per process: a posting's published form read once per 6 hours, whoever's preparation asks.
@@ -74,6 +120,8 @@ export async function runPrepareRequest(o: {
   parallel?: number;
   // MASS APPLY: Greenhouse's board API (posting_schema.ts); off with schema: false. greenhouseApi: the tests' local board.
   schema?: false | { fetch?: typeof fetch; greenhouseApi?: string };
+  // R13: false sends the kept resume as is (no per-posting tailoring); absent, every posting is tailored when it can be.
+  tailor?: false;
 }) {
   const log = o.log ?? ((l: string) => console.log(l));
   const req = await o.bridge.call("request");
@@ -81,7 +129,7 @@ export async function runPrepareRequest(o: {
   let done: Awaited<ReturnType<typeof prepareAhead>> = [];
   try {
     done = await prepareAhead({
-      db: o.bridge.db, runEngine: o.runEngine, limiter: new PacedLimiter({ concurrency: parallel, hostMax: parallel, hostSpacingMs: 0 }), profileFor: storedProfile(o.bridge.db), resumeFor: keptResume(o.bridge.call), resumeIsFile: true,
+      db: o.bridge.db, runEngine: o.runEngine, limiter: new PacedLimiter({ concurrency: parallel, hostMax: parallel, hostSpacingMs: 0 }), profileFor: storedProfile(o.bridge.db), resumeFor: o.tailor === false ? keptResume(o.bridge.call) : tailoredOrKept(o.bridge.call, { log }), resumeIsFile: true,
       ...(o.urlFor ? { urlFor: o.urlFor } : {}), ...(o.tmpRoot ? { tmpRoot: o.tmpRoot } : {}),
       ...(o.schema === false ? {} : { schemaFor: (url: string) => postingSchema(url, { fetch: o.schema?.fetch ?? fetch, cache: SCHEMAS, greenhouseApi: o.schema?.greenhouseApi }) }),
     }, (() => {

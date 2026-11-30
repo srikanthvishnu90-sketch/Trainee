@@ -187,7 +187,7 @@ import { writeReadinessAsk } from "../_shared/readiness_ask.ts";
 import { summaryFacts } from "../_shared/apply_status_summary.ts"; // SPEC 6.5
 import { resultsFile, whatOf } from "../_shared/role_results.ts"; // ROLE + PAY RESULTS PAGE
 import { supabaseAccountStamp, supabaseConfirmedFacts, supabaseJobStore, type JobDeps } from "../_shared/telegram_jobs.ts";
-import { APPLY_ALL_INTENT, type ApplyAllOffer, applyAllYesTurn, isApplyAllYes, isConditionalYes, liveOfferRow, readOffer, supabaseStoppedAt } from "../_shared/apply_all_yes.ts"; // apply all by yes
+import { APPLY_ALL_INTENT, type ApplyAllOffer, applyAllYesTurn, isApplyAllYes, isConditionalYes, liveOfferRow, readOffer, shadowedOfferRow, supabaseStoppedAt } from "../_shared/apply_all_yes.ts"; // apply all by yes
 import { applyAllYesOn, releaseFlagOn } from "./release_config.ts";
 import { supabaseTapStore } from "../_shared/channel_card_tap.ts";
 import { feedUrlsFor } from "../_shared/file_link.ts";
@@ -978,14 +978,18 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       // path. It takes the cardYes slot (everything after it already stands down for a claimed yes); no live offer: null, nothing new.
       const applyAllYes = !cardYes0 && applyAllYesOn(Deno.env) && !tapIn && !card && !mock && !asked && !which && !emailed && !outreachAns && !repliesAns && !cloud && !siteNo && !planned && !careerTask && !careerBatch && !host.isHostControlled(message, ctx) && (isApplyAllYes(message) || isConditionalYes(message))
         ? await (async () => {
-          const last = await liveOfferRow(admin, tid); // the offer's message is the latest row, with no user turn after it
+          const live = await liveOfferRow(admin, tid); // the offer's message is the latest row, with no user turn after it
+          // Re-review of #902 (1, D-MS-1): an offer a batch's digest was delivered after is not live; the yes approves nothing and
+          // is asked, in one line, whether that offer is meant (applyAllYesTurn, shadowed).
+          const behind = live ? null : await shadowedOfferRow(admin, tid);
+          const last = live ?? behind;
           if (!last || !readOffer(last.meta)) return null;
           const jobDeps: JobDeps = { store: supabaseJobStore(admin), cards: supabaseCardStore(admin), tap: supabaseTapStore(admin), now: Date.now, env: Deno.env, events: supabaseEventStore(admin),
             facts: supabaseConfirmedFacts(admin), account: supabaseAccountStamp(admin) };
           const rd = applyReadiness({ profile: (ctx as any).profile ?? null, ask: (ctx as any).discovery?.lastAsk ?? null });
           // The resume must be on file with its confirmation events (career_resume_on_file, the card's rule); unknown counts as none.
           const onFile = (await resumeOnFileReader(admin, user.id)()) === true;
-          const res = await applyAllYesTurn({ message, userId: user.id, now: Date.now(), last, deps: jobDeps, questions: supabaseQuestionStore(admin), resumeConfirmed: onFile, stoppedAt: supabaseStoppedAt(admin),
+          const res = await applyAllYesTurn({ message, userId: user.id, now: Date.now(), last, shadowed: !!behind, deps: jobDeps, questions: supabaseQuestionStore(admin), resumeConfirmed: onFile, stoppedAt: supabaseStoppedAt(admin),
             prepare: (u) => reprepareQueued({ admin, userId: u, env: Deno.env, fetch: (i: any, init: any) => fetch(i, init) }) });
           if (!res) return null;
           // What it still needs from the person, asked ONE at a time and in the model's words (readiness_ask.ts, D-007), never code's:

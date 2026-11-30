@@ -17,7 +17,7 @@
 // The reply states only counts taken from what each tap returned (apply_status_summary.ts: "approved", never "applied"). The
 // offer is spent by this turn: its reply carries `apply_all_done`, not the offer, so a second yes approves nothing new (and the
 // duplicate guard would refuse it anyway). This module sends nothing itself; the person's worker claims and finishes.
-import { lastPromptRow } from "./apply_last_word.ts";
+import { yesPromptRow } from "./apply_last_word.ts";
 import { batchHoldBack, hashTag, screenedOut, tapJob, type JobDeps, type JobSender, type JobView, type ListMeta } from "./telegram_jobs.ts";
 import { YES_WINDOW_MS } from "./career_apply_cards.ts";
 import { type ApplySummary, applySummary } from "./apply_status_summary.ts";
@@ -89,6 +89,8 @@ export interface ApplyAllResult {
   asks: { questions: number; unprepared: number };
   counts: { approved: number; already: number; changed: number; blocked: number; failed: number; skipped_blank: number; skipped_sensitive: number; ready_since: number; getting_ready: number; needs_info: number; left_out: number };
 }
+export const WHICH_OFFER_TEXT = (n: number) =>
+  `Nothing was approved yet. Do you mean my offer to apply to all ${n} roles on that list? Reply "yes" to approve exactly those, or use Apply on the list for one at a time.`;
 export interface ApplyAllDeps {
   message: string; userId: string; now: number;
   last: { intent: string | null; meta: Record<string, unknown> } | null; // the thread's last assistant reply
@@ -98,6 +100,9 @@ export interface ApplyAllDeps {
   // Whether the person has a confirmed resume on file (apply_readiness.ts "resume"). false: nothing is approved or prepared and the
   // handler asks for the resume through the readiness path. Absent: not checked here.
   resumeConfirmed?: boolean;
+  // Re-review of #902 (1): `last` is the offer a batch's digest was delivered after (shadowedOfferRow). Nothing is approved; one
+  // line asks whether that offer is meant, and keeps it, so the next yes answers exactly it.
+  shadowed?: boolean;
   // TELEGRAM ROUND 4 (2026-11-05): when the person's STOP (on any of their chats) was recorded, while it still holds (null: not
   // stopped). A STOP sent after the offer ends it: the STOP never reaches the thread (its fixed reply goes straight out), so the
   // offer still read as the thread's last word, and a "yes" typed after the STOP approved every role in it. A read that fails
@@ -130,6 +135,7 @@ export async function applyAllYesTurn(o: ApplyAllDeps): Promise<ApplyAllResult |
     try { at = await o.stoppedAt(userId); } catch { return done("I couldn't check whether you'd turned my messages off, so nothing was approved. Say yes again in a minute.", "unreadable", {}, true); }
     if (typeof at === "number" && !Number.isNaN(at) && at >= offer.at) return done(STOPPED_AFTER_OFFER_REPLY, "stopped");
   }
+  if (o.shadowed) return done(WHICH_OFFER_TEXT(offer.jobs.length), "which_offer", {}, true);
   if (conditional) return done(`I haven't approved anything. The offer to apply to all ${offer.jobs.length} shown is still open: reply just "yes" to approve exactly those, or use Apply on the list for one at a time.`, "not_plain", {}, true);
   if (o.resumeConfirmed === false) return done("I don't have a confirmed resume on file, so nothing was approved or prepared.", "no_resume", { unprepared: 1 });
   // The list and the person's own marks on its page. Unreadable or gone: fail closed, nothing approved.
@@ -219,13 +225,28 @@ export async function applyAllYesTurn(o: ApplyAllDeps): Promise<ApplyAllResult |
 // has been stored after that row (a user turn with no assistant reply, e.g. a failed turn, also ends the offer). `admin` is a supabase client.
 // deno-lint-ignore no-explicit-any
 export async function liveOfferRow(admin: any, threadId: string): Promise<{ id: number; intent: string | null; meta: Record<string, unknown> } | null> {
-  // A receipt, status line or digest delivered since the offer is not its last word (apply_last_word.ts).
-  const row = await lastPromptRow(admin, threadId, "id,meta");
+  // A receipt, status line or digest delivered since the offer is not its last word (apply_last_word.ts). Re-review of #902 (1,
+  // D-MS-1): a batch's digest is (it asks for "done"); after it the offer is not live, and a plain yes approves nothing through it.
+  const o = await offerRow(admin, threadId);
+  return o && !o.shadowed ? o.row : null;
+}
+
+// Re-review of #902 (1): the offer row a batch's digest was delivered after (no user turn since), or null. The handler gives it to
+// applyAllYesTurn with `shadowed`, which approves nothing and asks, in one line, whether that offer is meant.
+// deno-lint-ignore no-explicit-any
+export async function shadowedOfferRow(admin: any, threadId: string): Promise<{ id: number; intent: string | null; meta: Record<string, unknown> } | null> {
+  const o = await offerRow(admin, threadId);
+  return o && o.shadowed ? o.row : null;
+}
+
+// deno-lint-ignore no-explicit-any
+async function offerRow(admin: any, threadId: string): Promise<{ row: { id: number; intent: string | null; meta: Record<string, unknown> }; shadowed: boolean } | null> {
+  const { prompt: row, shadowed } = await yesPromptRow(admin, threadId, "id,meta");
   if (!row) return null;
   const u = await admin.from("agent_messages").select("id").eq("thread_id", threadId).eq("role", "user").gt("id", row.id).limit(1);
   if (u.error) throw new Error(`read the thread's later turns: ${u.error.message}`);
   if (u.data?.length) return null;
-  return { id: row.id, intent: row.meta?.intent ?? null, meta: row.meta ?? {} };
+  return { row: { id: row.id, intent: row.meta?.intent ?? null, meta: row.meta ?? {} }, shadowed };
 }
 
 // When the person's STOP was recorded, while it still holds (any of their chats; the newest), for applyAllYesTurn's stoppedAt. `admin`

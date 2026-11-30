@@ -6,8 +6,8 @@ import { assertEquals } from "jsr:@std/assert@1";
 import { isInformational, lastPromptRow } from "../../supabase/functions/_shared/apply_last_word.ts";
 import { QUESTIONS_INTENT, supabaseQuestionStore } from "../../supabase/functions/_shared/career_apply_questions.ts";
 import { CARD_INTENT, cardTurn, cardWaiting, supabaseCardStore } from "../../supabase/functions/_shared/career_apply_cards.ts";
-import { HANDOFF_CARD_INTENT, supabaseHandoffStore } from "../../supabase/functions/_shared/career_apply_handoff.ts";
-import { liveOfferRow } from "../../supabase/functions/_shared/apply_all_yes.ts";
+import { HANDOFF_CARD_INTENT, handoffTurn, supabaseHandoffStore } from "../../supabase/functions/_shared/career_apply_handoff.ts";
+import { applyAllYesTurn, liveOfferRow, shadowedOfferRow } from "../../supabase/functions/_shared/apply_all_yes.ts";
 import { supabaseRepliesStore } from "../../supabase/functions/_shared/career_outreach_replies.ts";
 
 type Row = { id: number; thread_id: string; role: string; meta: Record<string, unknown> };
@@ -126,7 +126,7 @@ Deno.test("review of #902 (M1): a batch's digest after a hand-off card: a plain 
 function cardStoreWith(rows: Row[], cardOfMessage?: (id: string | number) => string | null) {
   const answered: unknown[] = [];
   const base = supabaseCardStore(stubAdmin(rows));
-  const card = { id: "card-7", items: [1, 2, 3].map((n) => ({ n, prepared_id: `p${n}`, payload_hash: `h${n}` })), shown_at: "2026-11-30T10:00:00Z" };
+  const card = { id: "card-7", items: [1, 2, 3].map((n) => ({ n, prepared_id: `p${n}`, payload_hash: `h${n}` })), shown_at: "2026-11-30T11:55:00Z" }; // within the 10-minute window of the yes at 12:00 (D-109 is its own PR)
   const store = {
     ...base,
     pending: async () => [],
@@ -154,4 +154,43 @@ Deno.test("review of #902 (M1): after the digest, a yes replying to the card's o
   const out = await cardTurn({ message: "yes", userId: "u", threadId: T, now: Date.parse("2026-11-30T12:00:00Z"), store, replyTo: 20 });
   assertEquals(out?.status === "which_card", false);
   assertEquals((answered[0] as any)?.id, "card-7", String(out?.reply));
+});
+
+// Re-review of #902 at db16b37e8 (1, D-MS-1): the results message's offer ("Reply yes and I'll apply to all N"), then a batch's
+// digest: a plain "yes" must not approve all N through the offer. The offer is no longer live; one line asks whether it is meant.
+const OFFER = { v: 1, list: "0123456789", at: Date.parse("2026-11-30T12:00:00Z"), jobs: [1, 2, 3].map((n) => ({ ref: `00000000000${n}`, job_id: `lever:x:${n}`, tag: null })) };
+const offerRow = (id: number) => ({ id, thread_id: T, role: "assistant", meta: { intent: "career_apply_all_offer", apply_all_offer: OFFER } });
+
+Deno.test("re-review of #902 (1): offer, then a batch's digest: the offer is not live; the row behind the digest is found for the one line", async () => {
+  assertEquals(await liveOfferRow(stubAdmin([offerRow(40), status(41, "status:closeout:card-1#2")]), T), null);
+  assertEquals((await shadowedOfferRow(stubAdmin([offerRow(40), status(41, "status:closeout:card-1#2")]), T))?.id, 40);
+  assertEquals((await liveOfferRow(stubAdmin([offerRow(40), receipt(41)]), T))?.id, 40, "a receipt still leaves the offer live");
+  assertEquals(await shadowedOfferRow(stubAdmin([offerRow(40), receipt(41)]), T), null);
+  assertEquals(await shadowedOfferRow(stubAdmin([offerRow(40), status(41, "status:closeout:card-1#2"), { id: 42, thread_id: T, role: "user", meta: {} }]), T), null,
+    "a user turn after the offer still ends it");
+});
+
+Deno.test("re-review of #902 (1): a plain 'yes' to the offer behind a digest approves nothing and asks, in one line, about the offer for 3", async () => {
+  const tapped: unknown[] = [];
+  const deps = new Proxy({}, { get: () => { tapped.push("deps"); throw new Error("nothing is read or tapped"); } }) as any;
+  const res = await applyAllYesTurn({ message: "yes", userId: "u", now: OFFER.at + 60_000, last: { intent: "career_apply_all_offer", meta: offerRow(40).meta }, shadowed: true, deps });
+  assertEquals(res?.status, "which_offer");
+  assertEquals(String(res?.reply).includes("all 3"), true, String(res?.reply));
+  assertEquals(String(res?.reply).split("\n").length, 1);
+  assertEquals((res?.meta as any)?.apply_all_offer, OFFER, "the line keeps the offer, so the next yes answers exactly it");
+  assertEquals(tapped, [], "nothing read, nothing tapped");
+});
+
+// Re-review of #902 (2): a hand-off card, then a batch's digest: a plain yes gets the same one line, never silence to the brain.
+Deno.test("re-review of #902 (2): a plain 'yes' to a hand-off card behind a digest sends nothing and asks, in one line, which card", async () => {
+  const h = { id: 30, thread_id: T, role: "assistant", meta: { intent: HANDOFF_CARD_INTENT, handoff_card: { id: "job-3", hash: "h3" }, handoff_cards: [{ id: "job-3", hash: "h3" }, { id: "job-4", hash: "h4" }] } };
+  const sent: unknown[] = [];
+  const base = supabaseHandoffStore(stubAdmin([h, status(31, "status:closeout:card-1#2")]) as any);
+  const store = { ...base, rows: async () => [], yes: async (_u: string, id: string) => { sent.push(id); return { ok: true }; }, done: async () => ({ ok: true }) };
+  const out = await handoffTurn({ message: "yes", userId: "u", threadId: T, store: store as any });
+  assertEquals(out?.status, "which_card");
+  assertEquals(String(out?.reply).includes("2 applications"), true, String(out?.reply));
+  assertEquals(String(out?.reply).split("\n").length, 1);
+  assertEquals((out?.meta as any)?.handoff_cards, [{ id: "job-3", hash: "h3" }, { id: "job-4", hash: "h4" }], "the next yes answers exactly that card");
+  assertEquals(sent, [], "nothing sent");
 });

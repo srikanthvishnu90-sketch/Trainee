@@ -50,8 +50,9 @@ export const asksOtherReply = (meta: any): boolean => !!meta && meta.proactive =
 // delivered after it (then `prompt` is what that yes would have bound to, `shadowed` is true and `by` is the newest such report:
 // the yes binds to nothing).
 // deno-lint-ignore no-explicit-any
-export async function yesPromptRow(admin: any, threadId: string, depth = 25): Promise<{ prompt: any | null; shadowed: boolean; by: any | null }> {
-  const r = await admin.from("agent_messages").select("meta").eq("thread_id", threadId).eq("role", "assistant").order("id", { ascending: false }).limit(depth);
+export async function yesPromptRow(admin: any, threadId: string, select = "meta", depth = 25): Promise<{ prompt: any | null; shadowed: boolean; by: any | null }> {
+  const cols = select.split(",").map((s) => s.trim()).includes("meta") ? select : `${select},meta`;
+  const r = await admin.from("agent_messages").select(cols).eq("thread_id", threadId).eq("role", "assistant").order("id", { ascending: false }).limit(depth);
   if (r.error) throw new Error(`read the last reply: ${r.error.message}`);
   // deno-lint-ignore no-explicit-any
   let by: any = null;

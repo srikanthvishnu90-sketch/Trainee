@@ -45,7 +45,12 @@ export interface HandoffStore {
   // Owner, 2026-11-29 ("very very simple"): one combined card for every re-checked hand-off. Every card that reply showed, each
   // { id, hash }; a store without it reads only lastShown.
   lastShownAll?(threadId: string): Promise<{ id: string; hash: string }[]>;
+  // Re-review of #902 (2): every hand-off card this thread showed when a batch's digest (it asks for "done") was delivered after it,
+  // else []. lastShown / lastShownAll are then empty: a plain yes sends nothing and is asked, in one line, whether that card is meant.
+  shadowedAll?(threadId: string): Promise<{ id: string; hash: string }[]>;
 }
+export const WHICH_HANDOFF_TEXT = (n: number) =>
+  `Nothing was sent yet. Do you mean the card with the exact answers for ${n === 1 ? "1 application" : `${n} applications`}? Reply "yes" to submit exactly that card.`;
 export interface HandoffTurn { reply: string; intent: string; status: string; meta?: Record<string, unknown> }
 
 // "done", "I'm done", "finished", "did it", "signed in", "verified", "ok done" (a short message, nothing else in it).
@@ -80,7 +85,14 @@ export async function handoffTurn(o: { message: string; userId: string; threadId
   // A yes is the hand-off's only when this thread's last reply was the hand-off card (D-MS-1: a yes approves exactly what was shown).
   const all = yes && o.threadId && o.store.lastShownAll ? await o.store.lastShownAll(o.threadId) : [];
   const shown = yes && o.threadId ? (all.length ? all[0] : await o.store.lastShown(o.threadId)) : null;
-  if (yes && !shown) return null;
+  if (yes && !shown) {
+    // Re-review of #902 (2): the card is behind a batch's digest. Nothing is sent; one line asks, and carries the card(s), so the
+    // next yes answers exactly them (each still checked by its own id and hash).
+    const behind = o.threadId && o.store.shadowedAll ? await o.store.shadowedAll(o.threadId) : [];
+    if (!behind.length) return null;
+    return { reply: WHICH_HANDOFF_TEXT(behind.length), intent: HANDOFF_CARD_INTENT, status: "which_card",
+      meta: { handoff_card: behind[0], handoff_cards: behind } };
+  }
   const rows = await o.store.rows(o.userId);
   // Owner, 2026-11-29: the combined card of several re-checked hand-offs is approved by ONE yes, each by its own id and hash.
   if (yes && all.length > 1) {
@@ -183,6 +195,13 @@ export function supabaseHandoffStore(admin: { from(t: string): any; rpc(n: strin
       const { prompt, shadowed } = await yesPromptRow(admin, threadId);
       const all = shadowed ? null : prompt?.meta?.handoff_cards;
       return Array.isArray(all) ? all.filter((m: any) => m && typeof m.id === "string" && typeof m.hash === "string").map((m: any) => ({ id: m.id, hash: m.hash })) : [];
+    },
+    async shadowedAll(threadId) {
+      const { prompt, shadowed } = await yesPromptRow(admin, threadId);
+      if (!shadowed) return [];
+      const m = prompt?.meta;
+      const all = Array.isArray(m?.handoff_cards) ? m.handoff_cards : m?.handoff_card ? [m.handoff_card] : [];
+      return all.filter((c: any) => c && typeof c.id === "string" && typeof c.hash === "string").map((c: any) => ({ id: c.id, hash: c.hash }));
     },
     async lastShown(threadId) {
       // A receipt, status line or digest delivered since the hand-off card is not its last word (apply_last_word.ts).

@@ -583,7 +583,8 @@ export async function agentTurn(o: {
   // Live-11 (C16, C17): the record is stated by code only when the person asked about their applications, or the reply itself
   // speaks of them; a pitch or a tracker turn that only read the mail is not told the list.
   const trackerUrl = (result.tool_calls ?? []).some((c) => c.name === "export_tracker" && c.ok) ? ((result as any).fileLinks ?? []).find((u: unknown) => typeof u === "string") as string | undefined : undefined;
-  if (appHypo || editTurn || !result.reply) { /* nothing stated */ }
+  // SLOP-3 review: a recap's applied-or-sent part already comes from code's own complete read of their records (recapReadOf).
+  if (appHypo || editTurn || !result.reply || (recap && recapRead.verified)) { /* nothing stated */ }
   else if (trackerUrl || statusQuestion(o.message) || saysNoApplications(result.reply) || /(?<![\p{L}])(?:appl(?:y|ied|ying|ication|ications)|submitted|rejections?|rejected|heard back|responses?)(?![\p{L}])/iu.test(result.reply)) {
     // Live-11 C16: a tracker made this turn, when they did not ask about their status, is said by code: that it was made, its link,
     // and what it holds in one line (the record's count, what was checked); the list itself is the page's.

@@ -1,6 +1,6 @@
 -- Architect ruling (2026-11-16, round 2 of ag/runner-strict; recorded as D-106, owner approval 2026-11-29): the apply VM also drives Ashby (jobs.ashbyhq.com, exact host),
--- which reaches the instant before Submit on 10 of 20 sampled postings once the person's answers are in (the strict bench's
--- answered column). SmartRecruiters (DataDome) and Workday (sign-in) stay on the hand-off path. Real submission still needs the
+-- which reaches the instant before Submit on about half of sampled postings once the person's answers are in (the strict bench's
+-- answered column; the figures and their runs are in D-106). SmartRecruiters (DataDome) and Workday (sign-in) stay on the hand-off path. Real submission still needs the
 -- person's yes to the exact payload, as for every board. workers/career-browser/apply-vm.cjs atsOf holds the same pattern
 -- (tests/career-apply-vm-boards.test.cjs). Additive and idempotent (create or replace).
 -- Rollback: supabase/rollbacks/20261116150000_career_apply_vm_ashby.down.sql (the 20261110120000 bodies).

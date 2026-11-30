@@ -20,7 +20,7 @@ Legend: **yes** = code path and a fixture test; **code** = code path, no fixture
 |---|---|---|---|---|---|
 | greenhouse | 4,622 | 140,965 | yes / yes / yes / yes / yes / fixture-only regex | yes / yes / yes / yes / yes / page text (`SUCCESS`, `ID`) | yes |
 | lever | 1,543 | 55,498 | yes / yes / yes / yes / yes / fixture-only regex | yes / yes / yes / yes / yes / page text | yes |
-| ashby | 3,433 | 58,646 | no (`site_not_supported`) | yes / yes / yes / yes / yes / page text | yes |
+| ashby | 3,433 | 58,646 | yes, exact host `jobs.ashbyhq.com` (D-106; needs it in `APPLY_VM_ALLOW_HOSTS`) | yes / yes / yes / yes / yes / page text | yes |
 | smartrecruiters | 300 | 130,530 | no | yes / yes (open shadow roots, R9) / yes / yes / yes / page text | no |
 | workday | 1,232 | 296,300 | no | no (`UNTESTED_ATS_HOST`) | fill only, person signs in and submits |
 | breezy | 4,593 | 43,617 | no | no | no |

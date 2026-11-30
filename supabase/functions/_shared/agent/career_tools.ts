@@ -225,7 +225,10 @@ export function fabricationCue(text: string, recent: readonly string[] = []): { 
 }
 // The person's previous messages this turn reads with its own (agent-chat sets them on the turn's state; career_brain.ts from the
 // history when it runs without the handler).
-const recentOf = (c: ToolCtx): string[] => Array.isArray((c.state as any)?._recentUserTexts) ? ((c.state as any)._recentUserTexts as unknown[]).map(String) : [];
+// career_brain.ts registers the history's burst for a state without touching the state itself (turnRecent).
+const RECENT = new WeakMap<object, string[]>();
+export function turnRecent(state: object, recent: string[]): void { if (state && typeof state === "object") RECENT.set(state, recent); }
+const recentOf = (c: ToolCtx): string[] => Array.isArray((c.state as any)?._recentUserTexts) ? ((c.state as any)._recentUserTexts as unknown[]).map(String) : (c.state && RECENT.get(c.state)) ?? [];
 export function factRefusal(text: string, message: string | undefined, structural = false, kind = "", recent: readonly string[] = []): string | null {
   if (GUESSED.test(text)) return "not saved: a fact about the person is only what they said, never an assumption or inference";
   if (message === undefined) return null;

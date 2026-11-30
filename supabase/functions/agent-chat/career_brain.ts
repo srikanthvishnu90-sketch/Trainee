@@ -3,7 +3,7 @@
 import type { LinkCheck } from "../_shared/link_check.ts";
 import { withNotRun } from "../_shared/agent/not_run.ts";
 import { EMPTY_AFTER_SAVE_REPLY, EMPTY_REPLY, INCOMPLETE_AFTER_SAVE_REPLY, INCOMPLETE_REPLY, MAX_STEPS_AFTER_SAVE_REPLY, MAX_STEPS_REPLY, MODEL_ERROR_AFTER_SAVE_REPLY, MODEL_ERROR_REPLY, REFUSED_FILE_TODO, runAgentTurn, type ModelFn, type TurnResult } from "../_shared/agent/loop.ts";
-import { careerTools, fabricationCue, type OutreachDeps, type TailorTools } from "../_shared/agent/career_tools.ts";
+import { careerTools, fabricationCue, type OutreachDeps, type TailorTools, turnRecent } from "../_shared/agent/career_tools.ts";
 import { importContactsFile, MX_NOT_WIRED, type MxResolver, type Verifier } from "../_shared/career_contacts.ts";
 import { attachAsked, attachTool } from "../_shared/agent/attach_tool.ts";
 import { createFileTool } from "../_shared/agent/file_tool.ts";
@@ -220,7 +220,7 @@ export async function agentTurn(o: {
   const recentSaid = (o.history ?? []).filter((m) => m?.role === "user").slice(-3).map((m) => String(m.content ?? ""));
   const fab = fabricationCue(o.message, recentSaid);
   // The record tools read the same burst (career_tools.ts recentOf); agent-chat has set it already from the stored rows.
-  if (o.stores && !Array.isArray((o.stores as any)._recentUserTexts)) (o.stores as any)._recentUserTexts = recentSaid;
+  if (o.stores && !Array.isArray((o.stores as any)._recentUserTexts)) turnRecent(o.stores, recentSaid);
   const turnNotes = [fab ? fabricationNote(fab.cue, fab.from) : "", restoreAnswer ? restoreAnswerNote(restoreAnswer, String(restoreFact.id), String(restoreFact.text || restoreFact.title)) : "", stale.length ? staleFactNote(stale.map((f) => String(f.title || f.text))) : "", maybe.length ? factCorrectionNote(maybe.map((f) => String(f.title || f.text))) : "", practiceAnswer ? practiceAnswerNote() : "", hypo ? hypotheticalNote(hypo) : "", roast ? roastNote(roast) : "", meant.length ? postingNote(meant) : "", boundary ? boundaryNote(boundary) : "",
     correction ? correctionNote(correction) : "", typeof o.whileWorking === "string" ? whileWorkingNote(o.whileWorking) : severalAsks(o.message) ? multiAskNote() : "",
     draftAsk ? draftNote(draftLength.aim) : "", planSearch ? planSearchNote() : "", parts.length ? partsNote(parts) : "", capacity ? capacityNote() : "", historyAsk ? historyNote() : "", shownPay.length ? shownPayNote(shownPay) : "", lengthNote(replyLength(o.message, o.history, { restoreAnswer }))].filter(Boolean);

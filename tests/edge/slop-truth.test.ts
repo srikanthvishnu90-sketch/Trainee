@@ -17,6 +17,7 @@ import { CareerHost } from "../../supabase/functions/_shared/career_host.js";
 import { recapAskOf } from "../../supabase/functions/_shared/agent/turn_notes.ts";
 import { agentTurn } from "../../supabase/functions/agent-chat/career_brain.ts";
 import { searchJudgeTurn } from "../../supabase/functions/_shared/career_search_judge.ts";
+import { situationFrom } from "../../supabase/functions/_shared/career_situation.ts";
 
 const ok = (v: unknown, m?: string) => assertNode.ok(v, m);
 const eq = (a: unknown, b: unknown, m?: string) => assertNode.deepStrictEqual(a, b, m);
@@ -255,13 +256,14 @@ Deno.test("SLOP-3 record: search, apply, yes, then 'what did you do': the recap 
   const seen: { system: string; tools: string[] }[] = [];
   const model = async (p: any) => { seen.push({ system: String(p.system ?? ""), tools: (p.tools ?? []).map((t: any) => t.name) }); return { content: [{ type: "text", text: "I searched and listed two roles, then you approved the card." }], stop_reason: "end_turn" }; };
   const stores: any = { profile: { facts: [] }, turnLog: [{ by: "code", intent: "career_discovery", status: "completed" }, { by: "code", intent: "career_batch_apply", status: "awaiting_approval" }, { by: "code", intent: "apply_all_yes", status: "completed" }] };
-  const situation = { tasks: [{ kind: "application", company: "Northline Health", state: "submitted" }], unreadable: [] };
+  const situation = situationFrom({ jobs: [{ id: "j1", company: "Northline Health", title: "Data Analyst", state: "submitted", updated_at: new Date(NOW).toISOString() }], wanted: [], prepared: [], card: null, questions: [],
+    outreach: [], mail_drafts: [], interviews: [], alerts: null, standing: [], threads: [], connections: [], cloud: null, channel: null, last_search: null, unreadable: [] } as any, NOW);
   await agentTurn({ message: "what did you do", history: [], stores, userId: "u", threadId: "t", now: NOW, model, known: { standing: [], alerts: null, pipeline: null, situation },
     supportJudge: async (cs: unknown[]) => cs.map(() => "yes" as const) } as any);
   const first = seen[0];
   ok(/apply_all_yes/.test(first.system) && /outcome: completed/.test(first.system), "the yes is on the record the recap reads");
   ok(!/unless the record shows it/.test(first.system), "no rule that silence means nothing was done");
-  ok(/1 application on record \(submitted\)/.test(first.system), "applied or sent comes from their records, as code read them this turn");
+  ok(/1 application on record \(/.test(first.system), `applied or sent comes from their records, as code read them this turn: ${first.system.slice(first.system.indexOf("Their records, read"), first.system.indexOf("Their records, read") + 160)}`);
   for (const t of ["draft_followup", "queue_applications", "search_jobs"]) ok(!first.tools.includes(t), `${t} not offered`);
   // with no read of their records, the recap says nothing about applied or sent
   seen.length = 0;

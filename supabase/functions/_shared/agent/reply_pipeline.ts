@@ -664,7 +664,10 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
   const ownUnits = ledger.units.filter((u) => u.kind === "said" || u.kind === "record");
   // (its field half is general knowledge, as the unit words it, "commonly involves": never a role's, a posting's or a team's
   // requirement, "The role requires SQL, which you know", "Your SQL fits their reporting team", "their team needs you")
-  const mapsOwn = (t: string, whole = t) => aboutThem(whole) && GENERAL_FIELD.test(whole) && !MAP_THIRD.test(whole) && !SAID_EMBEDDED_ROLE.test(whole) && !SAID_TRAINEE.test(t) && !SAID_MONEY.test(t) && !SAID_STATUS.test(t) && !hireStatus(t) && !OUTCOME_THEM.test(t) &&
+  // (R14, H022: "SQL, Excel and Tableau all match common data analyst work, which uses …" maps their skills without "your"; every
+  // name and figure of it in their own words stands for "about them" as "you/your" does)
+  const ownNamed = (x: string) => ownUnits.some((u) => hardParts(x).names.length > 0 && !missingSpecifics(countFree(x), [u], true).some((m) => /\d/.test(m) || !jobTitleWord(m, x)) && wholeNumbersIn(countFree(x), u.text));
+  const mapsOwn = (t: string, whole = t) => (aboutThem(whole) || ownNamed(t)) && GENERAL_FIELD.test(whole) && !MAP_THIRD.test(whole) && !SAID_EMBEDDED_ROLE.test(whole) && !SAID_TRAINEE.test(t) && !SAID_MONEY.test(t) && !SAID_STATUS.test(t) && !hireStatus(t) && !OUTCOME_THEM.test(t) &&
     !NOT_PAIR.test(t) && !POSTING_CLAIM.test(t.replace(NO_POSTING, " ").replace(YOU_SAID, " ")) && !saidBarred(t) && !mentioned(t).length && !unknownIn(t) &&
     ((x) => ownUnits.some((u) => wholeNumbersIn(x, u.text) && (hardParts(x).names.length > 0 || hardParts(x).numbers.length > 0) && !missingSpecifics(x, [u], true).some((m) => /\d/.test(m) || !jobTitleWord(m, x))))(countFree(t));
   lines.forEach((l, a) => l.forEach((x, b) => {

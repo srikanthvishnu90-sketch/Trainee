@@ -277,3 +277,21 @@ Deno.test("R14: what add_profile_fact saved this turn is a unit; \"Saved: …\" 
   const d = await verifyTagged("I found 0 postings [E1]. I'd widen it to data analyst, titles where I'd expect SQL work to be relevant. You can also name employers to look at.", s, { judge: yes, ask: "x", said: ["I know SQL"] });
   ok(!d.failures.some((f) => /about I'd/.test(f.reason)), JSON.stringify(d.failures));
 });
+import { floorReply } from "../../supabase/functions/_shared/agent/floor_reply.ts";
+Deno.test("R14 H034: a kept sentence pointing at a dropped list (\"roles like these\") goes, and code's routes line names the roles", () => {
+  const routes = "General career knowledge, not postings: people moving into computer and IT work commonly start as IT support or help desk technician, technical or customer support at a software company, or data entry or records clerk.";
+  const out = floorReply({ reply: "General career knowledge, not postings: people moving into computer and IT work commonly start in roles like these. Which role should I search next?",
+    dropped: true, droppedText: "1. IT help desk: fixing computer problems.\n2. Tech customer support.\n3. Data entry clerk.", message: "can u look at jobs for me im a cashier wanna do something w computers",
+    emptyQuery: "help desk", count: 0, anyFound: false, routes, nextStep: "Say \"watch for help desk roles\" and I'll save a watch for them on your list." });
+  ok(out && !/roles like these/.test(out) && /help desk technician/.test(out) && /Which role should I search next\?/.test(out), String(out));
+});
+Deno.test("R14 H022: their skills mapped to the field without \"your\" stand on the pair; skills they never named do not", async () => {
+  const { careerTools } = await import("../../supabase/functions/_shared/agent/career_tools.ts");
+  const t = careerTools({ postings: async () => [] }).find((x) => x.name === "search_jobs")!;
+  const out: any = await t.run({ query: "data analyst" }, { userId: "u", threadId: "t", now: Date.UTC(2026, 9, 19, 15), state: {}, turn: { message: "which of my skills match a data analyst role?" } } as any);
+  const l = new Ledger(Date.UTC(2026, 9, 19, 15)); l.fromToolResult("search_jobs", out);
+  const said = ["I know SQL, Excel and Tableau and did 2 years of reporting"];
+  ok(!(await verifyTagged("SQL, Excel and Tableau all match common data analyst work, which uses a query language, spreadsheets and dashboard tools [E3].", l, { judge: yes, ask: "x", said })).failures.length);
+  ok((await verifyTagged("Python and Power BI all match common data analyst work [E3].", l, { judge: yes, ask: "x", said })).failures.length);
+  ok((await verifyTagged("SQL, Excel and Tableau all match common data analyst work [E3].", l, { judge: yes, ask: "x", said: ["Sam knows Tableau and I know SQL"] })).failures.length);
+});

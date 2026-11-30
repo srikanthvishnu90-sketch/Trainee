@@ -225,7 +225,9 @@ export function floorReply(o: FloorIn): string | null {
 // Code's own records only; null when nothing changes.
 // (only a sentence that points at a list as such, "which of these", "these roles", "the … above"; a pronoun alone, "They're hiring
 // through agencies", is kept content and never taken out here)
-const LIST_POINTER = /(?<![\p{L}])which\s+of\s+(?:these|those)(?![\p{L}])|(?<![\p{L}])which\s+(?:role|option|one|path|job|title|route)s?\s+(?:sounds?|looks?|seems?|fits?|interests?|appeals?|feels?)(?![\p{L}])|^\W*(?:these|those)\s+(?:roles?|options?|jobs?|ones|titles?|paths?|routes?)(?![\p{L}])|(?<![\p{L}])the\s+(?:[\p{L}-]+\s+){0,3}?above(?![\p{L}])/iu;
+// (R14, S3 sitting on 2f938b2cf, H034: the repair wrote "… commonly start in roles like these" after the list it pointed at was
+// dropped; "roles/jobs/options like these" points back at a list as "which of these" does)
+const LIST_POINTER = /(?<![\p{L}])(?:roles?|jobs?|options?|titles?|paths?|ones|positions?)\s+(?:like|such\s+as)\s+(?:these|those)(?![\p{L}])|(?<![\p{L}])which\s+of\s+(?:these|those)(?![\p{L}])|(?<![\p{L}])which\s+(?:role|option|one|path|job|title|route)s?\s+(?:sounds?|looks?|seems?|fits?|interests?|appeals?|feels?)(?![\p{L}])|^\W*(?:these|those)\s+(?:roles?|options?|jobs?|ones|titles?|paths?|routes?)(?![\p{L}])|(?<![\p{L}])the\s+(?:[\p{L}-]+\s+){0,3}?above(?![\p{L}])/iu;
 const QUOTED_REPORT = /(?<![\p{L}])search(?:ed|es)?(?![\p{L}])[^.!?]{0,40}["“][^"”]{1,80}["”][^.!?]{0,40}(?<![\p{L}])(?:returned|found|came\s+back|turned\s+up|gave|brought\s+up)(?![\p{L}])/iu;
 // (a search report that carries another clause after it: ", so …", ", and …", "; …", " but …", " because …")
 const REPORT_RIDER = /(?:returned|found|came\s+back|turned\s+up|gave|brought\s+up)[^.!?]*?(?:,\s*(?:so|and|but|because|which|since)\b|;|\s(?:but|because|so)\s)/iu;

@@ -24,7 +24,8 @@ export function fileClaimSentences(reply: string): string[] {
 // review): the exemption is per clause, not per sentence, so "Here's your resume PDF and your prep page is ready" keeps the PDF part
 // and loses the page claim.
 const DOC_NOUN = /\b(?:resumes?|résumés?|cvs?|cover letters?|pdfs?|word (?:file|copy|document)|docx)\b/i;
-const OTHER_NOUN = /\b(?:pages?|docs?|documents?|Files?|trackers?|spreadsheets?|sheets?|briefs?)\b/;
+// ("one page" / "a one-page PDF" is the document's length, not another page.)
+const OTHER_NOUN = /\b(?:(?<!\b(?:one|single|two|three|1|2|3|per)[- ])pages?|docs?|documents?|Files?|trackers?|spreadsheets?|sheets?|briefs?)\b/;
 const CLAUSE_SPLIT = /\s*(?:,\s*(?:and|but|plus)\s+|;\s*|\s[—–-]\s|,\s+|\s+and\s+|\s+but\s+|\s+plus\s+)\s*/;
 // A sentence read clause by clause: docOnly (every claim in it is the delivered document), or the sentence with the other claims cut.
 function docClauses(sentence: string): { docOnly: boolean; kept: string | null } {

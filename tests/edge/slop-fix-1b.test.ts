@@ -92,7 +92,10 @@ Deno.test("1b-2 with a PDF delivered, only the clause naming it is exempt: the p
     ok(/No File was made this turn/.test(g.out.reply), g.out.reply);
   }
   // The document-only sentences stand as they were.
-  for (const r of ["Your tailored resume — the PDF is attached to this message.", "I've attached your cover letter as a PDF.", "Here's your resume as a Word copy.", "Your tailored Stripe resume PDF is attached."])
+  for (const r of ["Your tailored resume — the PDF is attached to this message.", "I've attached your cover letter as a PDF.", "Here's your resume as a Word copy.", "Your tailored Stripe resume PDF is attached.",
+    // CI on fd466f2 (r10-resume-task, instinct-tone-gate): a "one-page" PDF is the document's length, not another page.
+    "Here is the one-page PDF for data analyst internships: I put SQL above, kept it to one page and left the experience itself unchanged.",
+    "Here is the revised one-page PDF.", "Here is the two-page resume PDF for data analyst internships."])
     eq(guardFileClaim({ reply: r }, [], { documentDelivered: true }).rewritten, false, r);
   // Without a delivered document, nothing is exempt.
   for (const reply of MIXED) eq(guardFileClaim({ reply }, []).rewritten, true, reply);

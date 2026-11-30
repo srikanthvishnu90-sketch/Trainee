@@ -475,3 +475,4 @@
 918 b3b5b7e29ffb458641c67de46724883307e17ee9 independent-review-20261130 risk=medium note=act-hedge-cancel-pause-gate;N1-nine-ack-imperatives-queue-as-trunk;followup-ACT_LEAD-enumerated-unlisted-acks-fail-safe;architect-untouched;gate-green
 920 5bf4fd47d9672de41c0efd8b9ba01b97de755306 independent-review-20261130 risk=low note=list-count-tail-all-8-except-google;merges-clean;gate-green
 921 aab8648c4aa8515c6daf7cfa3cba934a5df7b48f independent-review-20261130 risk=low note=slop-ts-benchmark-fake-brain-no-key;merges-clean;gate-green
+917 c3958547a96506b2a9b474a278c6a3750a2b543a independent-review-20261130 risk=medium note=D108-gather-vm-questions-per-batch;L1-failed-request-keeps-pending-rows;db-up-down-up-alone-and-in-merge-order;edge-68;gate-green;followups-proactive-error-match-too-broad-D108-row-L1

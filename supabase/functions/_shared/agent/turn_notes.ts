@@ -652,10 +652,10 @@ export function noteTurnRecord(stores: Record<string, unknown> | null | undefine
 }
 const CODE_TURN: Record<string, string> = { career_discovery: "a job search; it listed the roles named below, if any", career_list_reference: "an answer about a role on the list shown", career_batch_apply: "an application started from a link or the list; nothing submitted", career_watch_create: "a job watch saved", career_watch_manage: "a change to their job watches", queue_halt: "a pause", intent_refusal: "a refusal" };
 export function recapNote(log: TurnRecord[], listed: { title?: string | null; company?: string | null }[]): string {
-  const lines = (log ?? []).map((r, i) => `${i + 1}. ${r.by === "router" ? `code answered it (${CODE_TURN[r.intent ?? ""] ?? r.intent ?? "no intent recorded"})` : r.tools?.length ? `tools called: ${r.tools.map((x) => `${x.name}${x.effect === "write_own" ? " (saved to their record)" : ""}`).join(", ")}` : "you answered in words; no tool was called"}`);
+  const lines = (log ?? []).map((r, i) => `${i + 1}. ${r.by === "router" ? `code answered it (${CODE_TURN[r.intent ?? ""] ?? r.intent ?? "no intent recorded"})` : r.tools?.length ? `tools called: ${r.tools.map((x) => `${x.name}${x.effect === "write_own" ? " (saved to their record)" : DRAFT_TOOLS.includes(x.name) ? " (a draft shown in chat: not saved, not sent)" : ""}`).join(", ")}` : "you answered in words; no tool was called"}`);
   const shown = (listed ?? []).filter((r) => r?.title).map((r) => `${r.title}${r.company ? ` at ${r.company}` : ""}`);
   return "THEY ASKED WHAT YOU DID (code read it from their words). Answer from code's record of this conversation's earlier turns, below, and from your own earlier replies: " +
     "in one or two sentences, never more, say what you actually did, as what you did (\"I searched ... and listed ...\", \"I wrote a draft ... in chat\"), and plainly what was not done (nothing was sent, submitted or applied for, unless the record shows it). " +
-    "Do not redo any of it, do not repeat a draft or a list, and add no offer or question.\n" +
+    "Say it in plain words, never a tool's name. Do not redo any of it, do not repeat a draft or a list, and add no offer or question.\n" +
     `Code's record of the turns that ran a tool or that code answered (oldest first; a turn you answered in words only is in the conversation, not here): ${lines.length ? lines.join("; ") : "none"}.` + (shown.length ? ` The list last shown: ${shown.join("; ")}.` : "");
 }

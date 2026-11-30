@@ -171,10 +171,17 @@ function scanCodes(msg: string): { text: string; values: string[] } {
 // SLOP-5 (internal slop test, 2026-11-30): the whole secret pass on one text, labeled secrets (identity_redact.ts) and code-shaped
 // tokens (scanCodes): codeInChat no longer depends on its caller having run redactIdentity first, so a password ("my gmail
 // password is bluebird77") is caught by this module on its own, as the 4 codes of the battery's 19 secrets were.
+// A removal marker already in the text ("[security code removed]") is no label for the next number ("CVV: 123 and the zip is 94107"
+// keeps 94107; reconcile-r8 R8R-22): markers are held out of the labeled pass as neutral placeholders and put back after it.
+const ANY_MARKER = /\[[A-Za-z][A-Za-z -]{0,40} removed\]/g;
+const holdOf = (i: number) => `[m${String.fromCharCode(65 + (i % 26)).repeat(1 + Math.floor(i / 26))}]`;
 function scanSecrets(msg: string, codePending?: boolean): { text: string; values: string[]; removed: Set<"code" | "password"> } {
-  const red = redactIdentity(msg, { codePending });
+  const held: string[] = [];
+  const masked = msg.replace(ANY_MARKER, (m) => holdOf(held.push(m) - 1));
+  const red = redactIdentity(masked, { codePending });
+  const back = held.reduce((t, m, i) => t.split(holdOf(i)).join(m), red.text);
   const removed = new Set<"code" | "password">(red.removed.filter((r): r is "code" | "password" => r === "code" || r === "password"));
-  const codes = scanCodes(red.text);
+  const codes = scanCodes(back);
   for (const m of codes.text.matchAll(MARKER)) removed.add(m[1] as "code" | "password");
   if (codes.values.length) removed.add("code");
   return { text: codes.text, values: codes.values, removed };

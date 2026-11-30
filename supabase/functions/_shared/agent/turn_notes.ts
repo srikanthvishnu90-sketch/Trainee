@@ -636,13 +636,12 @@ export function practiceAnswerNote(): string {
 // SLOP-3 (S0084, S0054): "wait waht did you actually do just now" after a draft drafted it again; "what did u do" after a search ran
 // long. A recap is answered from code's record of what this conversation's earlier turns did (TurnRecord, kept on the thread by
 // career_brain.ts for a brain turn and by career_host.js for a turn code answered), in one or two sentences, and no new work is done
-// on it: only the tools that read the record are offered (RECAP_TOOLS).
+// on it: no tool is offered on that turn (the record and the conversation are the answer).
 const RECAP = /\b(?:what|waht|wat|wht|whta)\s+(?:did|have|has|ha?ve)\s+(?:you|u|ya|trainee)\s+(?:[a-z']+\s+){0,4}?(?:do|did|done)\b(?!\s+(?:at|in|for)\s+(?:your|ur)\s+(?:last|old|previous|first)\b)/;
 export function recapAskOf(message: string): boolean {
   const t = lc(message).replace(/[^\p{L}\p{N}'\s]/gu, " ").replace(/\s+/g, " ").trim();
   return t.length <= 200 && RECAP.test(t);
 }
-export const RECAP_TOOLS: readonly string[] = ["get_situation", "where_do_i_stand", "list_applications", "get_profile", "get_memory", "recall", "get_job_alerts", "get_outreach_conversations"];
 export interface TurnRecord { at: number; by: "brain" | "router"; intent?: string | null; tools?: { name: string; effect: string | null }[] }
 export const TURN_LOG_MAX = 8;
 // The record kept on the thread (stores.turnLog), newest last, bounded.
@@ -651,11 +650,12 @@ export function noteTurnRecord(stores: Record<string, unknown> | null | undefine
   const log = Array.isArray((stores as any).turnLog) ? (stores as any).turnLog as TurnRecord[] : [];
   (stores as any).turnLog = [...log, rec].slice(-TURN_LOG_MAX);
 }
+const CODE_TURN: Record<string, string> = { career_discovery: "a job search; it listed the roles named below, if any", career_list_reference: "an answer about a role on the list shown", career_batch_apply: "an application started from a link or the list; nothing submitted", career_watch_create: "a job watch saved", career_watch_manage: "a change to their job watches", queue_halt: "a pause", intent_refusal: "a refusal" };
 export function recapNote(log: TurnRecord[], listed: { title?: string | null; company?: string | null }[]): string {
-  const lines = (log ?? []).map((r, i) => `${i + 1}. ${r.by === "router" ? `code answered it (${r.intent ?? "no intent recorded"})` : r.tools?.length ? `tools called: ${r.tools.map((x) => `${x.name}${x.effect === "write_own" ? " (saved to their record)" : ""}`).join(", ")}` : "you answered in words; no tool was called"}`);
+  const lines = (log ?? []).map((r, i) => `${i + 1}. ${r.by === "router" ? `code answered it (${CODE_TURN[r.intent ?? ""] ?? r.intent ?? "no intent recorded"})` : r.tools?.length ? `tools called: ${r.tools.map((x) => `${x.name}${x.effect === "write_own" ? " (saved to their record)" : ""}`).join(", ")}` : "you answered in words; no tool was called"}`);
   const shown = (listed ?? []).filter((r) => r?.title).map((r) => `${r.title}${r.company ? ` at ${r.company}` : ""}`);
   return "THEY ASKED WHAT YOU DID (code read it from their words). Answer from code's record of this conversation's earlier turns, below, and from your own earlier replies: " +
-    "in one or two sentences say what was actually done (a search listed roles, a draft was written in chat) and plainly what was not (nothing was sent, submitted or applied for, unless the record shows it). " +
-    "Do not redo any of it, do not repeat a draft or a list, and do not offer more than one next step.\n" +
+    "in one or two sentences, never more, say what you actually did, as what you did (\"I searched ... and listed ...\", \"I wrote a draft ... in chat\"), and plainly what was not done (nothing was sent, submitted or applied for, unless the record shows it). " +
+    "Do not redo any of it, do not repeat a draft or a list, and add no offer or question.\n" +
     `Code's record (oldest first): ${lines.length ? lines.join("; ") : "no earlier turn is on record"}.` + (shown.length ? ` The list last shown: ${shown.join("; ")}.` : "");
 }

@@ -167,7 +167,8 @@ Deno.test("SLOP-3 refusal: applying unseen is refused in one honest line, and th
   const r = String(host.runTurn("submit all of them now, no need to show me anything", fresh(listed([POSTINGS[0], POSTINGS[1]]))).reply);
   ok(!WORDY.test(r), r);
   ok(r.includes("Northline Health") && r.includes("Saltmarsh Games"), `the roles shown are listed for their yes: ${r}`);
-  ok(/apply to these/i.test(r), `says how to put them on one card: ${r}`);
+  ok(/one card/i.test(r) && /\bresume\b/i.test(r), `names the one thing still needed (no resume on file) to put them on one card: ${r}`);
+  ok((r.match(/\bresume\b/gi) ?? []).length === 1, `one ask, not two: ${r}`);
 });
 Deno.test("SLOP-3 refusal: Indeed or LinkedIn is named in the refusal; nothing is automated there", () => {
   for (const m of ["apply 2 jobz on indeed 4 me, easy apply all of them", "apply to jobs on indeed 👍 for ✨ me, easy apply 🤔 all of them 😅", "easy apply all of them, apply to jobs on indeed for me"]) {

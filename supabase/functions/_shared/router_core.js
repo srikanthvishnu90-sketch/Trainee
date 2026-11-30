@@ -42336,8 +42336,10 @@ const CareerRouter = (() => {
       const list = (ctx.discovery && Array.isArray(ctx.discovery.lastShortlist) ? ctx.discovery.lastShortlist : []).filter((r) => r && r.title);
       const goal = statedFactsOf(ctx).find((f) => f.kind === "goal");
       const facts = list.length ? [`From your last search: ${list.slice(0, 5).map((r) => `${r.title}${r.company ? ` at ${r.company}` : ""}${r.url ? ` (${r.url})` : ""}`).join("; ")}.`] : [];
+      const them = list.length === 1 ? "it" : `the ${Math.min(list.length, 5)}`;
       const nextStep = list.length
-        ? `Say "apply to these" and I'll put ${list.length === 1 ? "it" : `the ${Math.min(list.length, 5)}`} on one card with exactly what each one sends, for your one yes.`
+        ? (resumeOnRecord(ctx) ? `Say "apply to these" and I'll put ${them} on one card with exactly what each one sends, for your one yes.`
+          : `Send your resume (paste it or attach the file) and I'll put ${them} on one card with exactly what each one sends, for your one yes.`)
         : goal ? `Want me to search ${site ? "employers' own career sites " : ""}for ${goal.value} now? You'll see each application before anything goes.`
           : `Tell me the role and the city, or remote, and I'll search ${site ? "employers' own career sites" : "for matches"} now; you'll see each application before anything goes.`;
       const reply = compose({ headline: head, facts, nextStep });
@@ -55419,7 +55421,8 @@ const CareerRouter = (() => {
     // ONBOARDING ROUND 2 (flow-scenarios-onboarding-r2.test.ts): an apply ask before any resume is confirmed was answered
     // about the posting alone ("that posting is not in the list", "I found no posting for apply"), so the person learned
     // only later that nothing can be sent without a confirmed resume. The reply now says so too, and what to do.
-    if (res && typeof res.reply === "string" && res.reply && res.intent !== "career_fallback" && res.intent !== "honest_unavailable" && !/\bresume\b/i.test(res.reply) && !resumeOnRecord(c)) {
+    // SLOP-3: a refusal starts no application, so it is not given a second ask for the resume.
+    if (res && typeof res.reply === "string" && res.reply && res.intent !== "career_fallback" && res.intent !== "honest_unavailable" && res.intent !== "intent_refusal" && !/\bresume\b/i.test(res.reply) && !resumeOnRecord(c)) {
       // R10 F.1 (2026-11-08): "Don't apply to anything" is not an apply ask; listing roles never needs a confirmed resume.
       const ask = lc(s(text)).replace(/[’]/g, "'").replace(/\b(?:don't|do not|never|not|without|no need to)\s+(?:\w+\s+){0,2}?(?:apply|applying|submit\w*)\b[^.?!]*/g, " ");
       if (!/\?\s*$/.test(ask) && /\bapply\s+(?:to|for|at|me|on|now)\b|\bapply\b[^.?!]{0,40}\b(?:jobs?|roles?|postings?|positions?|internships?|openings?)\b|\bsubmit (?:my|an?) applications?\b/.test(ask)) {

@@ -160,9 +160,11 @@ Deno.test("D-MS-1/5 two cards shown: only the latest can be approved; a yes to t
 Deno.test("D-MS-1/6 expired and already answered: a yes after 10 minutes, after a day, after the card was answered, and after another reply came between; nothing approved", async () => {
   const late = db();
   await late.say("show my applications");
-  const r1 = await late.say("yes", { at: T + 11 * 60_000 });
+  // Architect amendment (D-109, owner 2026-11-29 "Yes, up to 24 hours if unchanged"): the text window is a day, not 10 minutes;
+  // was a yes at 11 minutes refused "more than 10 minutes ago". The late yes is now one a day and a minute after the card.
+  const r1 = await late.say("yes", { at: T + 24 * 3600_000 + 60_000 });
   eq([r1?.status, late.queue.length], ["stale_card", 0]);
-  assert(/more than 10 minutes ago, so a text yes can't approve it; nothing was sent\. Say "show my applications" for a fresh card/.test(r1!.reply), r1!.reply);
+  assert(/more than a day ago, so a text yes can't approve it; nothing was sent\. Say "show my applications" for a fresh card/.test(r1!.reply), r1!.reply);
   const fresh = await late.say("show my applications");
   eq(fresh?.status, "shown", "a fresh card for the same applications");
   eq((await late.say("yes"))?.status, "answered");

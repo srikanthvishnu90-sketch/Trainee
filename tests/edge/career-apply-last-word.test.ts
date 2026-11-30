@@ -126,7 +126,7 @@ Deno.test("review of #902 (M1): a batch's digest after a hand-off card: a plain 
 function cardStoreWith(rows: Row[], cardOfMessage?: (id: string | number) => string | null) {
   const answered: unknown[] = [];
   const base = supabaseCardStore(stubAdmin(rows));
-  const card = { id: "card-7", items: [1, 2, 3].map((n) => ({ n, prepared_id: `p${n}`, payload_hash: `h${n}` })), shown_at: "2026-11-30T11:55:00Z" }; // within the 10-minute window of the yes at 12:00 (D-109 is its own PR)
+  const card = { id: "card-7", items: [1, 2, 3].map((n) => ({ n, prepared_id: `p${n}`, payload_hash: `h${n}` })), shown_at: "2026-11-30T11:55:00Z" }; // five minutes before the yes at 12:00: inside the card's text-yes window (CARD_TEXT_YES_WINDOW_MS, D-109's day)
   const store = {
     ...base,
     pending: async () => [],

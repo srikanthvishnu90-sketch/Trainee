@@ -217,22 +217,36 @@ const OWN_MY = new RegExp(String.raw`${OWN_LEAD}my\s+(?:(?:main|core|top|stronge
 const OWN_HYPOTHETICAL = /(?<![\p{L}])(?:if|whether|unless|would|could|might|should|wish|maybe|perhaps|someday|hypothetically|supposedly|want\s+to|wanna|plan\s+to|planning|hope\s+to|hoping|going\s+to|gonna|thinking\s+(?:of|about)|considering|wondering|about\s+to|need\s+to\s+learn|have\s+to\s+learn|should\s+learn|(?:hate|hated|dislike|disliked|despise|can['’]?t\s+stand|avoid|avoided|love|loved|like|liked|enjoy|enjoyed|prefer|preferred)\s)(?![\p{L}])/iu;
 export const firstPersonFact = (c: string) => !OWN_HYPOTHETICAL.test(c) && (OWN_I.test(c) || OWN_MY.test(c));
 export function ownStatements(messages: string[]): string[] {
-  const out: string[] = [];
-  for (const m of messages) {
+  const out: { i: number; c: string }[] = [];
+  messages.forEach((m, i) => {
     const t = String(m ?? "");
-    // (re-review of #949: sarcasm anywhere in the message, "I know Tableau... not", "…, said nobody ever", states nothing of theirs)
-    if (OWN_SARCASM.test(t)) continue;
-    if (!t.trim() || t.replace(/\s+/g, " ").trim().length > SAID_MAX || PASTED.test(t)) continue;
+    // (re-review of #949: sarcasm, a hedge or a retraction anywhere in the message, "I know Tableau, I think", "I know Tableau. Not.",
+    // "I know Tableau. Wait, no I don't.", makes no clause of it a statement of theirs)
+    if (OWN_SARCASM.test(t) || OWN_HEDGE.test(t) || OWN_RETRACT.test(t)) {
+      // (and a later message that retracts or denies cancels what earlier messages credited: a skill it names, or with none named
+      // ("scratch that", "never mind"), the message just before it)
+      const named = (t.match(/(?<![\p{L}])\p{Lu}[\p{L}\p{N}+#.'’-]*/gu) ?? []).filter((w) => w !== "I" && !/^I['’]/.test(w));
+      const denies = OWN_RETRACT.test(t) || DENIES.test(t);
+      if (denies) {
+        for (let k = out.length - 1; k >= 0; k--) {
+          if (named.length ? named.some((w) => nameFoundIn(w, out[k].c)) : out[k].i === i - 1) out.splice(k, 1);
+        }
+      }
+      return;
+    }
+    if (!t.trim() || t.replace(/\s+/g, " ").trim().length > SAID_MAX || PASTED.test(t)) return;
+    // (a plain denial of a skill in a later message, "I don't really know Tableau", cancels the earlier credit for that skill)
+    if (DENIES.test(t)) {
+      const named = (t.match(/(?<![\p{L}])\p{Lu}[\p{L}\p{N}+#.'’-]*/gu) ?? []).filter((w) => w !== "I" && !/^I['’]/.test(w));
+      for (let k = out.length - 1; k >= 0; k--) if (named.some((w) => nameFoundIn(w, out[k].c) && new RegExp(`(?:don['’]?t|do\\s+not|never|no\\s+longer)[^.!?]{0,40}${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "iu").test(t))) out.splice(k, 1);
+    }
     for (const x of t.split("\n").flatMap((y) => splitSentences(y))) {
       // (a question states nothing about them)
       if (!FIRST_PERSON.test(x) || /\?\s*["'”’)]*\s*$/.test(x)) continue;
-      // (architect ruling on review of #949, B1: a sarcastic sentence states nothing of theirs, "Yeah right, I know Tableau"; a past
-      // or lapsed skill, "I used to know Tableau", and a clause about someone else, "I know Sam uses Tableau", are no statement either)
-      if (OWN_SARCASM.test(x)) continue;
-      for (const c of x.split(OWN_CLAUSE_SPLIT).flatMap((y) => y.split(OWN_COMMA_SPLICE)).map((y) => y.trim())) if (c.length > 8 && !DENIES.test(c) && firstPersonFact(c) && !OWN_PAST.test(c) && !OWN_COMPLEMENT.test(c) && !out.includes(c)) out.push(c);
+      for (const c of x.split(OWN_CLAUSE_SPLIT).flatMap((y) => y.split(OWN_COMMA_SPLICE)).map((y) => y.trim())) if (c.length > 8 && !DENIES.test(c) && firstPersonFact(c) && !OWN_PAST.test(c) && !OWN_COMPLEMENT.test(c) && !out.some((o) => o.c === c)) out.push({ i, c });
     }
-  }
-  return out;
+  });
+  return out.map((o) => o.c);
 }
 // Review of PR #871 (B2): the sentence uses a word as an employer's name: "Apple has", "Apple's team", "Apple and Google hire",
 // "Goldman would", "at Apple", "for Apple", "joining Apple".
@@ -342,8 +356,12 @@ const OWN_SKILL = new RegExp(String.raw`^\W*(?:(?:and|also|plus)\s+)?(?:I\s+(?:a
 const OWN_PAST = /(?<![\p{L}])(?:used\s+to|once|back\s+in|back\s+when|formerly|previously|in\s+the\s+past|anymore|no\s+longer|years\s+ago|forgot|forgotten|never)(?![\p{L}])/iu;
 const OWN_SARCASM = /(?<![\p{L}])(?:yeah\s+right|lol|lmao|as\s+if|jk|kidding|haha|not\s+really|ya\s+right|said\s+nobody\s+ever|said\s+no\s+one\s+ever)(?![\p{L}])|^\W*sure\b|(?:\.{2,}|…)\s*not\b|\bnot\s*!?\s*$/iu;
 const OWN_COMPLEMENT = /(?<![\p{L}])know\s+(?:that\s+|how\s+|of\s+|about\s+|my\s+[\p{L}]+\s+|his\s+|her\s+|their\s+|someone|somebody|people|a\s+guy|a\s+friend|\p{Lu}[\p{Ll}]+\s+(?:[\p{L}]+\s+)?(?:uses|knows|has|works|does|is|was|did|built|runs|exists))/u;
+const OWN_HEDGE = /(?<![\p{L}])(?:i\s+think|i\s+guess|i\s+believe|i\s+suppose|maybe|probably|possibly|perhaps|kinda|kind\s+of|sorta|sort\s+of|not\s+sure|a\s+bit|a\s+little|might|i\s+hope|hopefully)(?![\p{L}])/iu;
+// (re-review of #949, round 3: a retraction in the message, "wait, no", "no I don't", "actually no", "jk", "never mind", and a
+// standalone "Not." after a statement)
+const OWN_RETRACT = /(?<![\p{L}])(?:wait,?\s+no|no,?\s+i\s+(?:don['’]?t|do\s+not)|actually,?\s+no|jk|j\/k|just\s+kidding|never\s*mind|nevermind|scratch\s+that|i\s+take\s+(?:it|that)\s+back)(?![\p{L}])|(?:^|[.!?…]\s*)not\s*[.!]*\s*(?:$|[.!?])/iu;
 // (the part of a statement that names their skills, or null)
-export const ownSkillPart = (t: string): string | null => { const x = String(t ?? "").trim(); if (OWN_PAST.test(x) || OWN_SARCASM.test(x) || OWN_COMPLEMENT.test(x)) return null; const m = OWN_SKILL.exec(x); return m ? m[1] : null; };
+export const ownSkillPart = (t: string): string | null => { const x = String(t ?? "").trim(); if (OWN_PAST.test(x) || OWN_SARCASM.test(x) || OWN_COMPLEMENT.test(x) || OWN_HEDGE.test(x) || OWN_RETRACT.test(x)) return null; const m = OWN_SKILL.exec(x); return m ? m[1] : null; };
 export const ownSkillStated = (t: string) => ownSkillPart(t) !== null;
 // Architect ruling on review of #949 (B2): a plain echo of what add_profile_fact saved: Saved/Noted/Got it [:,]? + their words (quoted
 // or not) + optional "to your profile" (+ the drafts' own state words), nothing else in the sentence.

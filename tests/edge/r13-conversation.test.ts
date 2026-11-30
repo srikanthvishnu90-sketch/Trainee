@@ -377,3 +377,22 @@ Deno.test("#949 R-B2 / H034: when code's routes line names the roles, the reply 
     emptyQuery: "help desk", count: 0, anyFound: false, routes, nextStep: "Say \"watch for help desk roles\" and I'll save a watch for them on your list." });
   ok(out && /help desk technician/.test(out) && /Say "watch for help desk roles"/.test(out), String(out));
 });
+Deno.test("#949 round 3: a hedge, sarcasm or retraction anywhere in the message, or a later retraction, credits nothing", async () => {
+  const l = await emptyDA(), uses = l.units.find((u) => u.uses)!.id;
+  for (const said of [["I know Tableau, I think"], ["I know Tableau, I guess"], ["I know Tableau. Not."], ["I know Tableau. Wait, no I don't."], ["I know Tableau", "actually no, I don't know Tableau"],
+    ["I know Tableau", "I don't really know Tableau"], ["I know Tableau", "scratch that"]]) {
+    ok(!ownStatements(said).some((x) => /Tableau/.test(x)), `${JSON.stringify(said)} credits Tableau`);
+    const v = await verifyTagged(`Tableau fits typical data analyst work [${uses}].`, l, { judge: yes, ask: "x", said });
+    ok(v.failures.length, `${JSON.stringify(said)} => must drop`);
+  }
+  ok(ownStatements(["I know SQL", "I know Tableau"]).length === 2, "two plain statements both stand");
+});
+Deno.test("#949 round 3: code's next-step line is not stacked after a kept offer (\"Happy to …\", \"Let me know …\", \"I can …\")", () => {
+  const routes = "General career knowledge, not postings: people moving into computer and IT work commonly start as IT support or help desk technician, technical or customer support at a software company, or data entry or records clerk.";
+  for (const offer of ["Happy to search help desk roles near you.", "Let me know which one to search.", "I can search help desk roles next."]) {
+    const out = floorReply({ reply: `General career knowledge, not postings: people moving into computer and IT work commonly start in roles like these. ${offer}`,
+      dropped: true, droppedText: "1. IT help desk.\n2. Tech customer support.\n3. Data entry clerk.", message: "can u look at jobs for me im a cashier wanna do something w computers",
+      emptyQuery: "help desk", count: 0, anyFound: false, routes, nextStep: "Say \"watch for help desk roles\" and I'll save a watch for them on your list." });
+    ok(out && out.includes(offer) && !/watch for help desk roles/.test(out), String(out));
+  }
+});

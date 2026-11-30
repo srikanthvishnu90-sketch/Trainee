@@ -262,7 +262,7 @@ function amendKept(o: FloorIn, ps: Piece[]): string | null {
 // the routes line only when the kept text has no question or offer of its own; never twice. Code's "couldn't verify" fallback never
 // follows a kept question: it goes when one stands. Null when nothing changes.
 const OFFER = /\b(?:want me to|(?:would you|you['’]?d|do you)\s+like me to|shall i|should i|i can|i could|i'll|i will|you can (?:ask|say|text|tell|send|name|reply)|say ["“]|reply ["“]|text ["“]|tell me)\b/i;
-const OFFER_OR_QUESTION = /\?|\b(?:want me to|(?:would you|you['’]?d|do you)\s+like me to|shall i|should i|i can|i could|i'll|i will|you can (?:ask|say|text|tell|send|name|reply)|say ["“]|reply ["“]|text ["“]|tell me)\b/i;
+const OFFER_OR_QUESTION = /\?|\b(?:happy to|glad to|let me know|just say|want me to|(?:would you|you['’]?d|do you)\s+like me to|shall i|should i|i can|i could|i'll|i will|you can (?:ask|say|text|tell|send|name|reply)|say ["“]|reply ["“]|text ["“]|tell me)\b/i;
 function searchedFirst(o: FloorIn, ps: Piece[]): string | null {
   const p = searchedParams(o.emptyQuery!, o.message);
   const words = p.role.split(/\s+/).filter(Boolean).map(stem);

@@ -126,7 +126,8 @@ Deno.test("WO-022/P5 the scheduled run pushes cards and records how many; then o
   eq(out?.status, "answered", "SERIAL-1440 (1) / D-MS-1: one text yes to the pushed card approves the batch it names, within 10 minutes");
   eq(approved, [[1, 3]], "exactly 1 and 3");
   card = { ...card, shown_at: new Date(T).toISOString() };
-  const late = await cardTurn({ message: "yes", userId: "A", threadId: "TH", now: T + 11 * 60000, store, replyTo: "M-C1" });
-  eq(late?.status, "stale_card", "11 minutes after the card: nothing approved");
+  // Architect amendment (D-109, owner 2026-11-29 "Yes, up to 24 hours if unchanged"): the window is a day; was 11 minutes.
+  const late = await cardTurn({ message: "yes", userId: "A", threadId: "TH", now: T + 24 * 3600_000 + 60000, store, replyTo: "M-C1" });
+  eq(late?.status, "stale_card", "Architect amendment (D-109): a day and a minute after the card: nothing approved");
   eq(approved, [[1, 3]]);
 });

@@ -172,16 +172,20 @@ export function watchOfState(state: Record<string, unknown> | null | undefined, 
   const wp = box && typeof box === "object" && !Array.isArray(box) ? box[WATCH_PROFILE_KEY(userId)] : null;
   return wp && wp.type === "career_watch_profile" ? wp : null;
 }
-// The alert settings as the person has them: the stored row, or, with none on, the watch the router saved (as the sync will
-// store it); null when neither stands.
-export function alertsWithWatch(row: AlertRow | Pick<AlertRow, "prefs" | "tz"> | null | undefined, wp: any): { prefs: AlertPrefs; tz: string } | null {
-  if (row && row.prefs.on) return { prefs: row.prefs, tz: row.tz };
-  const interests = interestsFromWatch(wp), active = interests.length > 0 && !wp?.opt_out?.global;
-  if (!active) return row ? { prefs: row.prefs, tz: row.tz } : null;
-  const v = validPrefs({ keywords: [...new Set(interests.flatMap((i) => i.keywords))].slice(0, 10), locations: [...new Set(interests.flatMap((i) => i.locations))].slice(0, 10),
-    remote_ok: interests.some((i) => i.remote_ok) }, row?.prefs ?? DEFAULT_PREFS);
-  return v.ok ? { prefs: { ...v.prefs, interests, on: true }, tz: row?.tz ?? DEFAULT_TZ } : null;
+// SLOP-4 review: a chat watch is shown as what it is: the watches, whether they are on, and whether delivery is on (the host's
+// own capability), with no caps, report hour or time zone assumed for them. Null when no watch stands.
+export interface ChatWatch { watches: { keywords: string[]; locations: string[]; remote_ok: boolean }[]; alerts_on: boolean; delivery: "on" | "not on: nothing is texted yet" }
+export function chatWatchOf(wp: any, deliveryLive: boolean): ChatWatch | null {
+  const interests = interestsFromWatch(wp);
+  if (!interests.length) return null;
+  return { watches: interests.map((i) => ({ keywords: i.keywords, locations: i.locations, remote_ok: i.remote_ok })), alerts_on: !wp?.opt_out?.global, delivery: deliveryLive ? "on" : "not on: nothing is texted yet" };
 }
+export function chatWatchLine(w: ChatWatch | null): string {
+  if (!w) return "";
+  const list = w.watches.map((x) => `${x.keywords[0] ?? "a role"}${x.locations.length ? ` in ${x.locations.join(" or ")}` : ""}${x.remote_ok ? " (remote included)" : ""}`).join("; ");
+  return `Job watches saved in chat: ${list}; ${w.alerts_on ? "on" : "stopped"}; delivery ${w.delivery}. No caps, report time or time zone are set for them.`;
+}
+export const deliveryLiveOf = (state: unknown): boolean => { const d = (state as any)?.workerCapabilities?.job_alert_delivery; return !!(d && (d.live === true || d.status === "LIVE")); };
 // Stop the router's watch on the turn's state (all watches kept, alerts off: 152's global opt-out, as "stop my job alerts"
 // does in the chat). True when a watch was on and is now stopped.
 export function stopWatchInState(state: Record<string, unknown> | null | undefined, userId: string, now: number): boolean {

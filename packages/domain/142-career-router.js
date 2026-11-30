@@ -650,9 +650,8 @@ const CareerRouter = (() => {
       // Review 2026-11-13: no filter ran on an empty pool, so the limits are named as asked for, never as kept.
       const asked = statedSearchLimits(text);
       if (asked.length) facts.push(`You asked for ${asked.join("; ")}; no limit was applied, since there were no postings to apply it to.`);
-      // SLOP-4 (S0666, S0280): the ask is named only in the person's own words (the role they typed), never as a family read into
-      // other words ("relocation" as medicine, a link's path as machine learning), and no later run is promised.
-      if (lp.roleText && lp.ask === s(text).slice(0, 200) && lc(s(text)).includes(lc(String(lp.roleText).split(/\s+/)[0])) && /\b(?:analyst|engineer|developer|designer|scientist|coordinator|manager|intern|associate|consultant|marketing|product|data|finance|financial|software|ux|operations|sales|nurse|teacher|accountant|writer|research\w*)\b/i.test(String(lp.roleText))) facts.push(`What you asked for is noted as you said it: ${lp.roleText}.`);
+      // SLOP-4 (S0666, S0280): no ask is said to be kept under a family read into other words ("relocation" as medicine, a link's
+      // path as machine learning), and no later run is promised; nothing here keeps an ask, so nothing says it does.
       const newPerson = !(profile && (profile.facts || []).length);
       const widen = scope && lp.whereText && !lp.remoteOnly ? `Want me to look beyond ${lp.whereText}, remote roles included?` : null;
       const headline = scope ? `No open ${scope} on my list right now.` : (o.headline || (namedRole ? "No open roles on my list match that right now." : "Nothing to show yet."));
@@ -6852,9 +6851,12 @@ const CareerRouter = (() => {
     const m = raw.match(/\b(?:put|add|block|save|schedule|stick)\s+(.{3,100}?)\s+(?:on|to|in|into)\s+(?:my\s+|the\s+)?(?:google\s+|outlook\s+|apple\s+|work\s+)?cal(?:endar)?\b/i);
     if (!m || /\?\s*$/.test(raw)) return null;
     const event = m[1].replace(/^my\b/i, "your").replace(/\bmy\b/gi, "your").trim();
+    // SLOP-4 review: the zone they gave, in their words, if any (never assumed).
+    const zm = raw.match(/\b(?:E[SD]?T|C[SD]?T|M[SD]?T|P[SD]?T|AK[SD]?T|H[SD]?T|UTC|GMT|BST|CET|IST|(?:eastern|central|mountain|pacific|london|new york|chicago|denver|los angeles)(?:\s+time)?)\b/i);
+    const zone = zm ? zm[0] : null;
     return { intent: "calendar_not_connected", resultStatus: "blocked", sends: 0, reply: compose({
       headline: "I can't put events on your calendar from here, so nothing was added to it.",
-      facts: [`To add it yourself: ${event}, as you said it.`, "No time zone was given, so it is in yours."],
+      facts: [`To add it yourself: ${event}, as you said it.`, zone ? `Time zone: ${zone}, as you said it.` : "No time zone was given, so it is in yours."],
       nextStep: /\binterview\b/i.test(event) ? "Want me to prep you for it?" : "Anything to get ready for it?" }) };
   }
   function handlePrepExtras(text, ctx) {
@@ -8789,7 +8791,13 @@ const CareerRouter = (() => {
         const extensionContext = /\bextension\b|\bmore time\b|\bdeadline\b[^.]*\bpush\b/.test(tt) || (thread.topic === "extension" && !/\bcounter\b/.test(tt));
         // SLOP-4 (S0202): the company the person named ("brightwater offered me 95k") when the offer parse found none, and the offer
         // said as they stated it: no letter or card is claimed that does not exist.
-        if (!offerObj.company) { const coM = s(text).match(/^\s*(?:so\s+|ok\s+|well\s+)?([a-z][a-z&.'-]{1,30}(?:\s+[a-z][a-z&.'-]{1,30})?)\s+offered\b/i); if (coM && !/^(?:they|she|he|it|someone|the company|my|i|we)$/i.test(coM[1])) offerObj.company = coM[1].replace(/\b[a-z]/g, (ch) => ch.toUpperCase()); }
+        if (!offerObj.company) {
+          // SLOP-4 review (D-007): only a name the person gave ("brightwater offered me 95k"), never a role, a pronoun or a word like
+          // "honestly" ("recruiter offered me", "my manager offered me"): those leave [Company].
+          const coM = s(text).match(/^\s*(?:so\s+|ok\s+|okay\s+|well\s+)?([A-Za-z][A-Za-z&.'-]{1,30}(?:\s+[A-Za-z][A-Za-z&.'-]{1,30})?)\s+offered\b/);
+          const COMMON = /^(?:i|we|they|she|he|it|you|my|our|their|his|her|the|a|an|this|that|someone|somebody|recruiters?|managers?|hiring|boss|company|employer|firm|team|hr|startup|bank|job|role|offer|honestly|so|ok|okay|well|basically|literally|actually|like|just|also|and|but|then|now|today|yesterday|finally|they've|they'd|lol|omg|ugh)$/i;
+          if (coM) { const words = coM[1].split(/\s+/); if (!words.some((w) => COMMON.test(w) || /(?:ly|ing)$/i.test(w))) offerObj.company = coM[1].replace(/\b[a-z]/g, (ch) => ch.toUpperCase()); }
+        }
         const amtLine = offerObj.base_salary ? `The offer it runs on, as you stated it: $${Number(offerObj.base_salary).toLocaleString()} base${offerObj.company ? ` at ${offerObj.company}` : ""}${thread.deadline ? `, decide by ${thread.deadline}` : ""}.` : null;
         // DEPTH LANE B (MI-014): an info-request draft — the user
         // asked for a reply that ASKS (about the grant, the details).
@@ -8873,13 +8881,15 @@ const CareerRouter = (() => {
             // draft's ask, written into the email as their figure, never a benchmark claim.
             const targetM = tt.match(/\bcounter\w*\s+(?:at|to|of|for|with|asking\s+for)\s+\$?\s?(\d{2,3}(?:,\d{3})?|\d{2,3}\s?k)\b/) || tt.match(/\bask(?:ing)?\s+(?:them\s+)?for\s+\$?\s?(\d{2,3}(?:,\d{3})?|\d{2,3}\s?k)\b/);
             const tv = targetM ? (targetM[1].includes("k") ? Number(targetM[1].replace(/\s?k/i, "")) * 1000 : Number(targetM[1].replace(/,/g, ""))) : null;
-            const named = tv && (!offerObj.base_salary || tv > Number(offerObj.base_salary)) ? tv : null;
+            // SLOP-4 review: their figure is the ask even below the offer (never dropped and asked for again); the reply says so.
+            const named = tv || null;
+            const below = !!(named && offerObj.base_salary && named <= Number(offerObj.base_salary));
             const strat = Negotiation.counterStrategy(offerObj, bench, named ? { target: named } : {});
             const email = strat && strat.scripts && strat.scripts.email;
             if (email) {
               if (named) { try { const thw = negotiationThreadForWrite(ctx); const pc = (thw.counter && typeof thw.counter === "object") ? thw.counter : {}; thw.counter = Object.assign({}, pc, { amount: named }); thw.topic = "counter"; } catch { /* the draft stands */ } }
               // The email is shown whole, after the composed lines (the composer keeps one sentence per fact, which cut it).
-              const head = compose({ headline: named ? `Here is the counter asking for $${named.toLocaleString()}: a draft, nothing sent.` : "Here is the counter email: a draft, nothing sent.", facts: [amtLine].filter(Boolean) }).trim();
+              const head = compose({ headline: named ? `Here is the counter asking for $${named.toLocaleString()}: a draft, nothing sent.` : "Here is the counter email: a draft, nothing sent.", facts: [amtLine, below ? `$${named.toLocaleString()} is at or below the $${Number(offerObj.base_salary).toLocaleString()} they offered, so this email asks for no more than the offer; tell me if you meant a higher figure.` : null].filter(Boolean) }).trim();
               const reply = `${head}\n\n${email}\n\n${named ? "Tell me the figure or the tone to change." : "Fill in [your target base], or tell me the figure and I'll put it in."}`;
               return { intent: "negotiation_draft", reply, resultStatus: "awaiting_user", sends: 0, draft: strat.scripts, strategy: strat, offer: offerObj, payload: offerObj };
             }
@@ -12413,8 +12423,10 @@ const CareerRouter = (() => {
     return "Source: employer boards (Greenhouse, Lever, Ashby, Workday); never LinkedIn or Indeed, so roles only there won't reach you.";
   }
   function alertDeliveryLine(ctx) {
+    const cap = ctx && ctx.workerCapabilities && ctx.workerCapabilities.job_alert_delivery;
+    const cadence = cap && Number.isFinite(Number(cap.check_every_minutes)) && Number(cap.check_every_minutes) > 0 ? Number(cap.check_every_minutes) : null;
     return alertDeliveryLive(ctx)
-      ? "I check new postings every 5 minutes, and I will text you matches as they post." // the career-proactive schedule (scripts/launch/schedule-career-proactive.sql)
+      ? `${cadence ? `I check new postings every ${cadence} minutes, and ` : ""}I will text you matches as they post.` // SLOP-4 review: the cadence only from the delivery capability
       : "Alert delivery isn't on yet, so I won't text you matches until it is — the watch stays saved on your list.";
   }
   // watchInterestLine with the band enum humanized: 140's reply screen
@@ -17371,7 +17383,10 @@ const CareerRouter = (() => {
     if (!pool.length) {
       // No pool in hand (the live list connects separately): the
       // fit ORDER is still answered from the record, honestly.
-      if (!C.facts.length && !C.discovery) return null;
+      if (!C.facts.length && !C.discovery && !(ctx.discovery && Array.isArray(ctx.discovery.lastShortlist) && ctx.discovery.lastShortlist.length)) {
+        // SLOP-4 review: "which one is best" with no list behind it is answered as itself, never the generic introduction.
+        return { intent: "career_discovery", resultStatus: "awaiting_user", sends: 0, reply: compose({ headline: "There's no list to pick from yet: I haven't shown you any roles in this chat.", facts: [], nextStep: "What role should I search for, and which city or remote?" }) };
+      }
       // SLOP-4 (S0124): the list last shown is what "those" means. None shown: there is nothing to pick from (no standing search
       // that "re-runs" is claimed). Shown, with nothing stated to rank on: the pick is the list's own first, said as what it rests on.
       const shown = (ctx.discovery && Array.isArray(ctx.discovery.lastShortlist) ? ctx.discovery.lastShortlist : []).filter((r) => r && r.title);

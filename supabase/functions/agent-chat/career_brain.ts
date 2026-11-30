@@ -16,7 +16,7 @@ import { careerSystemPrompt, MIRROR_RULES, shapeRulesFor } from "../_shared/agen
 import { approvalRulesText } from "../_shared/agent/approval_rules.ts";
 import { pipelineContracts, withContracts } from "../_shared/agent/task_contracts.ts";
 import { personDay } from "../_shared/agent/person_day.ts";
-import { alertsWithWatch, watchOfState } from "../_shared/career_watch_alerts.ts";
+import { chatWatchLine, chatWatchOf, deliveryLiveOf, watchOfState } from "../_shared/career_watch_alerts.ts";
 import { alertLine, type MemoryStore, type Pipeline, personBlock, type Standing } from "../_shared/agent/memory.ts";
 import type { ResearchDeps, ResearchResult } from "../_shared/agent/research/index.ts";
 import { enforceResearchReply, fallbackVerdict, stripUnseenLinks } from "../_shared/agent/research/reply.ts";
@@ -221,10 +221,12 @@ export async function agentTurn(o: {
     correction ? correctionNote(correction) : "", typeof o.whileWorking === "string" ? whileWorkingNote(o.whileWorking) : severalAsks(o.message) ? multiAskNote() : "",
     draftAsk ? draftNote(draftLength.aim) : "", planSearch ? planSearchNote() : "", parts.length ? partsNote(parts) : "", capacity ? capacityNote() : "", historyAsk ? historyNote() : "", shownPay.length ? shownPayNote(shownPay) : "", lengthNote(replyLength(o.message, o.history, { restoreAnswer }))].filter(Boolean);
   const hypoWithheld = [...(hypo === "persona" ? PERSONA_WITHHELD : hypo ? HYPOTHETICAL_WITHHELD : []), ...(statesNothing(o.message) ? ["add_profile_fact"] : [])];
-  // SLOP-4 (S0154): the person's alerts include a watch the chat saved (career_watch_alerts.ts alertsWithWatch), so the brain never
-  // says "no alerts" over one.
-  const knownAlerts = o.known ? alertsWithWatch((o.known.alerts ?? null) as any, watchOfState(o.stores as Record<string, unknown>, o.userId)) : null;
-  const block = o.known ? personBlock({ profile: hypo === "persona" ? null : o.stores.profile, ...o.known, alerts: knownAlerts }) : null;
+  // SLOP-4 (S0154, review): a watch the chat saved is shown beside the stored alerts, as what it is (career_watch_alerts.ts
+  // chatWatchLine: on or stopped, delivery on or not, nothing assumed), so the brain never says "no alerts" over one.
+  const watchLine = hypo === "persona" ? "" : chatWatchLine(chatWatchOf(watchOfState(o.stores as Record<string, unknown>, o.userId), deliveryLiveOf(o.stores)));
+  const knownAlerts = o.known ? (o.known.alerts ?? null) : null;
+  const block0 = o.known ? personBlock({ profile: hypo === "persona" ? null : o.stores.profile, ...o.known, alerts: knownAlerts }) : null;
+  const block = block0 && watchLine ? `${block0}\n${watchLine}` : block0;
   const notes: string[] = [];
   for (const f of o.attachments ?? []) {
     const csv = /\.csv$/i.test(f.name) || /csv/.test(f.mime);
@@ -232,7 +234,7 @@ export async function agentTurn(o: {
   }
   const know: Knowledge | null = o.knowledge
     // D-060 (knowledge on): a hypothetical person is answered without their saved facts here too (MIRROR WA-1 gaps).
-    ? knowledgeFor(hypo === "persona" ? { profile: null, standing: null, alertsLine: null, situation: null, history: [], message: o.message } as any : { profile: o.stores.profile, standing: o.known?.standing, alertsLine: o.known ? alertLine(knownAlerts) : null, situation: o.known?.situation ?? null, history: o.history, message: o.message })
+    ? knowledgeFor(hypo === "persona" ? { profile: null, standing: null, alertsLine: null, situation: null, history: [], message: o.message } as any : { profile: o.stores.profile, standing: o.known?.standing, alertsLine: o.known ? [alertLine(knownAlerts), watchLine].filter(Boolean).join(" ") : null, situation: o.known?.situation ?? null, history: o.history, message: o.message })
     : null;
   // D-060: trace.m keeps the turn's sourced result: a later research call that found nothing (the turn's one web search was
   // already used) never replaces it.

@@ -160,8 +160,10 @@ Deno.test("a thread list of 7 with Amazon: 'but not amazon' asks; 'except the on
   const seven = Array.from({ length: 6 }, () => posting("Data Analyst", "Chicago, IL")).concat([posting("Data Analyst", "Chicago, IL", { company: "Amazon" })]);
   let w = await world(seven, { shortlist: seven.map(entry) });
   let r = await w.turn("apply to every analyst job in chicago but not amazon");
-  eq(r?.status, "none", r?.reply);
-  eq(await w.keys(), []);
+  // Architect amendment (D-110, 2026-11-29, "rearrange the wording and do as much as you can"): the plainly typed exclusion is
+  // applied, as on the messy form, and named in the restatement; never the whole list. Was: status "none", nothing queued.
+  eq([r?.status, await w.keys()], ["queued", keysOf(seven.slice(0, 6))], r?.reply);
+  assert(/^I read that as: [^\n]*skipping Amazon\./.test(r!.reply), r!.reply);
   w = await world(seven, { shortlist: seven.map(entry) });
   r = await w.turn("apply to all of them except the ones at amazon");
   eq(r?.status, "queued", r?.reply);

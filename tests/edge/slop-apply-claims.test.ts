@@ -132,3 +132,18 @@ Deno.test("SLOP-5b-10 past approvals, filler openers and bare deeds are claims; 
   ok(claimed("Status: submitted on Nov 3."), "dated label status, no read");
   for (const r of ["If you approve, your application is sent.", "Once you approve the card, I'll apply.", "When you say yes, your application goes in."]) eq(claimed(r), false, `pending: ${r}`);
 });
+
+// Round 5 of #940: a status with a word or two before "application", "your Stripe one" and a bare company subject are read; a
+// date in one clause does not cover an undated status in another.
+const R5_STATUS = [
+  "Your Acme application was submitted yesterday and the Stripe application has been submitted.", "Your Acme application was submitted on Nov 3.",
+  "Your Acme application went through on Nov 3.", "Your Acme application went through on Nov 3 and your Stripe one is in.",
+  "Acme was submitted on Nov 3 and Stripe went through as well.",
+];
+Deno.test("SLOP-5b-11 statuses are read per clause; other senses and objects of nothing are no claim", () => {
+  for (const r of R5_STATUS) ok(claimed(r), `no read: ${r}`);
+  for (const r of R5_STATUS.slice(1, 3).concat(R5_STATUS[4])) eq(claimed(r, READ), false, `dated, backed: ${r}`);
+  for (const r of [R5_STATUS[0], R5_STATUS[3]]) ok(claimed(r, READ), `undated clause, read: ${r}`);
+  for (const r of ["I applied for nothing yet.", "I sent the draft to you.", "Changes: submitted for your review."]) eq(claimed(r), false, `not a claim: ${r}`);
+  ok(claimed("I submitted it until you tell me otherwise."), "until is no condition on a done deed");
+});

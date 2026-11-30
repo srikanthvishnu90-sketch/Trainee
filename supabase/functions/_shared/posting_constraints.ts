@@ -101,7 +101,10 @@ const ROLE_NOISE = new Set(["me", "some", "any", "a", "an", "the", "jobs", "job"
   "could", "can", "should", "would", "actually", "really", "realistically", "just", "right", "now", "rn", "asap", "today", "currently",
   // S3 r12b: the verbs of looking and wanting, and the connectors around a place, are how the person talks, never a title ("data
   // analyst in Chicago looking for analyst roles" reads the role "data analyst", not "data analyst looking").
-  "looking", "seeking", "searching", "hunting", "hoping", "trying", "want", "wants", "wanting", "but", "live", "living", "based", "move", "moving", "into"]);
+  "looking", "seeking", "searching", "hunting", "hoping", "trying", "want", "wants", "wanting", "but", "live", "living", "based", "move", "moving", "into",
+  // SLOP-3 (internal slop test, 2026-11-30): "no wait i meant remote not houston" was searched as the role "its wait meant". The
+  // words of chat (fillers, corrections, texting shorthand) are how the person talks, never a title.
+  "wait", "meant", "mean", "its", "ok", "okay", "pls", "plz", "u", "ur", "um", "uh", "hmm", "sorry", "oops", "lol", "nah", "yeah", "yea", "got", "hey", "instead"]);
 
 // What a search message states: the role (level, pay, place, term and sponsorship words taken out), the place, remote,
 // and the limits. The role is empty when the message names none ("find me something remote").
@@ -171,7 +174,8 @@ export function roleTextOf(text: string): string {
 export const NO_OFFICE = /\b(?:nothing|no|not|never|without|(?:i\s+)?(?:(?:don'?t|do not)\s+(?:want|go)|(?:won'?t|will not)\s+(?:want|work|go))(?:\s+to\s+(?:work|be|go))?)\s+(?:(?:in|at|from|into|to)\s+)?(?:(?:an?|the|any)\s+)?(?:offices?|on[- ]?site|in[- ]office|in[- ]person|commut(?:e|es|ing))\b(?![- ]days?\b)(?:\s+(?:jobs?|roles?|work|positions?))?(?=\s*(?:$|[,.;:!?)]|(?:and|or|but|please|thanks?|thank you|either|at all|ever|anymore|for me)\b))/;
 // S3 r12b review: the district words written after a city, and the places a search names besides its own.
 const PLACE_DISTRICT = "downtown|uptown|midtown|area|metro(?:politan)?(?:\\s+area)?|suburbs?|region|proper";
-const SECOND_PLACE = new RegExp(`(?:\\b(?:to|or|and|then)\\s+|[,/]\\s*)(?:${[...US_CITIES].sort((a, b) => b.length - a.length).map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")}|${Object.values(STATE_NAMES).join("|")}|${ABROAD.source})(?![\\w-])`, "g");
+// Review of #915: a place taken back ("in Boston not New York", "instead of Denver") is a second place too, never role words.
+const SECOND_PLACE = new RegExp(`(?:\\b(?:to|or|and|then|not|nor|except|instead of|rather than)\\s+(?:in\\s+)?|[,/]\\s*(?:not\\s+(?:in\\s+)?)?)(?:${[...US_CITIES].sort((a, b) => b.length - a.length).map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")}|${Object.values(STATE_NAMES).join("|")}|${ABROAD.source})(?![\\w-])`, "g");
 const HEDGE = /\bi (?:guess|think|suppose|reckon|mean)\b|\b(?:maybe|perhaps|probably|ideally|preferably|if possible|or so)\b/g;
 export function searchTextOf(message: string): SearchText {
   const raw = String(message ?? "").replace(/\s+/g, " ").trim();
@@ -234,7 +238,10 @@ export function searchTextOf(message: string): SearchText {
   // H2H fix 3 (docs/architect/INSTINCT-HEAD-TO-HEAD.md C2 turn 1): "find me five data analyst internships" is a count, as "find me
   // 5" is; the count word leading the role was searched as part of the title ("five data analyst"), which no posting holds.
   while (words.length > 1 && COUNT_WORD.test(words[0])) words.shift();
-  return { role: [...new Set(words.join(" ").split(" "))].join(" ").trim(), place, remote, limits };
+  // SLOP-3: a place the person says not to search ("i meant remote not houston", "anywhere but Austin") is not the search's place;
+  // its words are still kept out of the role above.
+  const notPlace = !!place && new RegExp(`\\b(?:not|no|but|except|instead of|rather than)\\s+(?:in\\s+|near\\s+)?${place.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(lc(raw));
+  return { role: [...new Set(words.join(" ").split(" "))].join(" ").trim(), place: notPlace ? null : place, remote, limits };
 }
 
 export function limitsLine(l: Limits): string {

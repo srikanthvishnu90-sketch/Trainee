@@ -1643,6 +1643,7 @@
     };
   }
   var RULE_COUNT = RULES.length;
+  var PASSWORD_COMPANION = /\b(?:link|url)\b[^.?]{0,120}\b(?:along with|together with) (?:a |any )?password\s*,?\s*\(?if (?:applicable|any|needed)\b/i;
   var NEVER_BY_TEXT = /social security|\bssn\b|passport\s*(#|no\b|num|number)|driver'?s'? licen[cs]e\s*(#|no\b|num|number)|licen[cs]e\s*(#|number)|national (id|identification|identity|insurance)\b|\btax(payer)? id|\btax identification|\bitin\b|alien (registration )?number|\ba-number\b|bank account|routing number|card number|\bpassword\b|\bpin\b|social insurance|\(sin\)|^\s*sin\b(?!\s+(?:experiencia|patrocinio|visa|embargo))|\bsin\s*(#|no\b|num|number)|\b(your|enter|provide) sin\b|\bni (number|no\b)|\bnin\b|tax file number|\btfn\b|aadhaa?r|\bpan (card )?(number|no\b|#)|government[- ]issued( photo)? id|personnummer|\bcpf\b|\bcurp\b|\bpesel\b|\bnric\b|\bbsn\b|\bdni\b|\bnie\b|\bpps (number|no\b)|\b(id|identity|identification) (card |document )?(number|no\b|#)|\biban\b|sort code|account number|\bcvv\b/i;
   function h16(s) {
     let h = 0xcbf29ce484222325n;
@@ -3276,6 +3277,8 @@ ${words}`)}`, wording = `label:${h16(words)}`;
       } : o)
     };
   }
+  var US_CITIZENSHIP = /^(?:us|u\.s\.?|usa|u\.s\.a\.?|united states(?: of america)?|america)$/i;
+  var usCitizen = (answers) => !!answers.citizenship && US_CITIZENSHIP.test(String(answers.citizenship.value ?? "").trim());
   function authorizedWithoutSponsorship(answers) {
     const w = answers.work_authorization, sp = answers.sponsorship;
     if (!w || !sp) return null;
@@ -3387,9 +3390,15 @@ ${words}`)}`, wording = `label:${h16(words)}`;
         factId: answers.current_employer.factId
       };
     } else if (m.fact === "work_authorization" && /\bpermanent\b/i.test(askedPart(f.label))) {
-      if (!(answers.citizenship && NAMES_US.test(String(answers.citizenship.value))) || postingCountry(posting) === "abroad") return null;
+      if (!usCitizen(answers) || yesNoOf(String(answers.work_authorization?.value ?? "")) === "no" || postingCountry(posting) === "abroad") return null;
       a = {
         value: "Yes",
+        factId: answers.citizenship.factId
+      };
+    } else if (m.fact === "work_authorization" && !f.options.length && /\b(what|which) countr(y|ies)\b/i.test(askedPart(f.label))) {
+      if (!usCitizen(answers) || authorizedWithoutSponsorship(answers)?.value !== "Yes" || postingCountry(posting) === "abroad") return null;
+      return {
+        value: "United States",
         factId: answers.citizenship.factId
       };
     } else if (m.kind === "screen") {
@@ -3559,6 +3568,7 @@ ${words}`)}`, wording = `label:${h16(words)}`;
   }
   function fitsField(f, value, ownAnswer = false) {
     if (typedFieldProblem(f, value)) return false;
+    if (PASSWORD_COMPANION.test(String(f.label ?? ""))) return false;
     if (GRAD_YEAR.test(norm(f.label)) && !/\b(19|20)\d\d\b/.test(String(value))) return false;
     if (ownAnswer) return true;
     if (f.options.length || f.widget || f.type === "checkbox" || /file/.test(f.type)) return true;

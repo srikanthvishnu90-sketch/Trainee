@@ -12,6 +12,7 @@ import { liveOnly, type LinkCheck } from "../link_check.ts";
 import { startWatching, validPrefs, validZone, type AlertStore } from "../career_alert_store.ts";
 import { DEFAULT_PREFS } from "../career_alerts.ts";
 import { applyFloor } from "../career_floor.ts";
+import { closerSearch } from "./floor_reply.ts"; // S3 r12i (H035)
 import { addStanding, instructionShaped, type MemoryStore, plantedRefusal, quotedFrom, ungroundedWords } from "./memory.ts";
 import { standing } from "../career_mail.ts";
 import { appsFromTracker, type MailStore } from "../career_mail_store.ts";
@@ -50,6 +51,7 @@ import { type CompanyResult, FOCI, type Focus, researchCompany } from "./researc
 import { type PostingRecheck, READABLE_BOARDS } from "../research_web.ts";
 import { checkFollowup, type FollowupIn } from "../followup_draft.ts";
 import { assertedIn, asksLike, statementsOf, TODO_CLAUSE } from "./turn_notes.ts";
+import { entryRoutesFor } from "./entry_routes.ts"; // S3 r12
 
 const obj = (properties: Record<string, unknown> = {}, required: string[] = []) => ({ type: "object" as const, properties, required });
 const str = (description: string) => ({ type: "string", description });
@@ -789,6 +791,8 @@ export function careerTools(deps: {
         const application = moved.ok ? moved.application : CareerTrack.addApplication(s, { company: String(i.company), role: roleSaid, stage }, { now: c.now });
         if (application && when) application.next_when = when;
         await record(c, "status_change", String(i.company), { role: application?.role || roleSaid || null, stage: application?.stage ?? String(i.stage), ...(when ? { when } : {}) });
+        // (S3 r12i, dev H026: the row this call wrote, for code's receipt when the applications hold takes the model's out: career_brain.ts)
+        if (c.turn && application) ((c.turn as any).tracked ??= []).push({ company: String(application.company ?? i.company), role: String(application.role ?? roleSaid ?? ""), stage: String(application.stage ?? stage) });
         const said = i.when && !when ? { when_not_kept: "that day or time is not in their message this turn; ask them" } : {};
         const roleNote = i.role && !roleSaid ? { role_not_kept: "that is not a role's name; ask them the role if it matters" } : {};
         return { application, ...(when ? { when_kept: when } : {}), ...said, ...roleNote };
@@ -899,7 +903,17 @@ export function careerTools(deps: {
         // the last tool result is delivered). The empty result says how it is used, beside the data, where the model reads it.
         if (!pool.length) {
           await record(c, "search", query, { results: 0, source: "none" });
-          return { postings: [], total: 0, source: "none", note: EMPTY_SEARCH_NOTE, ...notSearched };
+          // S3 r12 (architect ruling): the empty result states what was searched, and, when the person's words name a field the
+          // entry-route table holds, the roles people commonly start in there (entry_routes.ts): evidence the reply may cite for the
+          // roles EMPTY_SEARCH_NOTE asks it to name. They are general career knowledge, never postings.
+          const routes = entryRoutesFor(c.turn?.message ?? "", asked);
+          // (S3 r12: the turn remembers the empty search's words, for code's next-step line, agent/next_step.ts)
+          // (S3 r12i, dev H035: a turn that searched twice, "nurse Columbus day shift" and then, wider, "nurse Columbus", kept the last,
+          // so code's floor said the day shift was not searched. The one kept is the empty search that holds the most of what the
+          // person typed (floor_reply.ts searchedParams: role words, place, constraints); on a tie, the first.)
+          if (c.turn) c.turn.emptySearch = closerSearch(c.turn.emptySearch ?? null, asked, c.turn.message ?? "");
+          return { postings: [], total: 0, source: "none", note: EMPTY_SEARCH_NOTE, searched: asked, ...notSearched,
+            ...(routes.length ? { suggestions: routes, note_suggestions: "suggestions are code's general career knowledge of where people commonly start in the field they named, not postings: name roles from them (cite their unit) when the note asks for roles; never present one as an opening, an employer or a posting" } : {}) };
         }
         // C-04: the person's saved floor (and, always, closed postings and the same job on another board) before any
         // ranking; what was hidden is counted by reason so the reply can say it ("7 senior roles, 5 contract").
@@ -1013,7 +1027,7 @@ export function careerTools(deps: {
     },
     {
       name: "interview_brief", effect: "read",
-      description: "A pre-interview brief for a company and role: what the company's record on file says (with source labels, or that there is no record), the role's top question types, the posting's skill words, and a 10-point prep plan. Relay its text; never add company facts it does not have.",
+      description: "A pre-interview brief for a company and role: what the company's record on file says (with source labels, or that there is no record), the role's top question types, the posting's skill words, and a 10-point prep plan. Relay its text; never add company facts it does not have. Question types are typical for the role, never what this firm asks.",
       input_schema: obj({ company: str("Employer name as the person said it"), role: str("The role, e.g. 'data analyst'") }, ["company"]),
       run: async (i) => {
         const company = String(i.company ?? "").trim(), role = String(i.role ?? "").trim();
@@ -1109,6 +1123,9 @@ export function careerTools(deps: {
           r = rec ? await tailorForPosting({ ...base, layout: "template", template: rec.template }) : await tailorForPosting(base);
         }
         if (r.ok && t.versions) await recordVersion(t.versions, { userId: c.userId, out: r, now: c.now });
+        // S3 r12e, review of a339b806a (B1): a tailoring this tool made is marked on the thread's record, where code's change-list
+        // answer (142 handleTailorDiffAsk, career_staged.ts tailorDiffCodeAnswers) reads it, so code never says no tailoring has run.
+        if (r.ok) { try { const ts = trackOf(c) as any; ts._careerThread = ts._careerThread && typeof ts._careerThread === "object" ? ts._careerThread : {}; ts._careerThread.tailorTool = { at: new Date(c.now).toISOString(), job_id: (r as any).job_id ?? null }; } catch { /* the reply stands without the mark */ } }
         // A second file for the same posting is its v2 (Instinct C10/C20: "..._v2.pdf"), counted from the person's own version log.
         const nth = r.ok && t.versions && r.job_id ? await versionFor(t.versions, c.userId, r.sha256, r.job_id) : 1;
         if (r.ok && nth > 1) r = { ...r, filename: r.filename.replace(/(\.pdf)?$/i, `_v${nth}.pdf`) };

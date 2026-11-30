@@ -13,6 +13,7 @@
 // Everything but the employer pages (127.0.0.1) and the person's taps is the product's own code.
 // Fail-first on b3c23bf5: "apply to these" is the router's catch-all ("I did not catch what to do with that one"),
 // nothing is queued.
+import { numberedQuestions } from "../helpers/one_question.ts";
 import assertNode from "node:assert/strict";
 import { pgBinDir, startPg } from "../flow/pg.ts";
 import { engineRunner, ownQueue, runApproved } from "../../workers/career-browser/approve-first.ts";
@@ -182,11 +183,17 @@ Deno.test({
 
       // One question at a time (review of #360): "what do you need from me" shows the first open question; "skip" moves on
       // to the next; the one shown is answered with the whole message, or "use 1" for its offered draft.
+      // Architect amendment (D-093, owner 2026-11-16, and ruling (a)): several open questions are shown in ONE numbered message,
+      // so the one wanted is found there by its number ("skip N" sets others aside only when it is not shown at all), its offer
+      // is used with "use N", and a typed answer goes on its number. Was: one question per message, a bare "skip" to the next,
+      // always "use 1", the whole message as the answer.
+      const numbered = (reply: string, label: string, company?: string) =>
+        numberedQuestions(reply).find(([, l]) => l.includes(label) && (!company || l.includes(company)))?.[0] ?? null;
       const untilShown = async (label: string, company?: string) => {
         let s = await say("what do you need from me");
         assertEquals(s.resultStatus, "shown", s.reply);
         for (let i = 0; i < 12 && !(s.reply.includes(label) && (!company || s.reply.includes(company))); i++) {
-          s = await say("skip");
+          s = await say(numberedQuestions(s.reply).length ? "skip 1" : "skip");
           assertEquals(s.resultStatus, "answered_next", s.reply);
         }
         assert(s.reply.includes(label) && (!company || s.reply.includes(company)), `${label}${company ? ` for ${company}` : ""} is asked: ${s.reply}`);
@@ -194,8 +201,8 @@ Deno.test({
       };
       const useAll = async (labels: string[]) => {
         for (const label of labels) {
-          await untilShown(label);
-          const used = await say("use 1");
+          const shown = await untilShown(label);
+          const used = await say(`use ${numbered(shown, label) ?? 1}`);
           assert(/Saved, as drafted/.test(used.reply), `${label}: ${used.reply}`);
         }
       };
@@ -220,14 +227,12 @@ Deno.test({
       let preparedId = "", preparedId2 = "";
       await t.step("their words (SERIAL-1441: a posting-bound answer never crosses postings in a batch): the first employer's essay readies the first only; the sibling waits for its own, then is ready with that text alone", async () => {
         await useAll([SPONSOR, AUTH]); // D-095: phone is not asked
-        await untilShown(WHY, COMPANY);
-        await say(FIRST_WHY);
+        { const shownWhy = await untilShown(WHY, COMPANY), nWhy = numbered(shownWhy, WHY, COMPANY); await say(nWhy ? `${nWhy} ${FIRST_WHY}` : FIRST_WHY); }
         let done = await prepareAhead(deps);
         assertEquals(outcomes(done), [[JOB, "ready"]], JSON.stringify(done));
         preparedId = done.find((d) => d.job_id === JOB)!.prepared_id!;
         assertEquals(await pg.sql(`select count(*) from public.career_apply_prepared where user_id = '${PERSON}' and job_id = '${JOB2}'`), "0", "the sibling is not prepared on the first's essay");
-        await untilShown(WHY, SIBLING);
-        await say(SIBLING_WHY);
+        { const shownWhy = await untilShown(WHY, SIBLING), nWhy = numbered(shownWhy, WHY, SIBLING); await say(nWhy ? `${nWhy} ${SIBLING_WHY}` : SIBLING_WHY); }
         done = await prepareAhead(deps);
         assertEquals(outcomes(done), [[JOB2, "ready"]], JSON.stringify(done));
         preparedId2 = done[0].prepared_id!;

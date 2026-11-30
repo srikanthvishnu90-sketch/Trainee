@@ -24,7 +24,7 @@ export const REPLY_CODE_DIRS = [
 export const ROUTER_BUNDLE = "supabase/functions/_shared/router_core.career.js";
 
 export const SHARED_REPLY_MODULES = [
-  "ai_policy.ts", "answer_options.ts", "application_review.ts", "application_review_links.ts", "apply_email.ts", "apply_status_summary.ts", "career_search_judge.ts", "posting_constraints.ts", "search_correction.ts", "career_pool.js", "apply_trust.ts", "approval_words.ts", "career_account_memory.ts", "search_widen.ts", "search_shortlist.ts", "person_zone.ts", "submit_capability.ts", "limit_stop.ts",
+  "ai_policy.ts", "answer_options.ts", "application_review.ts", "application_review_links.ts", "career_prepared_card.ts", "apply_email.ts", "apply_status_summary.ts", "career_search_judge.ts", "posting_constraints.ts", "search_correction.ts", "career_pool.js", "apply_trust.ts", "approval_words.ts", "career_account_memory.ts", "search_widen.ts", "search_shortlist.ts", "person_zone.ts", "submit_capability.ts", "limit_stop.ts",
   "career_alert_store.ts", "career_alerts.ts", "career_apply.ts", "career_ask_canon.ts", "career_resume_design.ts", "career_resume_gaps.ts", "career_resume_outcomes.ts", "career_apply_cards.ts", "career_apply_gate.ts",
   "career_apply_screen.ts", "career_apply_status.ts", "career_apply_want.ts", "career_brief_store.ts", "career_calendar.ts",
   "career_capabilities.ts", "career_contacts.ts", "career_digest.ts", "career_floor.ts", "career_fresh.ts", "career_hired.ts",
@@ -74,6 +74,8 @@ export const SHARED_REPLY_MODULES = [
   // D-072 (files writers, 2026-11-12): the writers the turn runs (the search plan after a search or watch, a material version for each
   // delivered tailored file or cover letter, a path comparison from compare_paths) and the path-compare ask the staged route reads.
   "career_search_plan_writer.ts", "career_material_writer.ts", "career_path_comparisons.ts",
+  // Mass apply (2026-11-17): the route each approved application takes, said on the card's yes (career_apply_cards.ts).
+  "career_apply_send_route.ts",
 ] as const;
 
 // D-036 (release flags, agent-chat/release_config.ts RELEASE_FLAGS): the code behind every flag the release serves ON that

@@ -75,7 +75,30 @@ export function roastNote(r: { question: string }): string {
 // Instinct's replies on the benchmark, by kind (characters of text, links apart): drafts 109 to 361 (178 for "way shorter"),
 // practice questions 241 and 262, grading an answer 312 to 412, recalls 130 and 135, advice 385 to 568, "everything you remember"
 // 1,240, research 410 to 1,141 in several messages with their links.
-export type ReplyKind = "draft" | "question" | "recall" | "everything" | "answer";
+export type ReplyKind = "draft" | "question" | "recall" | "everything" | "answer" | "ack";
+// S3 r12b (dev H002 on 8e80264f2: "ok thanks" after a search got a 520-character status recap, under the answer kind's bound):
+// a message that only acknowledges or thanks, and asks for nothing, is answered with one brief acknowledgement or one short
+// offer of a next step. Any question or ask in it makes it another kind.
+const ACK_WORD = String.raw`(?:ok(?:ay)?|k|kk|cool|great|perfect|awesome|nice|sweet|good|alright|all right|got it|gotcha|understood|noted|sounds good|sounds great|will do|fair enough|makes sense|amazing|lovely|wonderful|excellent|thanks?|thank you|thx|ty|tysm|cheers|appreciate it|much appreciated|that helps|that's helpful|helpful)`;
+const ACK = new RegExp(String.raw`^(?:${ACK_WORD}(?:\s+(?:so much|a lot|a ton|very much|you|again|man|then|for that|for this|for the help|for your help))*[\s,.!]*)+$`);
+export const ackOnly = (message: string): boolean => String(message ?? "").length <= 80 && ACK.test(lc(message).replace(/[’]/g, "'").replace(/[\p{Emoji_Presentation}]/gu, " ").trim());
+// S3 r12b review (PR #871): "ok", "sounds good", "perfect" after Trainee's own question ("Want me to also search Chicago?", code's
+// restore question) answer it: they accept, and are not only acknowledging. A thanks in it ("ok thanks") is still a thanks.
+const THANKS = /\b(?:thanks?|thank you|thx|ty|tysm|cheers|appreciate it|much appreciated)\b/;
+// Delta review of 91bc41ca6: a question ends the message when only a short tail follows it ("Want me to apply? (reply yes)", "Sound
+// good? 🙂"), and an ask to reply yes or no is a question however it ends (code's restoreQuestion ends "... or no to leave it set aside.").
+const ASKED_LAST = /\?[^?\n]{0,60}$/;
+const REPLY_YES = /\breply\s+(?:with\s+)?["“'‘]?(?:yes|no)\b/i;
+function acceptsAsked(t: string, history?: Msg[]): boolean {
+  if (!history?.length || THANKS.test(t)) return false;
+  // The message just before this one (history may end with this message itself).
+  const h = history.filter((m) => (m?.role === "user" || m?.role === "assistant") && typeof m.content === "string");
+  if (h.length && h[h.length - 1].role === "user" && lc(h[h.length - 1].content).trim() === t.trim()) h.pop();
+  const last = h[h.length - 1];
+  if (!last || last.role !== "assistant") return false;
+  const para = String(last.content).trim().split(/\n\s*\n/).pop() ?? "";
+  return ASKED_LAST.test(para) || REPLY_YES.test(para);
+}
 const DRAFT = /\b(?:draft|write|rewrite|redo|make|shorten|tighten)\b[^.?!]{0,60}\b(?:message|email|e-mail|note|dm|text|reply|letter|intro(?:duction)?|follow[- ]?up|thank[- ]you|ask|draft|it|that|one)\b|\b(?:cold|referral|outreach|follow[- ]?up|thank[- ]you)\s+(?:message|email|note|dm|draft)\b|\b(?:shorter|less formal|more casual)\b/;
 const SHORTER = /\b(?:shorter|way short|less formal|more casual|keep it (?:casual|short|brief)|brief(?:er)?|one[- ]liner)\b/;
 const QUESTION_ASK = /\b(?:quiz|drill)\s+me\b|\bask me\b[^.?!]{0,80}\b(?:question|about a time)\b|\b(?:mock|behavioral|technical|coding)\s+(?:round|question|interview)\b[^.?!]{0,40}\bask\b/;
@@ -84,10 +107,13 @@ const EVERYTHING = /\b(?:everything|all you (?:know|remember)|like everything|fu
 // D-072 (item 11): `history` (optional) is this conversation: inside a practice session, an answer to the question Trainee asked is
 // reviewed in one paragraph (the "answer" kind) whatever its words look like (a three-step approach read as "everything", "i'd
 // make a map ..." read as a draft), and an ask for the next question ("ok next", "another, harder") is the question kind.
-export function replyKind(message: string, history?: Msg[]): ReplyKind {
+// `open.restoreAnswer`: code's restore question is open on this turn and the message is a plain answer to it (plainAnswer): never an
+// acknowledgement, whatever the history holds (restoreAnswerNote asks for one short sentence about what was done).
+export function replyKind(message: string, history?: Msg[], open?: { restoreAnswer?: string | null }): ReplyKind {
   const t = lc(message);
   if (history && (practiceAnswerOf(message, history) || roastOf(message, history))) return "answer";
   if (history && practiceNextOf(message, history)) return "question";
+  if (ackOnly(t) && !open?.restoreAnswer && !acceptsAsked(t, history)) return "ack";
   if (EVERYTHING.test(t)) return "everything";
   if (QUESTION_ASK.test(t) || practiceAskOf(t)) return "question"; // D-070: a practice question said any way
   if (DRAFT.test(t)) return "draft";
@@ -102,9 +128,10 @@ export const REPLY_LENGTH: Record<ReplyKind, { max: number; upper: number; aim: 
   recall: { max: 280, upper: 200, aim: "one or two sentences, about 100 to 200 characters: the answer and where it came from, with its link alone on the next line if there is one" },
   everything: { max: 1400, upper: 1200, aim: "about 900 to 1,200 characters; for research, the answer first and then each source link alone on its own line" },
   answer: { max: 600, upper: 500, aim: "one short paragraph of plain sentences, about 300 to 500 characters" },
+  ack: { max: 260, upper: 180, aim: "one brief acknowledgement, or one short offer of a next step, about 30 to 180 characters" },
 };
-export function replyLength(message: string, history?: Msg[]): { kind: ReplyKind; max: number; upper: number; aim: string } {
-  const kind = replyKind(message, history);
+export function replyLength(message: string, history?: Msg[], open?: { restoreAnswer?: string | null }): { kind: ReplyKind; max: number; upper: number; aim: string } {
+  const kind = replyKind(message, history, open);
   const base = REPLY_LENGTH[kind];
   return kind === "draft" && SHORTER.test(lc(message)) ? { kind, max: 400, upper: 200, aim: "the draft itself under about 200 characters, then one short line that it is theirs to send and nothing was sent" } : { kind, ...base };
 }
@@ -118,6 +145,9 @@ export const overLimit = (l: { upper: number }): number => Math.round(l.upper * 
 const DETAIL = /\b(?:detailed|in detail|in depth|in-depth|whole plan|full plan|step[- ]by[- ]step|long version)\b/;
 export const asksForDetail = (message: string): boolean => DETAIL.test(lc(message));
 export function lengthNote(l: { kind: ReplyKind; aim: string }): string {
+  // S3 r12b: an acknowledgement adds nothing to say back: no recap of what was searched, saved, sent or checked (code's own
+  // not-run and boundary lines are code's, added after the reply when a turn needs them).
+  if (l.kind === "ack") return `LENGTH OF THIS REPLY (a text message): ${l.aim}. They are only acknowledging: do not recap what was searched, saved, sent, applied for or checked, and make at most one short offer.`;
   return `LENGTH OF THIS REPLY (a text message): ${l.aim}. Keep every fact, caveat and statement of what was not sent, submitted or verified; cut repetition, lists and advice they did not ask for.`;
 }
 
@@ -334,6 +364,9 @@ export const TODO_CLAUSE = /\bi\s+(?:really\s+)?(?:(?:need|have|got|want|should|
 // G1/D-007 (C1): a question or request that states nothing about the person (or only a task for now, "I need to lock in") gives a
 // record write nothing to draw on, so add_profile_fact is not offered on that turn at all (D-065 refused it; now it is not tried).
 export function statesNothing(message: string): boolean {
+  // S3 r12b (dev H002 on 8e80264f2, both failing turns): "ok thanks" was answered by two refused add_profile_fact calls (the
+  // facts were not in what they said), whose not-run lines made the reply a status recap. A bare acknowledgement states nothing.
+  if (ackOnly(message)) return true;
   const s = statementsOf(message);
   if (!s.asking) return false;
   return s.stated.split(/\.\s+/).map((c) => c.trim()).filter(Boolean).every((c) => TODO_CLAUSE.test(c.toLowerCase()));

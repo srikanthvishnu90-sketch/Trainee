@@ -117,8 +117,19 @@ edge_tests=(
   tests/edge/model-calls.test.ts
   tests/edge/model-errors.test.ts
   tests/edge/agent-guards.test.ts
+  tests/edge/s3-r12-fixes.test.ts
+  tests/edge/s3-r12c-h022.test.ts
+  tests/edge/s3-r12c-h013.test.ts
+  tests/edge/s3-r12c-h015.test.ts
+  tests/edge/s3-r12c-review-871.test.ts
+  tests/edge/s3-r12e.test.ts
+  tests/edge/s3-r12f.test.ts
+  tests/edge/s3-r12g.test.ts
+  tests/edge/eval-support-judge.test.ts
   tests/edge/conversation-hardening.test.ts
   tests/edge/career-ingest.test.ts
+  tests/edge/career-r13-planform.test.ts
+  tests/edge/career-r13-review-892.test.ts
   tests/edge/career-ingest-scale.test.ts
   tests/edge/career-ingest-bounded.test.ts
   tests/edge/career-alerts.test.ts
@@ -139,6 +150,7 @@ edge_tests=(
   tests/edge/fact-quarantine.test.ts
   tests/edge/reply-rubric.test.ts
   tests/edge/research-reply.test.ts
+  tests/edge/r13-tailor-batch.test.ts
 )
 
 portable_test_paths() {

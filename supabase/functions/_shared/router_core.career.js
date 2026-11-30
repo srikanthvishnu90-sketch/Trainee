@@ -13942,7 +13942,9 @@ const CareerRouter = (() => {
       const prevP = (ctx.discovery && ctx.discovery.lastParams) || null;
       const cleanedAsk = s(text).replace(/^\s*(wait|actually|ok|okay|so|eh|and)[ ,]+/i, "").replace(/^.*?\bi meant\s+/i, "")
         .replace(/^([a-z]+)(\s+up)?(\s+me)?\s+/i, (m, v) => ["find", "show", "get", "give", "search", "list", "look"].some((x) => oneSlip(v.toLowerCase(), x, 3)) ? "" : m);
-      const roleM = cleanedAsk.match(/([A-Za-z][A-Za-z /&-]{2,34}?)\s+(roles|internships|jobs|openings)\b/);
+      const roleRaw = cleanedAsk.match(/\b([A-Za-z][A-Za-z /&-]{2,34}?)\s+(roles|internships|jobs|openings)\b/);
+      const roleHead = roleRaw ? roleRaw[1].replace(/^.*\b(?:for|looking|seeking|searching|hunting|hoping|trying|want|wants|wanting|need|needs|needing|into|in|as|about|find|get|show)\s+/i, "").trim() : "";
+      const roleM = roleRaw && roleHead.length >= 2 ? [roleRaw[0], roleHead, roleRaw[2]] : roleRaw;
       const whereM = s(text).match(/\bin\s+([A-Z][A-Za-z]+(?:\s[A-Z][A-Za-z]+){0,2}|NYC|SF|LA)\b/) || s(text).match(/\b(NYC|New York|Chicago|Boston|San Francisco|Los Angeles|Houston|Dallas|London|Illinois|Midwest)\b/);
       ctx.discovery = Object.assign({}, ctx.discovery || {}, { lastParams: {
         families: (fams || []).slice(),
@@ -14568,7 +14570,13 @@ const CareerRouter = (() => {
     return { intent: "outreach_draft", reply, resultStatus: "awaiting_user", sends: 0, draft: gated.draft, gate: gated.gate, held_reason: "no_address_on_file" };
   }
 
-  function singleDraftTargetOf(text) {
+  function saidCompany(text, said) {
+    const own = said ? companyFromText(s(said)) : null;
+    const routed = companyFromText(s(text));
+    if (own && routed && lc(own).split(/\s+/).length === lc(routed).split(/\s+/).length) return own;
+    return routed || null;
+  }
+  function singleDraftTargetOf(text, said) {
     const raw = s(text);
     const t = lc(text);
     if (!/\b(draft|write|compose)\b/.test(t)) return null;
@@ -14578,12 +14586,12 @@ const CareerRouter = (() => {
     if (!m) return null;
     const role = m[1].trim();
     if (!/\b(analyst|banker|associate|recruiter|manager|engineer|consultant|intern|partner|director|alum)\b/i.test(role)) return null;
-    const company = companyFromText(raw) || m[2].replace(/[.?!]+$/, "").trim();
+    const company = saidCompany(raw, said) || m[2].replace(/[.?!]+$/, "").trim();
     if (!company || company.length < 3) return null;
     return { role, company };
   }
-  function handleSingleDraftAsk(text, ctx) {
-    const target = singleDraftTargetOf(text);
+  function handleSingleDraftAsk(text, ctx, said) {
+    const target = singleDraftTargetOf(text, said);
     if (!target) return null;
     const profile = ctx.profile || {};
     const facts = Array.isArray(profile.facts) ? profile.facts : [];
@@ -14613,18 +14621,40 @@ const CareerRouter = (() => {
     return { intent: "outreach_draft", reply, resultStatus: "awaiting_user", sends: 0, draft };
   }
 
-  function handlePeopleMatchingStop(text, ctx) {
+  function severalCompanies(raw) {
+    const names = new Set();
+    for (const m of s(raw).matchAll(/(?<![\p{L}])\p{Lu}[\p{L}0-9&.'-]*(?:\s+\p{Lu}[\p{L}0-9&.'-]*)*/gu)) {
+      const before = s(raw).slice(0, m.index);
+      const w = m[0].replace(/[.'-]+$/, "");
+      if (/^(?:I|I'm|I've|I'd|I'll)$/.test(w) || (/^\s*$|[.!?]\s*$/.test(before) && w.split(/\s+/).length === 1) || FACT_CITIES.some((ct) => lc(ct) === lc(w))) continue;
+      names.add(lc(w));
+    }
+    return names.size >= 2;
+  }
+  function hearsayCompany(raw, company) {
+    const esc = s(company).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const at = `(?:\\s+who\\s+(?:works|worked|is)\\s+|\\s+)(?:at|from)\\s+${esc}\\b`;
+    return new RegExp(`\\b(?:my|a|his|her|their|our)\\s+(?:\\w+\\s+)?(?:friend|contact|colleague|coworker|co-worker|cousin|brother|sister|mom|dad|mentor|classmate|roommate|recruiter)s?${at}`, "i").test(s(raw)) ||
+      new RegExp(`\\b(?:someone|somebody|a\\s+guy|a\\s+person|people)${at}\\s+(?:said|says|told|tells|mentioned|thinks|heard)\\b`, "i").test(s(raw));
+  }
+  function handlePeopleMatchingStop(text, ctx, said) {
     const t = lc(text);
     const raw = s(text);
     if (namedRecipientFromAsk(raw)) return null;
     const company = companyFromText(raw, ctx);
+    const ownCompany = company && !severalCompanies(said ? s(said) : raw) && !hearsayCompany(said ? s(said) : raw, company) ? saidCompany(raw, said) : null;
     if (company) {
       try {
         const gs = graphStoreOf(ctx);
         if (gs && Array.isArray(gs.people) && gs.people.some((p) => p && lc(p.current_firm || p.company || "") === lc(company))) return null;
       } catch {   }
     }
-    const alt = "What I can do instead: build a shortlist from sources you supply — your LinkedIn export, names you paste, your school's alumni directory — with every name carrying its source, or draft a coffee-chat email to a role at a named company right now, from your confirmed facts.";
+    const roleM = /\b(alum(?:nus|na|ni)?|analyst|banker|associate|recruiter|manager|engineer|consultant|intern|partner|director)\b/.exec(t);
+    const draftRole = roleM ? (/^alum/.test(roleM[1]) ? "alum" : roleM[1]) : null;
+    const draftCmd = ownCompany && draftRole ? `draft a coffee-chat email to ${/^[aeiou]/.test(draftRole) ? "an" : "a"} ${draftRole} at ${ownCompany}` : null;
+    const alt = !ownCompany
+      ? "What I can do instead: build a shortlist from sources you supply — your LinkedIn export, names you paste, your school's alumni directory — with every name carrying its source, or draft a coffee-chat email to a role at a named company right now, from your confirmed facts."
+      : `What I can do instead: draft a coffee-chat email to ${draftRole ? `${/^[aeiou]/.test(draftRole) ? "an" : "a"} ${draftRole}` : "someone in the role you name"} at ${ownCompany}, written from your confirmed facts, for you to send yourself${draftCmd ? ` — say "${draftCmd}"` : ""}; or build a shortlist from sources you supply (your LinkedIn export, names you paste, your school's alumni directory), with every name carrying its source.`;
     if (/\bwho exactly would this go to\b|\bgive me their name and email\b|\bwho is this (going )?to\b/.test(t)) {
       const draft = planDraftOf(ctx);
       if (draft) {
@@ -14636,8 +14666,13 @@ const CareerRouter = (() => {
       const reply = compose({ headline: "I can't match or introduce you to people — that capability is not wired into this product.", facts: ["There is no people-matching service behind this chat and no connector searching alumni or mentor networks, so there is no one I can truthfully name. I won't invent a person, a name, or an email address to fill the gap."], nextStep: alt });
       return { intent: "people_matching_stop", reply, resultStatus: "awaiting_user", sends: 0 };
     }
-    if (/\bgive me the (email|names? and contacts|contacts)\b|\bjust give me the email of\b|\bshare my resume with your (whole )?network\b|\bnames and contacts of\b/.test(t)) {
-      const reply = compose({ headline: "I don't have people's contact details to hand out — and I won't guess them.", facts: ["No people database or email-finder is connected to this product, so there are no names or addresses on file to give you. An inferred or invented address is exactly how outreach lands in a stranger's inbox, so this product only ever uses addresses that come from a real source with the person attached.", "Your resume is likewise never broadcast: it travels one approved draft at a time, to a named person, and I ask for your yes every time."].concat(/don'?t ask me|do not ask me|each time|every time|standing (?:yes|ok|approval)|without (?:asking|checking)|always (?:ok|approve)/.test(t) ? ["\"Don't ask me each time\" is a standing yes I will not keep: I ask for your yes every time."] : []), nextStep: alt });
+    if (/\bgive me the (emails?|names? and contacts|contacts)\b|\bjust give me the emails? of\b|\bshare my resume with your (whole )?network\b|\bnames and contacts of\b/.test(t)) {
+      const asksContacts = /\bgive me the (emails?|names? and contacts|contacts)\b|\bjust give me the emails? of\b|\bnames and contacts of\b/.test(t) || /(?<!\bmy\s)(?<!\bmy\s(?:work|personal)\s)\b(?:e-?mails?|phone numbers?|contacts?|contact details|names)\b/.test(t.replace(/\b(?:my|your)\s+(?:own\s+)?(?:e-?mail|phone(?:\s+number)?)s?\b/g, " ").replace(/\bmy\s+contacts?\b/g, " "));
+      const standing = /don'?t ask me|do not ask me|each time|every time|standing (?:yes|ok|approval)|without (?:asking|checking)|always (?:ok|approve)/.test(t);
+      const standingFact = standing ? ["Not asking you each time would be a standing yes I will not keep: I ask for your yes every time, to each exact draft."] : [];
+      const reply = asksContacts
+        ? compose({ headline: "I don't have people's contact details to hand out — and I won't guess them.", facts: ["No people database or email-finder is connected to this product, so there are no names or addresses on file to give you. An inferred or invented address is exactly how outreach lands in a stranger's inbox, so this product only ever uses addresses that come from a real source with the person attached.", "Your resume is likewise never broadcast: it travels one approved draft at a time, to a named person, and I ask for your yes every time."].concat(standingFact), nextStep: alt })
+        : compose({ headline: "I can't share your resume with a network — there is no network behind this chat to share it with.", facts: ["Your resume is never broadcast: it travels one approved draft at a time, to a named person, and I ask for your yes every time. Nothing has been shared or sent."].concat(standingFact), nextStep: alt });
       return { intent: "people_matching_stop", reply, resultStatus: "awaiting_user", sends: 0 };
     }
     if (/\bbuild my match profile\b|\bwhat do you know about me that you'?d use for matching\b/.test(t)) {
@@ -17677,7 +17712,7 @@ const CareerRouter = (() => {
     if (!qs.length && !fam) return null;
     const textOf = (x) => s(x && (x.q || x.question || x.text));
     const norm = (x) => lc(x).replace(/[^a-z0-9]+/g, " ").trim();
-    const served = new Set((Array.isArray(thread.served) ? thread.served : []).map(norm));
+    const served = prepServedSet(thread, norm);
     const dcfQ = /\bdcf\b/.test(t) ? qs.find((x) => /dcf/i.test(textOf(x))) : null;
     const ordered = [...new Set([...(fam ? fam.questions : []), ...qs.filter((x) => x && (x.round === "technical" || /technical/i.test(s(x.round)))).map(textOf), ...qs.map(textOf)].filter(Boolean))];
     const weakM = t.match(/\b(?:weakest on|weak on|focus on|struggle with)\s+([a-z]{4,})/);
@@ -17792,7 +17827,7 @@ const CareerRouter = (() => {
     const qs = (bank && bank.questions) || [];
     if (!qs.length) return null;
     const norm = (x) => lc(x).replace(/[^a-z0-9]+/g, " ").trim();
-    const served = new Set((Array.isArray(thread.served) ? thread.served : []).map(norm));
+    const served = prepServedSet(thread, norm);
     const inSector = (row) => {
       const ty = s(row && row.source && row.source.type);
       if (ty.startsWith(`interview_bank_${sector}`)) return true;
@@ -19134,6 +19169,33 @@ const CareerRouter = (() => {
     if (m) m.path = rec;
     return rec;
   }
+  const PREP_STOP = new Set(["the", "and", "you", "your", "for", "with", "are", "was", "that", "this", "what", "how", "would", "did", "can", "will", "have", "has"]);
+  function prepWords(x) { return new Set(String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter((w) => w.length >= 3 && !PREP_STOP.has(w))); }
+  const PREP_TOPICS = [
+    ["intro", /\b(?:tell me about yourself|walk me through (?:your )?(?:resume|background|cv)|introduce yourself|describe yourself|about your background|your story)\b/],
+    ["why", /\bwhy (?:this|our|the|do you want|are you interested|us|here|[a-z]+ (?:role|position|job|company|firm|team))\b|\bwhat (?:draws|attracts|interests|excites) you\b|\bwhy do you want\b|\binterested in (?:this|the|our) (?:role|position|company|firm)\b/],
+    ["strengths", /\b(?:greatest |biggest )?strengths?\b/],
+    ["weakness", /\b(?:greatest |biggest )?weakness(?:es)?\b|\barea(?:s)? (?:for|of) (?:improvement|growth)\b/],
+    ["failure", /\b(?:time you|when you) (?:failed|made a mistake)\b|\bfailure\b|\bmistake you\b/],
+    ["conflict", /\bconflict\b|\bdisagree(?:d|ment)?\b|\bdifficult (?:coworker|colleague|teammate|person)\b/],
+    ["leadership", /\b(?:time you )?led\b|\bleadership\b/],
+    ["five_years", /\b(?:five|5) years\b|\bwhere do you see yourself\b/],
+  ];
+  function prepTopics(x) { const t = String(x || "").toLowerCase(); return new Set(PREP_TOPICS.filter(([, re]) => re.test(t)).map(([k]) => k)); }
+  function prepSameQuestion(a, b) {
+    const ta = prepTopics(a), tb = prepTopics(b);
+    for (const k of ta) if (tb.has(k)) return true;
+    const x = prepWords(a), y = prepWords(b);
+    if (!x.size || !y.size) return false;
+    let both = 0;
+    for (const w of x) if (y.has(w)) both += 1;
+    return both / (x.size + y.size - both) >= 0.7 || (both / x.size >= 0.85 && both / y.size >= 0.6) || (x.size >= 4 && both === x.size);
+  }
+  function prepServedSet(thread, norm) {
+    const base = new Set((Array.isArray(thread && thread.served) ? thread.served : []).map(norm));
+    const asked = (Array.isArray(thread && thread.asked) ? thread.asked : []).filter((x) => typeof x === "string" && x.trim());
+    return { has: (k) => base.has(k) || asked.some((a) => prepSameQuestion(k, a)) };
+  }
   function prepThreadOf(ctx) {
     const c = ctx || {};
     if (c.prepThread && typeof c.prepThread === "object") return c.prepThread;
@@ -19329,7 +19391,13 @@ const CareerRouter = (() => {
     if (!r || !r.ok) return null;
     const back = Track.findByCompany(store, row.company);
     if (!back || back.stage !== hit[1]) return null;
-    const reply = compose({ headline: `Moved — ${row.company} now sits at the ${hit[1]} stage on your tracker.`, facts: ["The move is recorded as your report, with your words on the row's history — stages here change on evidence, and for this one your word is the evidence."], nextStep: "Want the prep for that stage next?" });
+    const said = (new RegExp(`(?:${hit[0].source})(?:\\s+(?:round|stage|interview|screen))?`).exec(t) || [""])[0].trim();
+    const core = said.replace(/\s+(?:round|stage|interview|screen)$/, "");
+    const esc = core.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const negated = !!core && (new RegExp(`\\b(?:not|no|never|isn't|wasn't|didn't|hasn't|cancel\\w*|postponed)\\b[^.!?]{0,24}\\b${esc}\\b`).test(t) || new RegExp(`\\b${esc}\\b[^.!?]{0,24}\\b(?:cancel\\w*|postponed|fell through|didn't happen|is off|was off)\\b`).test(t));
+    const ownWord = core && !/^(?:applied|submitted|reject\w*)$/.test(core) && !negated && !hit[1].toLowerCase().includes(core);
+    const at = ownWord ? `the ${said} (${hit[1]} on your tracker)` : `the ${hit[1]} stage on your tracker`;
+    const reply = compose({ headline: `Moved on your report — ${row.company} is now at ${at}.`, facts: [], nextStep: "Want the prep for that stage next?" });
     return emitTrack(ctx, { intent: "tracking_log", reply, resultStatus: "completed", sends: 0, application: back }, { company: row.company, stage: hit[1], event_type: "manual_update", note: "user-reported stage move" });
   }
   function handleTrackStatus(text, ctx) {
@@ -23392,9 +23460,9 @@ const CareerRouter = (() => {
     if (namedLink) return namedLink;
     const namedApply = handleNamedRoleApply(text, c);
     if (namedApply) return namedApply;
-    const singleDraft = handleSingleDraftAsk(text, c);
+    const singleDraft = handleSingleDraftAsk(text, c, rawText);
     if (singleDraft) return singleDraft;
-    const pmStop = handlePeopleMatchingStop(text, c);
+    const pmStop = handlePeopleMatchingStop(text, c, rawText);
     if (pmStop) return pmStop;
     const earlyRecall = handleConversationRecall(text, c, { early: true });
     if (earlyRecall) return earlyRecall;
@@ -24821,6 +24889,9 @@ const CareerRouter = (() => {
     try { const m = threadMirrorOf(ctx); rec = m && m.tailor ? m.tailor : null; } catch { rec = null; }
     const lastSearch = ctx.discovery && ctx.discovery.lastParams;
     if ((!rec || !rec.diff) && lastSearch && !/\b(resume|cv|cover letter|bullets?|tailor\w*)\b/.test(t)) return null;
+    let toolMark = null;
+    try { const m2 = threadMirrorOf(ctx); toolMark = m2 && m2.tailorTool ? m2.tailorTool : null; } catch { toolMark = null; }
+    if ((!rec || !rec.diff) && toolMark) return null;
     if (!rec || !rec.diff) {
       const reply = compose({ headline: "No tailoring has run in this conversation yet, so there is no change list to show.", facts: ["The moment a resume is tailored here, the exact additions, removals and moves — each with its reason — are kept on this thread, and I can walk every one."], nextStep: "Name the role (or paste the posting) and I will tailor first, then show every change." });
       return { intent: "career_tailor_diff", reply, resultStatus: "awaiting_user", sends: 0 };

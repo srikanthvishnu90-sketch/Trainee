@@ -27,7 +27,7 @@ import { careerHandler, SUPABASE_URL, supabaseParity } from "../flow/handler.ts"
 import { CareerRender } from "../../supabase/functions/_shared/router_core.career.js";
 import { questionsToStore } from "../../workers/career-browser/ask-once.ts";
 import { leaks, type Poison, rng } from "./scenarios/tailoring-r2-generator.ts";
-import { askedPart } from "../helpers/one_question.ts";
+import { numberedQuestions } from "../helpers/one_question.ts";
 import { anthropicWire } from "./helpers/anthropic_wire.ts";
 
 const CI = Deno.env.get("CI") === "true";
@@ -244,29 +244,32 @@ Deno.test({
               values ('${who}', '${sq(String(q.key))}', '${sq(String(q.kind))}', '${sq(String(q.label))}', '${sq(String(q.type))}', '${sq(JSON.stringify(q.options))}', array['${sq(res.posting)}'], '${sq(String(q.company))}')`);
           }
           const tag = `ask #${k}`;
-          // One question per message (review of #360): the first is shown; "skip" moves to the next.
+          // Architect amendment (D-093, owner 2026-11-16, "All at once"): all the open questions in ONE numbered message, each
+          // once; "draft N" by the number of a question that is not a written answer; odd scenarios answer the second question by
+          // its number instead of reaching it with "skip". Was: one question per message ("Question 1 of N"), "skip" to the next.
           const list = await chat.say("what do you need from me");
           count("ask turns");
-          const first = qs.find((q) => list.reply.includes(q.label));
-          if (!first || !new RegExp(`Question 1 of ${qs.length} `).test(list.reply) || qs.filter((q) => list.reply.includes(q.label)).length !== 1) {
-            failures.push(`${tag}: not one question of ${qs.length}: ${list.reply.slice(0, 300)}`); continue;
+          const listed = numberedQuestions(list.reply);
+          if (!new RegExp(`^${qs.length} questions only you can answer`).test(list.reply) || listed.length !== qs.length || qs.some((q) => listed.filter(([, l]) => l.includes(q.label)).length !== 1)) {
+            failures.push(`${tag}: not all ${qs.length} questions, once each, in one message: ${list.reply.slice(0, 300)}`); continue;
           }
+          const first = qs.find((q) => listed[0][1].includes(q.label))!;
           // "draft 1" on a question that is not a written answer: no model call, nothing saved.
           const before = calls.essay;
-          const d = await chat.say("draft 1");
+          const d = await chat.say(`draft ${listed[0][0]}`);
           count("ask turns");
           if (calls.essay !== before) failures.push(`${tag}: "draft 1" (${first.label}) called the model`);
           if (!/isn't a written answer/.test(d.reply)) failures.push(`${tag}: "draft 1" (${first.label}) -> ${d.reply.slice(0, 200)}`);
           if (await answerOf(who)) failures.push(`${tag}: "draft 1" saved an answer`);
-          // A typed answer is saved as typed; a secret never. Odd scenarios answer the second question, after a "skip".
-          let shown = await chat.say("what do you need from me");
+          // A typed answer is saved as typed; a secret never. Odd scenarios answer the second question.
+          const shown = await chat.say("what do you need from me");
           count("ask turns");
-          if (k % 2 === 1) { shown = await chat.say("skip"); count("ask turns"); }
-          const asked = qs.filter((q) => askedPart(shown.reply).includes(q.label));
-          if (asked.length !== 1) { failures.push(`${tag}: not one question shown: ${shown.reply.slice(0, 300)}`); continue; }
+          const pick = k % 2 === 1 ? 2 : 1, target = numberedQuestions(shown.reply).find(([n]) => n === pick);
+          const asked = target ? qs.filter((q) => target[1].includes(q.label)) : [];
+          if (asked.length !== 1) { failures.push(`${tag}: question ${pick} not shown: ${shown.reply.slice(0, 300)}`); continue; }
           const label = asked[0].label;
           const typed = k % 4 === 3 ? "my ssn is 219-09-9999" : TYPED[qs.findIndex((q) => q.label === label)];
-          const a = await chat.say(typed);
+          const a = await chat.say(`${pick} ${typed}`);
           count("ask turns");
           const key = asked[0].key;
           const got = await answerOf(who, key);

@@ -66,6 +66,8 @@ const CareerTurnReader = (() => {
   const FIELDS = "data analytics software product marketing finance financial accounting sales operations ops design ux ui research business engineering consulting banking investment legal hr people recruiting security cybersecurity cyber cloud backend frontend full-stack fullstack stack mobile web ios android ml ai machine learning science healthcare health nursing clinical medical education teaching supply chain logistics policy government nonprofit communications comms pr media content social brand growth customer success support network systems database quant quantitative actuarial economics statistics biotech biology chemistry environmental energy civil mechanical electrical chemical aerospace game games gaming video film music art fashion retail hospitality insurance tax audit risk compliance strategy venture equity hedge fund bi gis embedded hardware robotics automation devops platform infrastructure reliability qa quality manufacturing warehouse construction project program account office executive administrative library lab laboratory pharmacy dental veterinary fitness wellness restaurant food coffee junior senior entry staff principal chief head vp associate graduate contract freelance part-time full-time ii iii".split(" ");
   const TITLE = new Set([...HEADS, ...FIELDS]);
   const HEAD_SUFFIX = /^[a-z]{4,}(?:ist|ian|ologist)s?$/;
+  // The limit words a search reads ("fully remoet, potsed in the lasst week" is remote, posted).
+  const LIMIT_WORDS = ["remote", "posted", "hybrid", "onsite"];
   const JOB_NOUNS = ["jobs", "roles", "internships", "openings", "positions", "postings"];
   // Chat and function words: never part of a role.
   const NON_TITLE = new Set(("a an the and or but so if then than to too of for in on at by with about from into over under up down out off around near " +
@@ -80,7 +82,7 @@ const CareerTurnReader = (() => {
   // Real words one slip from a title word, never "corrected" into it ("contact" is not "contract", "earning" not "learning").
   const REAL = new Set(("rules rolls roses robes poles holes moles date dated dates analyse analyses resign resigned purse curse horse teaches waiter trades traded banner bunker banked " +
     "drives driven couch broken admit earning earnings wealth grand detail details passion rental mental contact contacts trained founded produced planned " +
-    "planter tested reported layer layers served serves welded").split(" "));
+    "planter tested reported layer layers served serves welded remove removed pasted poster posters").split(" "));
   function dl1(a, b) { // optimal string alignment distance <= 1
     if (a === b) return true;
     const la = a.length, lb = b.length;
@@ -91,10 +93,11 @@ const CareerTurnReader = (() => {
   }
   // The words a slip is corrected to: job nouns, title heads and the long field words. Short field words are everyday words too
   // ("games", "media", "sales"), so a word one slip from them ("names") is never read as one.
-  const VOCAB = [...HEADS, ...HEADS.map((h) => `${h}s`), ...FIELDS.filter((f) => f.length >= 7), ...JOB_NOUNS, ...JOB_NOUNS.map((n) => n.slice(0, -1))].filter((w) => w.length >= 6); // "looks" is not "cooks"
+  const VOCAB = [...HEADS, ...HEADS.map((h) => `${h}s`), ...FIELDS.filter((f) => f.length >= 7), ...JOB_NOUNS, ...JOB_NOUNS.map((n) => n.slice(0, -1)), ...LIMIT_WORDS].filter((w) => w.length >= 6); // "looks" is not "cooks"
   function fixWord(w) {
     const lw = w.toLowerCase();
     // An inflected word ("trained", "listed", "hiring") is an English word, never a slip of a title.
+    if (lw.length >= 5 && !REAL.has(lw) && !LIMIT_WORDS.includes(lw)) { const lim = LIMIT_WORDS.find((v) => dl1(lw, v)); if (lim) return lim; }
     if (lw.length < 5 || TITLE.has(lw) || NON_TITLE.has(lw) || REAL.has(lw) || VOCAB.includes(lw) || /(?:ed|ing|ly)$/.test(lw)) return w;
     let hit = null;
     for (const v of VOCAB) if (dl1(lw, v)) { if (hit && hit !== v) return w; hit = v; }

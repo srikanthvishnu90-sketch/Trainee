@@ -30,7 +30,7 @@ import { workdayUrl } from "./workday_posting.ts"; // D-062
 import { type CanSubmit, capabilitiesOf, rankBySubmit, submitLabel } from "./submit_capability.ts";
 import { hasLimits, type Limits, limitsLine, outsideLimits, REASON_WORDS, type Reason, searchTextOf, statedBand, statedPay } from "./posting_constraints.ts";
 import { CareerPool } from "./career_pool.js";
-import { CareerProfile } from "./router_core.career.js";
+import { CareerProfile, CareerTurnReader } from "./router_core.career.js";
 import { addStanding, type MemoryStore, type Standing } from "./agent/memory.ts";
 
 // ------------------------------------------------------------------------------------------------ the scale (ONE place)
@@ -467,7 +467,8 @@ const whereOf = (ask: SearchAsk) => { const p = placesLine(ask); return /^remote
 // MIRROR-1000: the limits a person stated that no posting field is read for here (freshness, arrangement, hours, size, start),
 // named back in their kind, so an empty answer shows they were heard and not silently dropped.
 export function statedNotesOf(message: string): string[] {
-  const t = String(message ?? "").toLowerCase(), out: string[] = [];
+  // SLOP-B1: read on the turn reader's copy, so a slip ("potsed") is the limit it names.
+  const t = String(CareerTurnReader.clean(String(message ?? ""))).toLowerCase(), out: string[] = [];
   if (/\bposted\b|\bfresh postings?\b|\bnew(?:est)? postings?\b/.test(t)) out.push("when it was posted");
   if (/\bhybrid\b|\bonsite\b|\bon-site\b|\boffice days?\b|\bin[- ]office\b/.test(t)) out.push("hybrid or office days");
   if (/\bpart[- ]time\b|\bhours (?:a|per) week\b|\bevenings?\b|\bweekends?\b/.test(t)) out.push("hours");

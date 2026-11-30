@@ -367,11 +367,23 @@ export function applyManyAsk(message: string): ManyAsk | null {
   // called "from that list": the referent words are dropped before anything is read as a role.
   // R13: a second ask after the count (", and tell my references ...") is never read as the role to search for.
   if (m && /^\s*(?:,|;|\band\b|\bthen\b|\balso\b)/.test(m[2])) return null;
+  // R13 (review of #890 follow-up): "the top 3 of them except google": words after the list referent are never dropped. They
+  // are not a search either: the turn says them back and queues nothing (messyManyTurn reads the exclusion first).
+  if (m && /^(?:of\s+)?(?:them|these|those|em)\b/.test(m[2].trim())) {
+    const tail = m[2].trim().replace(/^(?:of\s+)?(?:them|these|those|em)\b/, "").replace(/^[\s,]+/, "").replace(/\s*(?:please|now|thanks|thank you)$/, "").trim();
+    return tail ? { kind: "all", unreadList: tail } : { kind: "first", n: numOf(m[1]) };
+  }
   if (m) { const what = manyWhatOf(m[2].replace(LIST_REFERENT, "").trim()); return what ? { kind: "first", n: numOf(m[1]), what } : { kind: "first", n: numOf(m[1]) }; }
   // A bare count of the listed postings ("3 roles", "2 of them"). A count with a role family in it ("15 software
   // engineering intern roles") is the broad ask, the batch delegation's (career_batch_apply), never this turn's.
   m = after.match(/^(?:all\s+)?(\d{1,3}|two|three|four|five|six|seven|eight|nine|ten)\s+(?:roles?|jobs?|postings?|positions?|internships?|openings?|of (?:them|these|those))\b/);
-  if (m) return { kind: "first", n: numOf(m[1]) };
+  if (m) {
+    // R13 (review of #890 follow-up): "all 8 of them except google", "3 of them except google": the rest of the message is never
+    // dropped; said back, nothing queued here (messyManyTurn reads the exclusion before this turn).
+    const tail = after.slice(m[0].length).replace(/^[\s,]+/, "").replace(/\s*(?:please|now|thanks|thank you)$/, "").trim();
+    if (tail && /\bof (?:them|these|those)\b/.test(m[0])) return { kind: "all", unreadList: tail };
+    return { kind: "first", n: numOf(m[1]) };
+  }
   // D-092 (owner, 2026-11-16): a count with a role ("apply to 50 data roles", "apply to 15 software engineering intern roles
   // in Chicago") is the searched first-N ask, as "the top N <role>" is; before, it was the router's batch delegation
   // (career_batch_apply), which listed other roles and readied none (eval MA02).

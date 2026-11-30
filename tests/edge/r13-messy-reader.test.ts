@@ -35,3 +35,11 @@ Deno.test("the restatement names every exclusion it applied", () => {
     assert(exclusionsOf(r).length >= 1, m);
   }
 });
+
+Deno.test("a reason given with the ask is never the role or a place; the count is kept", () => {
+  for (const m of ["apply to 20 da jobs in chicago bc my lease starts in jan", "apply to 20 da jobs bc my lease starts in jan"]) {
+    const r = readMassAsk(m)!;
+    eq([r.n, r.role, r.unread], [20, "data analyst jobs", ["bc my lease starts in jan"]], `${m}: ${JSON.stringify(r)}`);
+    assert(!r.places.some((p) => /jan|lease/.test(p.key)), m);
+  }
+});

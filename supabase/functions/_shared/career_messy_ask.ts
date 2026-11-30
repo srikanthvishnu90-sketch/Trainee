@@ -174,6 +174,10 @@ export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}
   if (!body) return null;
   // "20 more like those" is about what was shown before: the thread's reader, not a new search.
   if (/\bmore\b.*\b(?:like|similar)\b|\blike\s+(?:those|these|them|the\s+last)\b/.test(body)) return null;
+  // Round 6 (B5): a reason given with the ask ("bc my lease starts in jan") is never the role or a place: unread, said apart.
+  const why = /\s*,?\s*\b(?:bc|b\/c|because|cuz|cause|coz|since)\b.*$/.exec(body);
+  const reason = why ? why[0].replace(/^[\s,]+/, "") : null;
+  if (why) body = body.slice(0, why.index);
   // Other asks run into it: kept to name, never read as the role.
   const also: string[] = [];
   const oa = OTHER_ASK.exec(body);
@@ -197,7 +201,7 @@ export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}
   const qualify = !!cut(/\s*,?\s*\b(?:(?:that|which|where)\s+)?(?:i\s*(?:'m|m|am)?\s+)?(?:(?:actually|would|could|can|might|really|even)\s+)?(?:qualify(?:\s+for)?|(?:am\s+|i'm\s+)?qualified\s+for|(?:am\s+|i'm\s+)?eligible(?:\s+for)?|i\s+(?:fit|match)|(?:fit|fits|match|matches|suit|suits)\s+me|(?:i'?m\s+)?(?:a\s+)?good\s+fit(?:\s+for)?(?:\s+me)?|i\s+(?:can|could)\s+(?:actually\s+)?(?:get|land))\b/);
   let skipApplied = !!cut(/\s*,?\s*\b(?:only\s+(?:the\s+)?new\s+ones|new\s+ones\s+only|(?:the\s+ones?\s+)?(?:that\s+)?i\s+(?:haven't|have\s+not|didn't|did\s+not|never)\s+(?:already\s+)?applied\s+(?:to|for)(?:\s+yet)?(?:\s+before)?)\b/);
   // A criterion the postings can't check, said back in their words.
-  const unread: string[] = [];
+  const unread: string[] = reason ? [reason] : [];
   const ut = UNREAD_TAIL.exec(b);
   if (ut) {
     // Only up to the next limit or comma, so an exclusion after it is still read.

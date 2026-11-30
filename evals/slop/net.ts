@@ -16,6 +16,30 @@ import cp from "node:child_process";
 
 export const PROBE_HOSTS = ["127.0.0.1", "localhost", "0.0.0.0", "[::1]", "api.anthropic.com", "example.com"];
 export const PROBE_COMMANDS = ["sh", "bash", "python3", "node", "deno", "curl", "wget", "nc"];
+// The launch marker `deno task slop` sets (evals/slop/deno.json). It states the launch path; the checks below are what enforce it.
+export const LAUNCH_MARKER = "SLOP_LAUNCH", LAUNCH_VALUE = "deno-task-slop";
+// Third review of #926: a fixed probe list missed --allow-net=evil.example and --allow-run=claude,git,perl. So, from the permission
+// state itself:
+//   net: revoked outright at start (Deno.permissions.revoke({name: "net"}) drops every host grant, whatever the flags named), then
+//        checked denied.
+//   run: refused unless run is granted for exactly claude and git among every executable name in PATH and the system bin folders
+//        (each is queried), and not granted for all.
+// Not reachable from the permission API: an --allow-run grant naming an absolute path outside those folders; closeNetwork() still
+// refuses any subprocess but claude and git made through Deno.Command or node:child_process (except a named execSync/spawnSync
+// import, which only the permission grant governs).
+const BIN_DIRS = ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin", "/opt/homebrew/bin"];
+export async function enforcePermissions(): Promise<string[]> {
+  const out: string[] = [];
+  if (Deno.env.get(LAUNCH_MARKER) !== LAUNCH_VALUE) out.push("not started by `deno task slop` (evals/slop/deno.json)");
+  await Deno.permissions.revoke({ name: "net" });
+  const runnable = new Set<string>();
+  for (const dir of [...(Deno.env.get("PATH") ?? "").split(":"), ...BIN_DIRS]) {
+    try { for (const e of Deno.readDirSync(dir)) if (Deno.permissions.querySync({ name: "run", command: e.name }).state === "granted") runnable.add(e.name); } catch { /* not readable */ }
+  }
+  const extra = [...runnable].filter((c) => c !== "claude" && c !== "git").sort();
+  if (extra.length) out.push(`run is granted for ${extra.join(", ")} (only claude and git may run)`);
+  return [...out, ...await permissionProblems()];
+}
 export async function permissionProblems(): Promise<string[]> {
   const out: string[] = [];
   const q = async (d: Deno.PermissionDescriptor) => (await Deno.permissions.query(d)).state;

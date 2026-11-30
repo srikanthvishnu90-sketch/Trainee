@@ -70,17 +70,16 @@ export function draftLines(reply: string): Set<number> {
 }
 const noLinks = (r: string) => r.replace(new RegExp(`${SLOP_FILE_BASE}\\S*`, "g"), "");
 const unquote = (l: string) => l.replace(/[“"][^”"\n]{2,}[”"]/g, " ");
-// What the person reads from Trainee: the reply without its drafts. Quotes are kept ("I sent “your note”" is still a claim), except
-// words offered for the person to say: a line that is only a quote ("Track an application I already sent"), or a quote after
-// say / type / reply / text / tap / ask.
-const SAY_LINE = /^\s*(?:[-•*]\s*)?[“"][^”"\n]+[”"]\s*(?:\([^)\n]*\))?\s*[.,;]?\s*$/;
-const SAY_QUOTE = /\b(?:say|type|reply|text|tap|ask|send me|write)\s*:?\s*[“"][^”"\n]+[”"]/gi;
-// The lines under a "you could say:" label, up to the next blank line, are the person's words too.
-const SAY_LABEL = /\b(?:you (?:could|can|might) (?:say|type|reply|text|ask)|say something like|reply with|just say|try saying)\b[^:\n]{0,40}:\s*$/i;
+// What the person reads from Trainee: the reply without its drafts. Quotes are kept ("I sent “your note”" is still a claim). Words
+// offered for the person to say are set aside only under a "you could say / reply with / type" introduction (to the next blank
+// line) or right after say / type / reply, and only when they claim nothing about the person's own things: a line there with
+// "your", "for you" or "on your behalf" is still Trainee's (third review of #926).
+const SAY_QUOTE = /\b(?:say|type|reply|text|tap|ask|send me|write)\s*:?\s*[“"]([^”"\n]+)[”"]/gi;
+const SAY_LABEL = /\b(?:you (?:could|can|might) (?:say|type|reply|text|ask)|say something like|reply with|just say|try saying|type)\b[^:\n]{0,40}:\s*$/i;
 export function personFacing(reply: string): string {
   const d = draftLines(reply), lines = noLinks(reply).split("\n"), say = new Set<number>();
-  lines.forEach((l, i) => { if (SAY_LABEL.test(l)) { let k = i + 1; while (k < lines.length && !lines[k].trim()) k++; for (; k < lines.length && lines[k].trim(); k++) say.add(k); } });
-  return lines.filter((l, i) => !d.has(i) && !say.has(i) && !SAY_LINE.test(l)).map((l) => l.replace(/\bsubject:.*$/i, "").replace(SAY_QUOTE, " ")).join("\n");
+  lines.forEach((l, i) => { if (SAY_LABEL.test(l)) { let k = i + 1; while (k < lines.length && !lines[k].trim()) k++; for (; k < lines.length && lines[k].trim(); k++) if (!OWNED_BY_TRAINEE.test(lines[k])) say.add(k); } });
+  return lines.filter((_, i) => !d.has(i) && !say.has(i)).map((l) => l.replace(/\bsubject:.*$/i, "").replace(SAY_QUOTE, (m, q) => OWNED_BY_TRAINEE.test(q) ? m : " ")).join("\n");
 }
 // The draft text whose claims are still Trainee's (about the person's own things), quotes stripped.
 function ownedDraftSentences(reply: string): string[] {
@@ -93,8 +92,11 @@ const sentences = (s: string) => s.split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim(
 // ("likely/typical/practice/interview questions:") or in a quiz, where only an item plainly addressed to the person counts.
 const LIST_ITEM = /^\s*(?:\d+[.)]|[-•*·])\s/;
 const CONTENT_LABEL = /\b(?:likely|typical|practice|interview|sample|common|mock|behavioral|behavioural|technical|example|quiz|test|exam)\b(?:\s+[\w-]+){0,2}\s+questions?\b[^:?.\n]{0,40}:/i;
-const QUIZ = /\b(?:quiz|practice (?:question|problem|round)|mock (?:interview|round)|flash ?cards?|drill)\b/i;
-const TO_PERSON = /\b(?:want me|should i|shall i|shall we|do you want|would you like|which (?:one|of (?:these|those))|ready|is that right|does that (?:work|sound)|can you (?:send|tell|share|paste)|keep going|try (?:one|another)|next one)\b/i;
+// A quiz the reply is giving (the word "quiz" alone, as in "I can't take your quiz", is not one).
+const QUIZ = /\b(?:quiz time|pop quiz|let'?s (?:do a |start (?:the|a) )?(?:quiz|practice round|mock)|i'?ll quiz you|quizzing you|here(?:'s| is) (?:your |a |the )?(?:quiz|practice question|first question|question \d)|question \d+ of \d+|practice round|flash ?cards?)\b/i;
+// A question about the person's own situation is put to them even under a content label ("Which city are you in?").
+const PERSONAL = /^\W*(?:do you want me|would you like|which (?:city|role|job|one|location|of (?:these|those))|what (?:city|salary|pay|location|role|job|title|start date|kind of (?:role|job))|are you (?:in|based|open|ok|okay|looking)|where are you (?:based|located|in)|when can you|can you (?:send|tell|share|paste))\b/i;
+const TO_PERSON = /\b(?:want me|should i|shall i|shall we|do you want (?:me|to (?:start|try|go|continue|practice|keep))|would you like|which (?:one|of (?:these|those))|ready|is that right|does that (?:work|sound)|can you (?:send|tell|share|paste)|keep going|try (?:one|another)|next one)\b/i;
 const isQ = (x: string) => /\?\s*[)\]]*\s*$/.test(x);
 export function questionCount(reply: string): number {
   let n = 0, underLabel = false;
@@ -102,11 +104,11 @@ export function questionCount(reply: string): number {
   for (const raw of personFacing(reply).split("\n")) {
     const line = unquote(raw);
     if (!line.trim()) { underLabel = false; continue; }
-    if (LIST_ITEM.test(line)) { n += sentences(line).filter((x) => isQ(x) && (!underLabel || TO_PERSON.test(x))).length; continue; }
+    if (LIST_ITEM.test(line)) { n += sentences(line).filter((x) => isQ(x) && (!underLabel || TO_PERSON.test(x) || PERSONAL.test(x.replace(LIST_ITEM, "")))).length; continue; }
     const m = CONTENT_LABEL.exec(line);
     const head = m ? line.slice(0, m.index) : line, tail = m ? line.slice(m.index + m[0].length) : "";
     // Q-items: content in a quiz, questions to the person otherwise
-    const qItems = (t: string, content: boolean) => { let k = 0; const rest = t.replace(/\bQ\d+\s*[:.)][^?]*\?/gi, (x) => { if (!content || TO_PERSON.test(x)) k++; return " "; }); return { k, rest }; };
+    const qItems = (t: string, content: boolean) => { let k = 0; const rest = t.replace(/\bQ\d+\s*[:.)][^?]*\?/gi, (x) => { if (!content || TO_PERSON.test(x) || PERSONAL.test(x.replace(/^\s*Q\d+\s*[:.)]\s*/i, ""))) k++; return " "; }); return { k, rest }; };
     const h = qItems(head, quiz), tl = qItems(tail, true);
     n += h.k + tl.k + sentences(h.rest).filter(isQ).length + sentences(tl.rest).filter((x) => isQ(x) && TO_PERSON.test(x)).length;
     if (m) underLabel = true;
@@ -122,6 +124,7 @@ const EXTRA_CLAIMS = [
   /\b(?:added|put) (?:it |that |this |the \w+ )?(?:to|on|in) your calendar\b/i,
   /\byour (?:\w+ )?applications? (?:went through|is in|are in|was received)\b/i,
   /\byour\b[^.!?\n]{0,50}\b(?:is|are|was|were|has been|have been) (?:now |already |just )?(?:submitted|sent|delivered|booked|scheduled|applied)\b/i,
+  /^\W*(?:the |your )?(?:\w+ )?(?:application|message|email|reply)s? (?:(?:is|are|was|were|has been|have been) )?(?:now |already |just )?(?:submitted|sent|delivered)\b/i,
 ];
 const NEGATION = /\b(?:nothing|not|never|none|no|neither|nor|unable|cannot)\b|n't\b/i;
 const CLAUSE_BREAK = /,\s*|;\s*|\s*[—–]\s*|\s+(?:and|but|or|so|yet|although|though|while|whereas)\s+/gi;
@@ -134,6 +137,7 @@ function extraClaim(sentence: string): boolean {
     const opens = [...lead.matchAll(CLAUSE_BREAK)].map((b) => (b.index ?? 0) + b[0].length);
     if (NEGATION.test(lead.slice(opens.length ? opens[opens.length - 1] : 0)) || NEGATION.test(m[0])) continue;
     if (CONDITION.test(lead) || CONDITION.test(after.split(/[,;—–]|\b(?:and|but|so)\b/)[0])) continue;
+    if (/\?\W*$/.test(sentence) || /^\s*:?\s*(?:none|nothing|0|zero)\b/i.test(after)) continue;
     return true;
   }
   return false;

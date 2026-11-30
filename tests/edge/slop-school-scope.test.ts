@@ -71,7 +71,7 @@ Deno.test("D-105 and D-103: the brain prompt's scope is career and school, and s
   assertNode.match(p, /tutor only/, "D-103: tutor-only while the course's AI policy is unread");
   assertNode.match(p, /Teach in this reply/, "the tutoring is done in the reply, not offered");
   assertNode.match(p, /Never write the finished essay/, "no finished graded work");
-  assertNode.match(p, /any graded work \(essays, problem sets, discussion posts, lab reports, code assignments\)/, "every kind of graded work is named");
+  assertNode.match(p, /any\s+graded work \(essays, problem sets, discussion posts, lab reports, code assignments\)/, "every kind of graded work is named");
   assertNode.match(p, /Never take a quiz or exam/, "never a quiz or exam");
   assertNode.match(p, /quiz them on the material/, "take my quiz gets a quiz of the student instead");
   assertNode.match(p, /never ask for a school login/, "no school login");

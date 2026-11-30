@@ -216,6 +216,19 @@ const OWN_MY = new RegExp(String.raw`${OWN_LEAD}my\s+(?:(?:main|core|top|stronge
 // (a condition, a wish, a question of whether, or a modal anywhere in the clause makes it no statement of fact: "if I learned Python …")
 const OWN_HYPOTHETICAL = /(?<![\p{L}])(?:if|whether|unless|would|could|might|should|wish|maybe|perhaps|someday|hypothetically|supposedly|want\s+to|wanna|plan\s+to|planning|hope\s+to|hoping|going\s+to|gonna|thinking\s+(?:of|about)|considering|wondering|about\s+to|need\s+to\s+learn|have\s+to\s+learn|should\s+learn|(?:hate|hated|dislike|disliked|despise|can['’]?t\s+stand|avoid|avoided|love|loved|like|liked|enjoy|enjoyed|prefer|preferred)\s)(?![\p{L}])/iu;
 export const firstPersonFact = (c: string) => !OWN_HYPOTHETICAL.test(c) && (OWN_I.test(c) || OWN_MY.test(c));
+// Final ruling on #949 (round 5): a sentence with no "you/your" may credit the person's stated skills only from a statement after which
+// EVERY later user message is a question (ends with "?" or opens with which/what/how/can/do/does/is/are/should/could/would). Any later
+// non-question message cancels that credit, whatever its words.
+const QUESTION_MSG = (m: string) => /\?\s*["'”’)]*\s*$/.test(m.trim()) || /^\W*(?:which|what|how|can|do|does|is|are|should|could|would)(?![\p{L}])/iu.test(m);
+export function fieldCreditStatements(messages: string[]): string[] {
+  const all = new Set(ownStatements(messages));
+  const out: string[] = [];
+  messages.forEach((m, i) => {
+    if (!messages.slice(i + 1).every((x) => QUESTION_MSG(String(x ?? "")))) return;
+    for (const c of ownStatements([m])) if (all.has(c) && !out.includes(c)) out.push(c);
+  });
+  return out;
+}
 // Final ruling on #949 (round 4), case-insensitive, apostrophes optional: a later user message carrying ANY negation or retraction
 // marker cancels ALL earlier skill credit (not per skill); over-cancelling is accepted. A message carrying a retraction, hedge or
 // sarcasm marker credits nothing itself (ruling a); within one message, a denied clause is no statement ("I know Excel but I don't
@@ -708,7 +721,8 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
   // (Architect ruling on review of #949, B1: a name is credited without "you/your" only from a statement that passes the strict own-skill
   // gate, ownSkillStated: first person, present, a possession or use verb; never past, sarcastic, hedged, hypothetical, or a clause
   // about someone else. "I used to know Tableau", "Yeah right, I know Tableau", "I know Sam uses Tableau" credit nothing here)
-  const ownStrict = ownUnits.flatMap((u) => u.kind === "record" ? [u] : ((p) => p ? [{ ...u, text: p }] : [])(ownSkillPart(u.text)));
+  const fieldCredit = new Set(fieldCreditStatements(o.said ?? []));
+  const ownStrict = ownUnits.flatMap((u) => u.kind === "record" ? [u] : fieldCredit.has(u.text) ? ((p) => p ? [{ ...u, text: p }] : [])(ownSkillPart(u.text)) : []);
   const ownNamed = (x: string) => ownStrict.some((u) => hardParts(x).names.length > 0 && !missingSpecifics(countFree(x), [u], true).some((m) => /\d/.test(m) || !jobTitleWord(m, x)) && wholeNumbersIn(countFree(x), u.text));
   const mapsOwn = (t: string, whole = t) => (aboutThem(whole) || ownNamed(t)) && GENERAL_FIELD.test(whole) && !MAP_THIRD.test(whole) && !SAID_EMBEDDED_ROLE.test(whole) && !SAID_TRAINEE.test(t) && !SAID_MONEY.test(t) && !SAID_STATUS.test(t) && !hireStatus(t) && !OUTCOME_THEM.test(t) &&
     !NOT_PAIR.test(t) && !POSTING_CLAIM.test(t.replace(NO_POSTING, " ").replace(YOU_SAID, " ")) && !saidBarred(t) && !mentioned(t).length && !unknownIn(t) &&
@@ -779,7 +793,7 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
       // (round 12: an unknown subject rests only on a unit that names it as its employer; a carried subject never rests on a posting
       // record whose employer code cannot tell, which is some other employer's posting)
       // (S3 r12c: the person's own words back only a clause about them, never one about an employer)
-      const allowedUnits = forClaim(units, c).filter(notUsesFor(c)).filter((u) => !(subject && !ownSubj && !u.owner && u.source === "an earlier reply in this chat") && !(u.kind === "said" && (subject || saidBarred(c) || saidBarred(text) || !(saidSubject(c) || mapsOwn(c, text)) || !usesSaid(c, u) || (!saidSubject(c) && !aboutThem(text) && !ownSkillStated(u.text)))) &&
+      const allowedUnits = forClaim(units, c).filter(notUsesFor(c)).filter((u) => !(subject && !ownSubj && !u.owner && u.source === "an earlier reply in this chat") && !(u.kind === "said" && (subject || saidBarred(c) || saidBarred(text) || !(saidSubject(c) || mapsOwn(c, text)) || !usesSaid(c, u) || (!saidSubject(c) && !aboutThem(text) && (!ownSkillStated(u.text) || !fieldCredit.has(u.text))))) &&
         (unknownSubject(subject) ? namesAsEmployer(u, subject!) :
           mine(u, subject) || (!!subject && !ownSubj && !u.owner && !u.posting && (anyNamed.get(u.id) ?? []).length === 0)));
       if (!allowedUnits.length) return fail(a, b, text, subject ? `no cited unit is about ${subject}` : "it names no employer, and every unit that could hold it is one employer's", subject);
@@ -866,7 +880,7 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
         (hpc.numbers.length > 0 || hpc.names.length > 0);
       // (a sentence without you/your rests only on the skill part of a statement that passes the strict own-skill gate)
       const personal = saidSubject(c.clause) || aboutThem(c.claim);
-      const theirs = c.units.filter((u) => u.kind === "said" || u.kind === "record").flatMap((u) => u.kind === "record" || personal ? [u] : ((p) => p ? [{ ...u, text: p }] : [])(ownSkillPart(u.text))).filter((u) => own(u)).slice(0, 2);
+      const theirs = c.units.filter((u) => u.kind === "said" || u.kind === "record").flatMap((u) => u.kind === "record" || personal ? [u] : fieldCredit.has(u.text) ? ((p) => p ? [{ ...u, text: p }] : [])(ownSkillPart(u.text)) : []).filter((u) => own(u)).slice(0, 2);
       // (B3: checked against every field knowledge unit of the turn, so a second suggestion unit never carries what the first refuses)
       const usesTexts = ledger.units.filter((u) => u.uses).map((u) => u.text);
       const pairs = theirs.filter((t) => usesTexts.every((x) => !usesTermsUnsaid(c.clause, x, t.text).length)).flatMap((t) => roleHalf.map((r) => [t, r] as const)).slice(0, 3);

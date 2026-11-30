@@ -409,3 +409,19 @@ Deno.test("#949 final ruling: any later message with a negation or retraction ma
   ok(ownStatements(ok1).length === 1, JSON.stringify(ownStatements(ok1)));
   ok(!(await verifyTagged(`Tableau fits typical data analyst work [${uses}].`, l, { judge: yes, ask: "x", said: ok1 })).failures.length, "a stated skill with no later negation still maps");
 });
+import { fieldCreditStatements } from "../../supabase/functions/_shared/agent/reply_pipeline.ts";
+Deno.test("#949 round 5: a field-subject mapping credits a stated skill only while every later message is a question", async () => {
+  const l = await emptyDA(), uses = l.units.find((u) => u.uses)!.id;
+  const later = ["no", "nope", "nah", "haha no", "lol nope", "lmao", "as if", "sike", "false", "that isn't true", "that ain't true", "fake", "I made that up", "I fibbed", "I exaggerated",
+    "just messing with you", "ignore that", "disregard that", "forget I said that", "pretend I didn't say that", "kidding", "not really", "nvm", "eh", "well", "ok", "hmm", "anyway", "so", "whatever"];
+  for (const m of later) {
+    const said = ["I know Tableau", m];
+    ok(!fieldCreditStatements(said).some((x) => /Tableau/.test(x)), `${m} => ${JSON.stringify(fieldCreditStatements(said))}`);
+    ok((await verifyTagged(`Tableau fits typical data analyst work [${uses}].`, l, { judge: yes, ask: "x", said })).failures.length, `${m}: must drop`);
+  }
+  const h022 = ["I know SQL, Excel and Tableau and did reporting at my last job", "which of my skills match a data analyst role?"];
+  ok(fieldCreditStatements(h022).length === 1, JSON.stringify(fieldCreditStatements(h022)));
+  ok(!(await verifyTagged(`Tableau fits typical data analyst work [${uses}].`, l, { judge: yes, ask: "x", said: h022 })).failures.length, "the H022 path stays credited");
+  // (accepted: a second statement cancels the first for this wording)
+  ok(!fieldCreditStatements(["I know SQL", "I also did reporting"]).includes("I know SQL"));
+});

@@ -1,0 +1,73 @@
+{
+ "label": "slop-1000-r1",
+ "sha": "ea694b3262e4393e32074f456e176a48e0400fcb",
+ "started": "2026-11-30T08:13:03.026Z",
+ "brain": "staged (release_config.ts PRODUCTION_BRAIN), model claude-sonnet-5-5",
+ "judges": "claude-sonnet-5-5 (A) + claude-haiku-5-5 (B), evals/career/run.ts makeJudge",
+ "harness": "evals/slop/brain.ts = evals/career/run.ts makeBrain + the File service (in-memory); no code-first turns (harness.ts HARNESS)",
+ "files": true,
+ "spend": "subscription only (D-089): API spend $0",
+ "env_check": [
+  "CAREER_",
+  "ANTHROPIC_",
+  "MODEL_",
+  "EVAL_",
+  "TRAINEE_",
+  "UPMORE_",
+  "CHANNEL_",
+  "WHATSAPP_",
+  "APPLY_",
+  "CLOUD_RUNNER",
+  "RESEARCH_",
+  "BRAVE_"
+ ],
+ "parallel": 8,
+ "planned": 1000,
+ "already_done": 666,
+ "finished": "2026-11-30T09:19:21.368Z",
+ "wall_s": 3978,
+ "ran_now": 334,
+ "s_per_item_effective": 11.9,
+ "items_in_file": 1000,
+ "cli": {
+  "calls": 1378,
+  "failed": 19,
+  "serverToolsDropped": 0,
+  "webSearches": 0,
+  "ms": 41907270.610043,
+  "apiKeySource": "none"
+ },
+ "api_key_source": "none",
+ "network_blocked": 0,
+ "network_blocked_hosts": [],
+ "notional_usd": {
+  "brain": 12.797479,
+  "judges": 3.944945
+ },
+ "segments": [
+  {
+   "started": "2026-11-30T06:04:10Z",
+   "items": 666,
+   "parallel": 6,
+   "wall_s": 7200,
+   "note": "stopped at the session's 2-hour limit for one background command; per-item rows were checkpointed; its CLI stats were not written (the process was killed), but the runner aborts on any apiKeySource other than none and its log shows no abort and no refused request"
+  },
+  {
+   "started": "2026-11-30T08:13:03.026Z",
+   "items": 334,
+   "parallel": 8,
+   "wall_s": 3978,
+   "cli": {
+    "calls": 1378,
+    "failed": 19,
+    "serverToolsDropped": 0,
+    "webSearches": 0,
+    "ms": 41907270.610043,
+    "apiKeySource": "none"
+   },
+   "network_blocked": 0
+  }
+ ],
+ "total_wall_s": 11178,
+ "s_per_item_effective_overall": 11.2
+}

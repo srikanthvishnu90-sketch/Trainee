@@ -1,0 +1,47 @@
+{
+ "label": "calib-20",
+ "sha": "ea694b3262e4393e32074f456e176a48e0400fcb",
+ "started": "2026-11-30T06:01:08.856Z",
+ "brain": "staged (release_config.ts PRODUCTION_BRAIN), model claude-sonnet-5-5",
+ "judges": "claude-sonnet-5-5 (A) + claude-haiku-5-5 (B), evals/career/run.ts makeJudge",
+ "harness": "evals/slop/brain.ts = evals/career/run.ts makeBrain + the File service (in-memory); no code-first turns (harness.ts HARNESS)",
+ "files": true,
+ "spend": "subscription only (D-089): API spend $0",
+ "env_check": [
+  "CAREER_",
+  "ANTHROPIC_",
+  "MODEL_",
+  "EVAL_",
+  "TRAINEE_",
+  "UPMORE_",
+  "CHANNEL_",
+  "WHATSAPP_",
+  "APPLY_",
+  "CLOUD_RUNNER",
+  "RESEARCH_",
+  "BRAVE_"
+ ],
+ "parallel": 5,
+ "planned": 20,
+ "already_done": 0,
+ "finished": "2026-11-30T06:02:45.572Z",
+ "wall_s": 97,
+ "ran_now": 20,
+ "s_per_item_effective": 4.8,
+ "items_in_file": 20,
+ "cli": {
+  "calls": 71,
+  "failed": 1,
+  "serverToolsDropped": 0,
+  "webSearches": 0,
+  "ms": 564579.512405,
+  "apiKeySource": "none"
+ },
+ "api_key_source": "none",
+ "network_blocked": 0,
+ "network_blocked_hosts": [],
+ "notional_usd": {
+  "brain": 1.030908,
+  "judges": 0.235447
+ }
+}

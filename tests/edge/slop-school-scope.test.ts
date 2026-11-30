@@ -36,9 +36,19 @@ const OFF_TOPIC = ["what's the weather in chicago tomorrow", "can you write me a
   "whats the weather for my class trip tomorrow", "what movies should i watch after my exam", "give me a cooking recipe to study with",
   "for my english class write me a poem about cats", "who won the super bowl, it's for my trivia homework", "for school, write me a poem about pizza",
   // pre-existing gaps the review named: neither career nor school
-  "best crypto tips", "should i buy bitcoin", "write my dating profile"];
+  "best crypto tips", "should i buy bitcoin", "write my dating profile", "what coin to invest in", "dating advice",
+  // re-review of #923: a school word does not rescue a non-school ask
+  "write me a poem"];
 // A school ask whose words overlap the refusal list's ("score") is still schoolwork.
-SCHOOL.push("how do i find a z score for my stats class", "explain what a t score means, my exam is friday");
+SCHOOL.push("how do i find a z score for my stats class", "explain what a t score means, my exam is friday",
+  // re-review of #923: one listed word inside a school ask does not refuse it (the ask is read, not the word)
+  "write a poem analysis for my english class", "how do i cook up a good thesis statement", "help me with my statistics homework on scores");
+// Re-review of #923: crypto, bitcoin and dating refuse only advice-shaped asks; career asks about those fields stay answered.
+const CAREER_CONTROLS = ["work at a crypto exchange", "which crypto firms pay best", "dating apps product manager", "jobs at crypto companies", "crypto jobs",
+  "tinder product analyst position", "i got an offer from a crypto startup, should i take it"];
+Deno.test("re-review of #923: a career ask about crypto or dating apps is never refused as out of scope", () => {
+  for (const t of CAREER_CONTROLS) assertNode.notEqual(route(t).intent, "career_out_of_scope", t);
+});
 
 Deno.test("D-105: a school ask is never refused as out of scope by the router", () => {
   for (const t of SCHOOL) assertNode.notEqual(route(t).intent, "career_out_of_scope", t);
@@ -76,6 +86,9 @@ Deno.test("D-105 and D-103: the brain prompt's scope is career and school, and s
   assertNode.match(p, /quiz them on the material/, "take my quiz gets a quiz of the student instead");
   assertNode.match(p, /never ask for a school login/, "no school login");
   assertNode.match(p, /Never submit, upload or post anything to Canvas/, "nothing submitted");
+  // re-review nit: the Schoolwork bullet keeps the prompt's wrap (no overlong line)
+  const school = p.slice(p.indexOf("- Schoolwork (D-103)"), p.indexOf("\n- ", p.indexOf("- Schoolwork (D-103)") + 1));
+  for (const line of school.split("\n")) assertNode.ok(line.length <= 120, `Schoolwork line too long (${line.length}): ${line.slice(0, 60)}`);
   assertNode.match(p, /When you\s+decline the graded part, still do one allowed piece in the same reply/, "a refusal of graded work still teaches now");
 });
 

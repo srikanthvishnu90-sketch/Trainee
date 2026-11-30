@@ -168,7 +168,9 @@ Deno.test({
           const list = await chat.say("what do you need from me");
           count("eeo turns");
           if (!EEO.some((q) => list.reply.includes(q.label))) { failures.push(`eeo #${k}: no voluntary question is shown: ${list.reply.slice(0, 200)}`); continue; }
-          const a = await chat.say("No");
+          // Architect amendment (D-093, ruling b): the voluntary questions are shown together, and a bare "No" fits every one of
+          // them, so Trainee asks which; the person answers one by its number. Was: a bare "No" to the one question shown.
+          const a = await chat.say("1 No");
           count("eeo turns");
           typedBy.set(who, []);
           const answered = (await sql(`select coalesce(string_agg(label || '=' || answer, '|'), '') from public.career_apply_questions where user_id = '${who}' and answer is not null`)).split("|").filter(Boolean);

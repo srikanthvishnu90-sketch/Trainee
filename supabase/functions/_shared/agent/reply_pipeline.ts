@@ -225,7 +225,11 @@ const FRAME_AFTER = "(?:has|have|had|pays?|paid|hires?|hiring|is\\s+hiring|offer
 export function employerFrame(w: string, t: string): boolean {
   const e = w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`(?<![\\p{L}])${e}(?:['’]s(?![\\p{L}])|(?:\\s*(?:,|&|and|or)\\s*\\p{Lu}[\\p{L}&.'-]*)*\\s+(?:(?:typically|reportedly|also|really|currently|now|still|usually|often|actually|definitely)\\s+)?${FRAME_AFTER}(?![\\p{L}]))`, "u").test(t) ||
-    new RegExp(`(?<![\\p{L}])(?:at|for|joining|join|by|from)\\s+(?:\\p{Lu}[\\p{L}&.'-]*\\s*(?:,|&|and|or)\\s*)*${e}(?![\\p{L}])`, "iu").test(t);
+    // (R13b, dev H022: under the "i" flag \p{Lu} matches any letter, so "Excel for spreadsheets, Tableau for dashboards" read "for
+    // spreadsheets, Tableau" as an employer list. The names listed between the preposition and this one must be capitalised as written;
+    // the preposition and this name are still matched in any case, "at zorblax")
+    [...t.matchAll(new RegExp(`(?<![\\p{L}])(?:at|for|joining|join|by|from)\\s+((?:\\p{L}[\\p{L}&.'-]*\\s*(?:,|&|and|or)\\s*)*?)${e}(?![\\p{L}])`, "giu"))]
+      .some((m) => (m[1].match(/\p{L}[\p{L}&.'-]*/gu) ?? []).filter((x) => !/^(?:and|or)$/i.test(x)).every((x) => /^\p{Lu}/u.test(x)));
 }
 // A number of the claim is the said unit's only as a whole token: "12 years" is not in "I graduated in 2012".
 const wholeNumbersIn = (claim: string, unit: string) => (String(claim).match(/\d+(?:[.,]\d+)?/g) ?? []).every((n) => new RegExp(`(?<![\\d.,])${n.replace(/[.]/g, "\\.")}(?![\\d]|[.,]\\d)`).test(unit));
@@ -335,7 +339,23 @@ export function missingSpecifics(clause: string, units: EvidenceUnit[], strict =
 const POSTING_CLAIM = /\b(?:openings?|postings?|posted|vacanc(?:y|ies)|hiring|hires|listings?|listed|job ads?|positions? (?:open|available)|(?:is|are) open|apply (?:to|for|at)|apply you|now accepting|(?:send|submit) (?:your|my|the) (?:resume|application)s? to|available (?:near|in|around|now|right now)|(?:jobs?|roles?|positions?|work)\s+(?:\w+\s+){0,4}?(?:near|around|close to)\s+(?:you|your|me|here)|(?:near|around) (?:you|your|me)\b[^.?!]{0,40}\b(?:jobs?|roles?)|in your (?:city|area|town))\b/i;
 // (a posting denied, "not postings", "no openings", claims none)
 const NO_POSTING = /\b(?:not|no|never|nor|zero|0)\s+(?:an?\s+|any\s+)?(?:[\p{L}-]+\s+){0,2}?(?:openings?|postings?|listings?|vacanc(?:y|ies))\b/giu;
-const forClaim = (us: EvidenceUnit[], text: string) => POSTING_CLAIM.test(String(text).replace(NO_POSTING, " ")) ? us.filter((u) => u.kind !== "suggestion" && u.kind !== "said") : us;
+// (R13b, dev H022: "All the skills you listed match: …" is no posting claim; what the person listed, named or told is their own words)
+// (R13b: a count of the clause's own items, "all four", "both", "the three", "four of your skills", and a pronoun "each one" at the
+// clause's end, count nothing beyond the list the clause names; a count that differs from that list stays, and is checked)
+const COUNT_N: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6 };
+export function countFree(t: string): string {
+  const items = (hardParts(t.replace(/(?<![\p{L}])(?:all|both|the|each\s+of\s+(?:the|your)|every)\s+(?:two|three|four|five|six|[2-6])(?![\p{L}\p{N}])|(?<![\p{L}])(?:two|three|four|five|six|[2-6])\s+of\s+(?:your|the|them|these|those)(?![\p{L}])/giu, " ")).names.length) +
+    (t.match(/(?<![\p{L}\p{N}])\d+\s+years?(?![\p{L}])/giu) ?? []).length;
+  return t.replace(/(?<![\p{L}])(all|both|the|each\s+of\s+(?:the|your)|every)\s+(two|three|four|five|six|[2-6])(?![\p{L}\p{N}])/giu, (m, _a: string, n: string) => COUNT_N[n.toLowerCase()] === items ? "all" : m)
+    .replace(/(?<![\p{L}])(two|three|four|five|six|[2-6])\s+of\s+(your|the|them|these|those)(?![\p{L}])/giu, (m, n: string, w: string) => COUNT_N[n.toLowerCase()] === items ? `all ${w}` : m)
+    .replace(/(?<![\p{L}])(each|every)\s+one(?=\s*(?:[.,;:!?)]|$))/giu, "$1 of them");
+}
+// (a third party in a mapping sentence; "its" there is the field's, "relates to its recurring reporting", since the mapping names no
+// employer, role, posting or team at all)
+const MAP_THIRD = /(?<![\p{L}])(?:their|theirs|his|her|they|them|team|teams|company|companies|firm|firms|employer|employers|department|org|organization|recruiters?|managers?|hiring|posting|postings|opening|openings|listing|listings)(?![\p{L}])/iu;
+const GENERAL_FIELD = /(?<![\p{L}])(?:(?:commonly|typically|usually|generally|often|in\s+general)\s+(?:involves?|uses?|includes?|calls?\s+for|relies\s+on|needs?)|(?:typical|common|usual|standard)\s+(?:[\p{L}-]+\s+){0,3}(?:work|tasks?|requirements?|skills?|toolkit|tools|duties))(?![\p{L}])/iu;
+const YOU_SAID = /(?<![\p{L}])you(?:['’]ve|\s+have)?\s+(?:just\s+|already\s+)?(?:listed|named|mentioned|told\s+me|gave|said|shared|described)(?![\p{L}])/giu;
+const forClaim = (us: EvidenceUnit[], text: string) => POSTING_CLAIM.test(String(text).replace(NO_POSTING, " ").replace(YOU_SAID, " ")) ? us.filter((u) => u.kind !== "suggestion" && u.kind !== "said") : us;
 const TAG_AFTER_STOP = /([.!?])(["'\u201d)\]]*)[ \t]*(\[E\d+(?:\s*,\s*E\d+)*\])/g;
 // "those four", "these 3", "the two": a count referring back to items
 const COUNT_REF = /\b(those|these|the)\s+(two|three|four|five|six|seven|eight|nine|ten|[2-9]|10)\b/i;
@@ -532,11 +552,21 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
   // back no employer claim, are kept out of its units; their record and code's suggestions clear a word as before)
   const ownWords = ledger.units.filter((u) => u.kind === "record" || u.kind === "said" || u.kind === "suggestion");
   const usedAsName = (us: EvidenceUnit[], w: string) => us.some((u) => unitNames({ ...u, kind: "page", host: null, owner: null }, true).some((n) => nameFoundIn(w, n) || nameFoundIn(n, w)));
+  // (R13b, dev H022: "SQL is a database query language" defines a skill they named: "X is a/an <common noun>" is no employer frame
+  // for a word of their own words, record or code's suggestions, unless the noun is an organisation's, "Stripe is a company", "Acme is
+  // a great place to work"; any other frame in the sentence still makes it an employer)
+  const ownEmployerFrame = (w: string, t: string) => {
+    if (!employerFrame(w, t)) return false;
+    if (!ownWords.some((u) => nameFoundIn(w, u.text))) return true;
+    const e = w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const defines = new RegExp(`(?<![\\p{L}])${e}\\s+(?:is|are|was)\\s+(?:a|an)\\s+(?!(?:[\\p{L}-]+\\s+){0,2}(?:company|companies|firm|employer|startup|bank|fund|business|corporation|organi[sz]ation|team|place|shop|agency|lab|studio|group|brand)(?![\\p{L}]))\\p{Ll}`, "u");
+    return !defines.test(t) || employerFrame(w, t.replace(defines, " "));
+  };
   const plainOwnWord = (w: string, t: string) => {
     if (usedAsName(ownWords, w)) return false;
     const strong = ownWords.filter((u) => u.kind !== "said");
     if (strong.some((u) => nameFoundIn(w, u.text))) return true;
-    return ownWords.some((u) => u.kind === "said" && nameFoundIn(w, u.text)) && !employerFrame(w, t);
+    return ownWords.some((u) => u.kind === "said" && nameFoundIn(w, u.text)) && !ownEmployerFrame(w, t);
   };
   // (S3 r12c, dev H022 turn 1 in the probes: "… a reporting analyst, BI analyst, data analyst …" made "BI" an unknown employer, carried
   // it, and every later sentence failed "no cited unit is about BI". A word written straight before a job title's singular head
@@ -548,7 +578,7 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
   const saidBarred = (t: string) => [...bare(t).matchAll(/(?<![\p{L}])\p{Lu}[\p{L}&.'-]+/gu)].some((m) => {
     const w = m[0].replace(/['’]s$/, "");
     const opens = /^\W*$/.test(bare(t).slice(0, m.index!));
-    return w !== "I" && !SOURCE.test(w) && !jobTitleWord(w, t) && !(opens && FUNCTION_OPENER(w)) && !NOT_NAME.test(w) && employerFrame(w, t);
+    return w !== "I" && !SOURCE.test(w) && !jobTitleWord(w, t) && !(opens && FUNCTION_OPENER(w)) && !NOT_NAME.test(w) && ownEmployerFrame(w, t);
   });
   const unknownIn = (t: string): string | null => unitNames({ id: "", kind: "page", text: t, host: null }, true).find((w) => {
     if (owners.some((x) => nameFoundIn(x, w) || nameFoundIn(w, x)) || SOURCE.test(w) || plainOwnWord(w, t) || jobTitleWord(w, t)) return false;
@@ -612,6 +642,20 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
   // (review of a339b806a, B3: a field knowledge example or class word credited to them must be in the words of theirs a clause rests on)
   const theirWords = ledger.units.filter((u) => u.kind === "said" || u.kind === "record").map((u) => u.text).join("\n");
   const usesSaid = (t: string, u: EvidenceUnit) => ledger.units.filter((x) => x.uses).every((x) => !usesTermsUnsaid(t, x.text, u.text).length);
+  // R13b (S3 sitting on 2ce1481ed, dev H022 on almost every pass; D-100 amended): a clause that maps the person's OWN stated skills
+  // to what a field commonly involves, worded with the field as its grammatical subject ("All the skills you named match: data
+  // analyst work commonly involves a database query language (your SQL), a spreadsheet (Excel) …"), was never a D-100 pair: the
+  // pair read only a clause whose subject is "you", so every such mapping dropped and the empty-search floor answered instead. Such a
+  // clause is judged as the pair too, against their words and the field-knowledge unit together, only when it is about them, carries
+  // no pay, status, outcome, posting, employer or Trainee claim, and every name and figure in it is in one unit of their own words
+  // or confirmed record (ownStatements: first person, never someone else's skill, a wish or a plan; figures as whole numbers). The
+  // rest of D-100 stands: a field-knowledge term credited to them must be in their words, and the judge must say yes to both halves.
+  const ownUnits = ledger.units.filter((u) => u.kind === "said" || u.kind === "record");
+  // (its field half is general knowledge, as the unit words it, "commonly involves": never a role's, a posting's or a team's
+  // requirement, "The role requires SQL, which you know", "Your SQL fits their reporting team", "their team needs you")
+  const mapsOwn = (t: string, whole = t) => aboutThem(whole) && GENERAL_FIELD.test(whole) && !MAP_THIRD.test(whole) && !SAID_EMBEDDED_ROLE.test(whole) && !SAID_TRAINEE.test(t) && !SAID_MONEY.test(t) && !SAID_STATUS.test(t) && !hireStatus(t) && !OUTCOME_THEM.test(t) &&
+    !NOT_PAIR.test(t) && !POSTING_CLAIM.test(t.replace(NO_POSTING, " ").replace(YOU_SAID, " ")) && !saidBarred(t) && !mentioned(t).length && !unknownIn(t) &&
+    ((x) => ownUnits.some((u) => wholeNumbersIn(x, u.text) && (hardParts(x).names.length > 0 || hardParts(x).numbers.length > 0) && !missingSpecifics(x, [u], true).some((m) => /\d/.test(m) || !jobTitleWord(m, x))))(countFree(t));
   lines.forEach((l, a) => l.forEach((x, b) => {
     if (/^\s*(?:https?:\/\/\S+\s*)*$/.test(x)) return;
     const { ids, text } = tagsOf(x);
@@ -673,7 +717,7 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
       // (round 12: an unknown subject rests only on a unit that names it as its employer; a carried subject never rests on a posting
       // record whose employer code cannot tell, which is some other employer's posting)
       // (S3 r12c: the person's own words back only a clause about them, never one about an employer)
-      const allowedUnits = forClaim(units, c).filter(notUsesFor(c)).filter((u) => !(subject && !ownSubj && !u.owner && u.source === "an earlier reply in this chat") && !(u.kind === "said" && (subject || saidBarred(c) || saidBarred(text) || !saidSubject(c) || !usesSaid(c, u))) &&
+      const allowedUnits = forClaim(units, c).filter(notUsesFor(c)).filter((u) => !(subject && !ownSubj && !u.owner && u.source === "an earlier reply in this chat") && !(u.kind === "said" && (subject || saidBarred(c) || saidBarred(text) || !(saidSubject(c) || mapsOwn(c, text)) || !usesSaid(c, u))) &&
         (unknownSubject(subject) ? namesAsEmployer(u, subject!) :
           mine(u, subject) || (!!subject && !ownSubj && !u.owner && !u.posting && (anyNamed.get(u.id) ?? []).length === 0)));
       if (!allowedUnits.length) return fail(a, b, text, subject ? `no cited unit is about ${subject}` : "it names no employer, and every unit that could hold it is one employer's", subject);
@@ -748,11 +792,16 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
     // it. The judge holds the rest: a yes means each half is stated by its own passage. Never for a clause with an employer subject or
     // frame (c.units holds their unit only then; saidBarred), a posting claim (forClaim), or a pay, status or outcome claim.
     let paired = false, pairAsks: { k: number; claim: string; source: string }[] = [];
-    if (o.judge && !c.subject && saidSubject(c.clause) && !saidBarred(c.clause) && !saidBarred(c.claim) && !NOT_PAIR.test(c.clause) && !POSTING_CLAIM.test(c.clause.replace(NO_POSTING, " ")) &&
-      !hp.quant.length && !hp.years.length && hp.numbers.length === (c.clause.match(/\d+(?:[.,]\d+)?/g) ?? []).length) {
-      const roleHalf = ledger.units.filter((u) => u.kind === "suggestion");
-      const own = (u: EvidenceUnit) => wholeNumbersIn(c.clause, u.text) && !missingSpecifics(c.clause, [u], true).some((m) => /\d/.test(m) || !jobTitleWord(m, c.clause)) &&
-        (hp.numbers.length > 0 || hardParts(c.clause).names.length > 0);
+    // (R13b: a count word that counts the clause's own list, "All four of your skills match: SQL, Excel, Tableau and 2 years …", is
+    // read without it; any other count stays a figure)
+    // (and "typical/common data analyst work" is the field's general wording, no quantity of a figure)
+    const pc = countFree(c.clause), hpc = hardParts(pc), quantOf = hardParts(pc.replace(/(?<![\p{L}])(?:typical|typically|common|commonly|usual|usually|general|generally)(?![\p{L}])/giu, " ")).quant;
+    if (o.judge && !c.subject && (saidSubject(c.clause) || mapsOwn(c.clause, c.claim)) && !saidBarred(c.clause) && !saidBarred(c.claim) && !NOT_PAIR.test(c.clause) && !POSTING_CLAIM.test(c.clause.replace(NO_POSTING, " ").replace(YOU_SAID, " ")) &&
+      !quantOf.length && !hpc.years.length && hpc.numbers.length === (pc.match(/\d+(?:[.,]\d+)?/g) ?? []).length) {
+      // (R13b: the field's half is what the field commonly involves, a uses unit, asked first; a list of starting titles states no part of it)
+      const roleHalf = ((us) => us.some((u) => u.uses) ? us.filter((u) => u.uses) : us)(ledger.units.filter((u) => u.kind === "suggestion"));
+      const own = (u: EvidenceUnit) => wholeNumbersIn(pc, u.text) && !missingSpecifics(pc, [u], true).some((m) => /\d/.test(m) || !jobTitleWord(m, pc)) &&
+        (hpc.numbers.length > 0 || hpc.names.length > 0);
       const theirs = c.units.filter((u) => (u.kind === "said" || u.kind === "record") && own(u)).slice(0, 2);
       // (B3: checked against every field knowledge unit of the turn, so a second suggestion unit never carries what the first refuses)
       const usesTexts = ledger.units.filter((u) => u.uses).map((u) => u.text);

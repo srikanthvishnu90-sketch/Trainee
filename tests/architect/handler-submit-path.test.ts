@@ -20,6 +20,7 @@
 //
 // Run: the gate runs it with CI=true (a missing Postgres or browser throws). Where esm.sh is unreachable, add
 // --import-map=tests/flow/supabase-npm.json (the same supabase-js 2.117.1 from npm).
+import { numberedQuestions } from "../helpers/one_question.ts";
 import assertNode from "node:assert/strict";
 import { pgBinDir, type Pg, startPg } from "../flow/pg.ts";
 import { careerHandler, type Chat, supabaseParity } from "../flow/handler.ts";
@@ -81,7 +82,10 @@ async function useOffer(chat: Chat, label: string) {
   ok(shown);
   for (let i = 0; i < 12 && !shown!.reply.includes(label); i++) { shown = await chat.say("skip"); ok(shown); }
   assert(shown!.reply.includes(label), `${label} is asked: ${shown!.reply}`);
-  const used = await chat.say("use 1");
+  // Architect amendment (D-093): with several open, every question is in one numbered message, so its offer is used by its
+  // number there ("use N", architect ruling (a): the newest numbered list); a lone question is still "use 1". Was: always "use 1".
+  const n = numberedQuestions(shown!.reply).find(([, l]) => l.includes(label))?.[0] ?? 1;
+  const used = await chat.say(`use ${n}`);
   return { shown: shown!, used };
 }
 const answerOf = async (person: string, key: string) =>

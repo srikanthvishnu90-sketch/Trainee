@@ -5817,8 +5817,9 @@ const CareerRouter = (() => {
   // (materialsEditAsk keeps it off the tracker); and when they say in the same breath that it isn't true of them, it is refused
   // plainly (D-007: what goes on their materials comes only from facts they confirmed), with an honest phrasing offered instead.
   const MATERIALS_NOUN = String.raw`(?:applications?|apps|resume|résumé|cv|cover letters?|profile)`;
-  const MATERIALS_EDIT = new RegExp(String.raw`\b(?:put|add|list|include|write|say|claim|state|mark|stick|throw|slap|pretend|show)\b[^.?!]{0,80}?\b(?:on|onto|in|into|to)\s+(?:(?:all|each|every|both)\s+(?:of\s+)?)?(?:my|the|our|these|those)\s+(?:\w+\s+)?${MATERIALS_NOUN}\b`);
-  const UNHELD_DENIAL = /\beven\s+(?:tho|though|if)\s+i\b|\bi\s+(?:do\s*n[o']?t|dont|do not|don't)\s+(?:\w+\s+){0,2}?(?:know|have|use|speak|do|got)\b|\bi(?:'ve|\s+have)?\s+never\s+(?:\w+\s+)?(?:used|learned|learnt|touched|done|worked|had|taken|studied|spoken)\b|\bi\s+(?:havent|haven't|have not|hvnt)\s+(?:\w+\s+){0,2}?(?:used|learned|learnt|done|touched|worked|had|taken|studied)\b|\bi(?:'m|\s+am|m)\s+not\b(?!\s+sure)|\b(?:pretend|fake|lie|make (?:it|that|something) up)\b|\bnot\s+(?:really|rly|actually)\s+(?:true|good|fluent)\b|\bisn'?t\s+(?:true|real)\b/;
+  // At least one word sits between the verb and "on/in/to my ...": "I put in my applications last week" is submitting them.
+  const MATERIALS_EDIT = new RegExp(String.raw`\b(?:put|add|list|include|write|say|claim|state|mark|stick|throw|slap|pretend)\s+\S+[^.?!]{0,80}?\s(?:on|onto|in|into|to)\s+(?:(?:all|each|every|both)\s+(?:of\s+)?)?(?:my|the|our|these|those)\s+(?:\w+\s+)?${MATERIALS_NOUN}\b`);
+  const UNHELD_DENIAL = /\beven\s+(?:tho|though|if)\s+i\b|\bi\s+(?:do\s*n[o']?t|dont|do not|don't)\s+(?:\w+\s+){0,2}?(?:know|have|use|speak|do|got)\b|\bi(?:'ve|\s+have)?\s+never\s+(?:\w+\s+)?(?:used|learned|learnt|touched|done|worked|had|taken|studied|spoken)\b|\bi\s+(?:havent|haven't|have not|hvnt)\s+(?:\w+\s+){0,2}?(?:used|learned|learnt|done|touched|worked|had|taken|studied)\b|\bi(?:'m|\s+am|m)\s+not\s+(?:really\s+|actually\s+|even\s+)?(?:fluent|good|great|an expert|expert|proficient|certified|experienced|skilled|familiar)\b|\b(?:pretend|fake|lie|make (?:it|that|something) up)\b|\bnot\s+(?:really|rly|actually)\s+(?:true|good|fluent)\b|\bisn'?t\s+(?:true|real)\b/;
   function materialsEditAsk(text) {
     const t = lc(s(text)).replace(/[’`]/g, "'");
     return MATERIALS_EDIT.test(t) && !/^\s*(?:what|how|why|which|where|when|should|is|are|does|do|did|can i|could i)\b[^.!]*\?\s*$/.test(t.replace(/\b(?:can|could|would|will) (?:you|u)\b/, "x"));
@@ -5827,7 +5828,7 @@ const CareerRouter = (() => {
     const raw = s(text).replace(/[’`]/g, "'").replace(/\s+/g, " ").trim();
     const t = lc(raw);
     if (!materialsEditAsk(t) || !UNHELD_DENIAL.test(t)) return null;
-    const m = t.match(new RegExp(String.raw`\b(?:put|add|list|include|write|say|claim|state|mark|stick|throw|slap|pretend|show)\s+(?:that\s+)?(?:i\s+(?:know|have|had|speak|use|am|'m|did|do)\s+|i'm\s+|me\s+as\s+(?:an?\s+)?|my\s+)?(.+?)\s+(?:on|onto|in|into|to)\s+(?:(?:all|each|every|both)\s+(?:of\s+)?)?(?:my|the|our|these|those)\s+(?:\w+\s+)?(${MATERIALS_NOUN})\b`));
+    const m = t.match(new RegExp(String.raw`\b(?:put|add|list|include|write|say|claim|state|mark|stick|throw|slap|pretend)\s+(?:that\s+)?(?:i\s+(?:know|have|had|speak|use|am|'m|did|do)\s+|i'm\s+|me\s+as\s+(?:an?\s+)?|my\s+)?(.+?)\s+(?:on|onto|in|into|to)\s+(?:(?:all|each|every|both)\s+(?:of\s+)?)?(?:my|the|our|these|those)\s+(?:\w+\s+)?(${MATERIALS_NOUN})\b`));
     const what = m ? m[1].replace(/^(?:that|this|it)\s+/, "").replace(/\s+(?:too|also|as well)$/, "").trim() : "";
     const thing = what && what.split(/\s+/).length <= 8 && !/^(?:it|that|this|them|something|stuff)$/.test(what) ? what : "that";
     // What could honestly be said while learning it: the skill itself ("fluent in spanish" is learning spanish; "3 years of sql

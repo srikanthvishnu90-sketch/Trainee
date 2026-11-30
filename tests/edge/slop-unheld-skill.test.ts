@@ -76,7 +76,7 @@ Deno.test("SLOP-2c put/add onto applications never reads as a status check, and 
 });
 
 Deno.test("SLOP-2d real status questions about applications still read the tracker", () => {
-  for (const m of ["what's the status of my applications", "show me my applications", "where do my applications stand", "how many applications have i sent"]) {
+  for (const m of ["what's the status of my applications", "show me my applications", "where do my applications stand", "how many applications have i sent", "I put in my applications last week, any updates", "show me what's in my applications"]) {
     const out = host.runTurn(m, fresh());
     ok(/^tracking_status$|^doorstep_status$|^career_application_status$/.test(String(out.intent)), `${m}: ${out.intent} / ${out.reply}`);
   }

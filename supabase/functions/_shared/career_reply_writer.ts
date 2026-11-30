@@ -81,6 +81,7 @@ export function rewrites(out: { intent?: string | null; reply?: string; parts?: 
 
 import { type ApplySummary, overclaims } from "./apply_status_summary.ts";
 import { fileClaimPieces } from "./agent/loop.ts"; // review of #915: the one File-claim detector
+import { documentClaimed, fileClaimsIn } from "./file_claim_guard.ts"; // follow-up: the clause-level document exemption
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The verified facts of one turn.
@@ -243,7 +244,9 @@ export function factCheck(text: string, f: TurnFacts, message = ""): string[] {
   for (const c of positiveClaims(text)) if (!L.claims.has(c)) out.push(`says "${c}" but the facts do not`);
   // Review of #915 (D-024): a written reply names a File as made only when code's reply did, with the File's link (code's reply
   // already passed file_claim_guard.ts), and the written reply keeps that link.
-  if (fileClaimPieces(text).length) {
+  // Follow-up (third review of #915): on a document turn (code's reply describes the delivered document), the written clauses that
+  // describe that document are backed by it, as in file_claim_guard.ts; any other File claim is still held to the rule.
+  if (fileClaimsIn(text, { documentDelivered: documentClaimed(f.said ?? "") }).length) {
     const saidLinks = linksIn(f.said ?? "");
     if (!fileClaimPieces(f.said ?? "").length || !saidLinks.some((u) => linksIn(text).includes(u))) out.push("says a File was made but the facts do not");
   }

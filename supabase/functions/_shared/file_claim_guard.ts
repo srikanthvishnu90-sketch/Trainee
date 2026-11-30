@@ -19,13 +19,46 @@ export function fileClaimSentences(reply: string): string[] {
   return fileClaimPieces(String(reply ?? "")).map((i) => ps[i].text.trim());
 }
 
-// Re-review of #915: with a document delivered this turn (a tailored resume's PDF, a cover letter), the piece that describes THAT
-// document is backed by it and stands; every other claim in the reply (a prep File beside it) is still held to a File made.
-const DOCUMENT_PIECE = /\b(?:resumes?|résumés?|cvs?|cover letters?|pdfs?|word (?:file|copy|document)|docx|documents?)\b/i;
-const documentPiece = (text: string) => DOCUMENT_PIECE.test(text) && !/\bFiles?\b/.test(text);
+// Re-review of #915: with a document delivered this turn (a tailored resume's PDF, a cover letter), what describes THAT document is
+// backed by it and stands; every other claim in the reply (a prep File beside it) is still held to a File made. Follow-up (third
+// review): the exemption is per clause, not per sentence, so "Here's your resume PDF and your prep page is ready" keeps the PDF part
+// and loses the page claim.
+const DOC_NOUN = /\b(?:resumes?|résumés?|cvs?|cover letters?|pdfs?|word (?:file|copy|document)|docx)\b/i;
+const OTHER_NOUN = /\b(?:pages?|docs?|documents?|Files?|trackers?|spreadsheets?|sheets?|briefs?)\b/;
+const CLAUSE_SPLIT = /\s*(?:,\s*(?:and|but|plus)\s+|;\s*|\s[—–-]\s|,\s+|\s+and\s+|\s+but\s+|\s+plus\s+)\s*/;
+// A sentence read clause by clause: docOnly (every claim in it is the delivered document), or the sentence with the other claims cut.
+function docClauses(sentence: string): { docOnly: boolean; kept: string | null } {
+  const body = sentence.trim().replace(/[.!]+$/, "");
+  const parts = body.split(CLAUSE_SPLIT).filter((x) => x.trim());
+  const kept: string[] = [];
+  let dropped: string | null = null, doc = false;
+  for (const c of parts) {
+    const other = OTHER_NOUN.test(c.replace(/\bword (?:file|copy|document)\b/gi, " "));
+    if (other || (!DOC_NOUN.test(c) && fileClaimPieces(c).length)) { dropped = c; continue; }
+    if (DOC_NOUN.test(c)) doc = true;
+    kept.push(c);
+  }
+  if (!dropped) return { docOnly: doc, kept: null };
+  if (!doc || !kept.length) return { docOnly: false, kept: null };
+  let text = kept.join(", ");
+  // "Your resume and interview prep document are attached." -> "Your resume is attached."
+  const state = /\b(?:is|are)\s+(attached|ready|here|below)\b/i.exec(dropped);
+  if (state && !/\b(?:is|are|attached|here'?s|here is|made|put|built|i|i've)\b/i.test(text)) text += ` is ${state[1]}`;
+  return { docOnly: false, kept: `${text}.` };
+}
 function claimedPieces(text: string, documentDelivered: boolean): number[] {
   const ps = pieces(String(text ?? ""));
-  return fileClaimPieces(String(text ?? "")).filter((i) => !(documentDelivered && documentPiece(ps[i].text)));
+  return fileClaimPieces(String(text ?? "")).filter((i) => !(documentDelivered && docClauses(ps[i].text).docOnly));
+}
+// The claims a reply makes that no delivered document backs (career_reply_writer.ts reads these too).
+export function fileClaimsIn(text: string, o: { documentDelivered?: boolean } = {}): string[] {
+  const ps = pieces(String(text ?? ""));
+  return claimedPieces(text, !!o.documentDelivered).map((i) => ps[i].text.trim());
+}
+// Whether the reply describes a delivered document (code's own reply on a document turn).
+export function documentClaimed(text: string): boolean {
+  const ps = pieces(String(text ?? ""));
+  return fileClaimPieces(String(text ?? "")).some((i) => { const d = docClauses(ps[i].text); return d.docOnly || d.kept !== null; });
 }
 
 function rewriteText(text: string, documentDelivered = false): string {
@@ -35,6 +68,11 @@ function rewriteText(text: string, documentDelivered = false): string {
   const drop = new Set<number>();
   for (const i of claimed) {
     const body = ps[i].text.trim();
+    if (documentDelivered) {
+      // The true PDF part of the sentence is kept; the claims beside it go.
+      const d = docClauses(body);
+      if (d.kept) { ps[i] = { ...ps[i], text: d.kept }; continue; }
+    }
     const h = HEADLINE.exec(body);
     if (h) {
       // "Your one-page interview prep File: 5 questions and a plan." -> "Your interview prep: 5 questions and a plan."

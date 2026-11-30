@@ -21,7 +21,7 @@ import { sameCompany, type TrackedApp } from "./career_mail.ts";
 import { fitOf, scoringProfileFor } from "./career_search.ts";
 import { refusesSponsorship, sameEmployerName } from "./posting_constraints.ts";
 import { US_CITIES } from "./posting_place.ts";
-import { exclusionsOf, hedgeOf, type MassRead, namedCanon, nearEmployer, readMassAsk, restateOf, tidyWords } from "./career_messy_ask.ts";
+import { actShaped, applyMention, statementShaped, employerDistance, exclusionsOf, hedgeOf, type MassRead, namedCanon, nearEmployer, readMassAsk, restateOf, tidyWords } from "./career_messy_ask.ts";
 // FEATURE 1 (2026-10-25): positions in the list, the listed postings checked on file, no resume on file, the server
 // prepare asked for the rows queued, and the coverage line (career_apply_from_chat.ts).
 import { contentOf, type GateResult, gateSummary } from "./career_apply_gate.ts";
@@ -575,7 +575,14 @@ export async function applyTurn(o: ApplyChatDeps): Promise<ApplyChatResult | nul
   // Review of #901: a hedge ("im thinking about applying to ...", "i might apply to ...", "considering applying to every ...") is
   // never an ask to act on any path into this turn (the handler's chain and the planner's apply step alike): a mass ask is said
   // back with its matches and an offer; anything else is not this turn's. Nothing is queued.
-  if (hedgeOf(o.message) || (o.typed && hedgeOf(o.typed))) {
+  // Re-review of #901 (architect decision): any text that mentions applying but is not imperative-shaped ("im thinkin bout
+  // applying ...", "i mite apply ...") is a hedge or a statement here, read on its plain-English shape (careerAskCanon), so a
+  // Spanish or Hindi ask the handler already rewrote into "apply to ..." still acts. HEDGE stays as the second gate.
+  const shapeOf = (t: string) => careerAskCanon(t) ?? t;
+  const notAnAct = (t: string) => applyMention(shapeOf(t)) && !actShaped(shapeOf(t));
+  // What was typed (the planner's apply step is handed it) is held to the same rule by its first words only: a compound task
+  // that opens with another verb ("tailor my resume for X and apply") is the planner's, not a hedge.
+  if (hedgeOf(o.message) || (o.typed && hedgeOf(o.typed)) || notAnAct(o.message) || (o.typed && statementShaped(shapeOf(o.typed)))) {
     const r = messyAskFor({ message: o.typed ?? o.message, shortlist: o.shortlist });
     return r?.hedge ? await messyManyTurn(o, r) : null;
   }
@@ -805,7 +812,9 @@ export function messyAskFor(o: { message: string; shortlist?: ShortlistEntry[] |
   // A clause the clean reader read as unread ("above 150k in chicago") is said back in its words, never searched for.
   const cu: string | undefined = clean?.search?.unread ?? clean?.what?.unread;
   // Only for a plainly typed ask: on slop the clean reader's "unread" is the slop itself ("in chicgo", "that sponser").
-  if (cu && typedPlain && !r.qualify && !r.kinds.length && !r.also.length && !exclusionsOf(r).length) {
+  // A place #890 does not know but this reader does ("in chi" is Chicago) is not unread.
+  const placeOnly = !!cu && /^in\s/i.test(cu) && r.places.length > 0;
+  if (cu && typedPlain && !placeOnly && !r.qualify && !r.kinds.length && !r.also.length && !exclusionsOf(r).length) {
     r.unread = r.unread.length ? r.unread.map((u) => lower(cu).includes(lower(u)) ? cu : u) : [cu];
     // Never searched for: the clause leaves the role words ("swe jobs that i'd get" is "swe jobs").
     const at = lower(r.role).indexOf(lower(cu).replace(/\s+in\s+.*$/, ""));
@@ -916,11 +925,20 @@ export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<App
   // Review of #901: an employer to skip is one of THESE postings' employers, by its name or a slip of it ("amzon" is Amazon), and
   // is said by its real name. A name none of them is near ("the sketchy ones" read as "Sketchy", or an employer not here) is
   // never a filter: nothing is queued and the one question asks which employer they mean.
-  const typedNames = r.skipEmployers.slice(), unknownNames: string[] = [], hitCos = new Map<string, string>();
+  const typedNames = r.skipEmployers.slice(), unknownNames: string[] = [], hitCos = new Map<string, string>(), twoWays: string[] = [];
   const pool = cands.slice();
+  const bare = (c: unknown) => String(c ?? "").replace(/\s*\(TEST\)\s*$/i, "").trim();
   for (const n of typedNames) {
     const same = pool.find((e) => sameEmployerName(e.company, n) || nearEmployer(n, e.company) === "same");
-    const slip = same ? null : pool.find((e) => nearEmployer(n, e.company) === "slip");
+    // A slip equally near two employers ("amazin": Amazon and Amazing Labs) is asked, never guessed (re-review of #901).
+    let slip: ShortlistEntry | null = null;
+    if (!same) {
+      const scored = pool.map((e) => ({ e, d: employerDistance(n, e.company) })).filter((x) => x.d !== null) as { e: ShortlistEntry; d: number }[];
+      const best = scored.length ? Math.min(...scored.map((x) => x.d)) : null;
+      const tied = [...new Set(scored.filter((x) => x.d === best).map((x) => bare(x.e.company)))];
+      if (tied.length > 1) { twoWays.push(`"${lower(n)}" (${tied.slice(0, 3).join(" or ")})`); continue; }
+      slip = scored.find((x) => x.d === best)?.e ?? null;
+    }
     const hit = same ?? slip;
     if (!hit) { unknownNames.push(n); continue; }
     const real = String(hit.company ?? n).replace(/\s*\(TEST\)\s*$/i, "").trim();
@@ -954,6 +972,9 @@ export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<App
   }
   const plain = `apply to every ${r.role}${where && !fromList ? ` in ${where}` : ""}`;
   const found = `${fromList ? `${cands.length} of the ${threadList.length} on the list I showed fit` : `I found ${cands.length} open on file`}${r.n && cands.length < r.n ? `, not ${r.n}` : ""}.`;
+  if (twoWays.length) {
+    return { reply: `${said} ${twoWays.join(" and ")} could be either employer, so I haven't queued anything. ${found} ${shownList(cands)}. Which one should I leave out?`, status: "none", intent, queued: [], refused: [] };
+  }
   // Review of #901: a name to skip that none of these postings' employers is near: nothing queued, one question.
   if (unknownNames.length) {
     const quoted = unknownNames.map((n) => `"${lower(n)}"`).join(" or ");

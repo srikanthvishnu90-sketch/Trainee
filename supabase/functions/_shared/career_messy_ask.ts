@@ -31,7 +31,7 @@ const FIX: Record<string, string> = {
   u: "you", ur: "your", pls: "please", plz: "please", pleas: "please", plese: "please",
   dont: "don't", cant: "can't", wont: "won't", havent: "haven't", hvnt: "haven't", ive: "i've", im: "i'm", didnt: "didn't",
   alredy: "already", alrdy: "already", alr: "already", aready: "already", allready: "already",
-  aplied: "applied", colud: "could", cuold: "could", wuld: "would", woudl: "would", explainign: "explaining", appled: "applied", applyed: "applied", appied: "applied",
+  aplied: "applied", thinkin: "thinking", thinkng: "thinking", thnking: "thinking", considring: "considering", consdering: "considering", bout: "about", abt: "about", colud: "could", cuold: "could", wuld: "would", woudl: "would", explainign: "explaining", appled: "applied", applyed: "applied", appied: "applied",
   qualfy: "qualify", qaulify: "qualify", qualifiy: "qualify", quallify: "qualify", qualifed: "qualified", eligable: "eligible",
   sofware: "software", softwre: "software", sotware: "software", enginer: "engineer", engneer: "engineer", enigneer: "engineer", engieer: "engineer",
   fronted: "frontend", frontned: "frontend", backned: "backend", developr: "developer", scientst: "scientist", sciene: "science", scince: "science",
@@ -75,6 +75,14 @@ export function nearEmployer(typed: string, company: unknown): "same" | "slip" |
   if (tt.length < 4) return null;
   const max = tt.length <= 5 ? 1 : 2;
   return [first, whole].some((w) => w.length >= 4 && w[0] === tt[0] && osa(tt, w) <= max) ? "slip" : null;
+}
+// How many slips a typed name is from a posting's employer (0 the same name), or null when it is not near it.
+export function employerDistance(typed: string, company: unknown): number | null {
+  const near = nearEmployer(typed, company);
+  if (!near) return null;
+  if (near === "same") return 0;
+  const tt = coKey(typed).replace(/ /g, ""), c = coKey(company);
+  return Math.min(...[c.split(" ")[0], c.replace(/ /g, "")].filter((w) => w.length >= 4 && w[0] === tt[0]).map((w) => osa(tt, w)));
 }
 function fixWord(w: string): string {
   if (FIX[w] !== undefined) return FIX[w];
@@ -166,11 +174,32 @@ const VAGUE = /^(?:sketchy|shady|weird|bad|sus|suspicious|scammy|scams?|crappy|l
 // said back and offered, never queued (G8, G6).
 export const HEDGE = /\b(?:i'?m|im|i\s+am|i\s+was|i'?ve\s+been|been|we'?re|we\s+are)\s+(?:thinking|considering|planning|debating|wondering|torn|tempted)\b|\bthinking\s+(?:about|of)\s+(?:applying|apply)|\bconsidering\s+(?:applying|apply)|\bplanning\s+(?:to|on)\s+(?:apply|applying)|\b(?:i|we)\s+(?:might|may|could)\s+(?:apply|applying)|\bmaybe\s+(?:i|we|i'?ll|ill|apply|applying)\b|\bwondering\s+(?:if|whether)\b|\bshould\s+i\b|\bnot\s+sure\s+(?:if|whether)\b/;
 export const hedgeOf = (message: string) => HEDGE.test(tidyWords(message));
+// Architect decision (re-review of #901): an act-ask is IMPERATIVE-SHAPED, never a word list. After optional leading filler, the
+// first content word is an apply verb in its base form (apply, submit, send, or find/search ... and apply), with no first-person
+// subject or auxiliary before it. "can you apply ...", "pls aply ..." act; "im thinkin bout applying ...", "applying to 50 might
+// be good", "been meaning to apply", "i mite apply" are hedges or statements (said back and offered; nothing queued). HEDGE
+// stays as a second gate.
+const ACT_LEAD = /^(?:(?:ok(?:ay)?|k|pls|plz|please|lowkey|yo|hey|so|and|also|just|go|now|rn|then|alright|aight|go\s+ahead\s+and|can\s+(?:you|u)|could\s+(?:you|u)|would\s+(?:you|u)|will\s+(?:you|u))\b[\s,]*)+/;
+const ACT_VERB = /^(?:mass[\s-]+)?(?:apply|submit|send|shoot|fire\s+off|find|search|look\s+(?:for|up)|get\s+me|grab|pull\s+up)\b(?!\s*(?:ing|ed)\b)/;
+// Whether the message mentions applying at all (so a statement about it is a hedge, not someone else's turn).
+const APPLY_WORD = /\b(?:apply|applying|submit(?:ting)?|send(?:ing)?\s+(?:out\s+)?(?:my\s+)?(?:apps|applications|resumes?))\b/;
+export function actShaped(message: string): boolean {
+  const t = tidyWords(message).replace(/^[^a-z0-9]+/, "");
+  return ACT_VERB.test(t.replace(ACT_LEAD, ""));
+}
+export const applyMention = (message: string) => APPLY_WORD.test(tidyWords(message));
+// A statement about applying, said by its first words: a first-person subject, an auxiliary or a hedge before anything else
+// ("im thinkin bout applying", "been meaning to apply", "i mite apply", "applying to 50 might be good").
+const STATEMENT_LEAD = /^(?:i|im|i'm|ive|i've|i'd|id|ill|i'll|me|my|we|we're|been|gonna|wanna|might|may|mite|should|would|could|maybe|applying|thinking|considering|planning|probably|prob|idk|not\s+sure|kinda|sorta|tempted)\b/;
+export function statementShaped(message: string): boolean {
+  const t = tidyWords(message).replace(/^[^a-z0-9]+/, "").replace(ACT_LEAD, "");
+  return APPLY_WORD.test(t) && STATEMENT_LEAD.test(t);
+}
 const BOUNDARY = /\b(?:don'?t|do\s+not|dont)\s+(?:do|actually|really)\b|\bjust\s+(?:explain\w*|asking|curious|wondering|thinking)\b|\brealistically\b|\bwhat\s+would\s+(?:that|it|this)\b|\bin\s+theory\b|\bhypothetical\w*\b|\bnot\s+yet\b|\bwait\b/;
 const QUESTIONISH = /^(?:how|what|where|when|why|which|should|is|are|am|do|does|did)\b/;
 const NOT_A_COMMAND = /\b(?:i|we)\s+(?:wouldn'?t|would\s+not|won'?t|shouldn'?t|don'?t|do\s+not|didn'?t|never)\s+(?:want\s+to\s+)?apply\b|\b(?:should|would)\s+(?:i|we)\b|\b(?:if|what\s+if|suppose|unless|whether|hypothetically)\b|\b(?:don'?t|do\s+not|never|stop)\s+(?:apply|applying|submit|send)\b/;
 
-const FILLER_TAIL = /(?:\s+(?:for\s+me|for\s+us|rn|pls|please|plz|asap|thx|thanks|ty|lol|lmao|fr|now|today|too|either|ok|okay|tho|though))+$/;
+const FILLER_TAIL = /(?:\s+(?:maybe|idk|probably|prob|i\s+guess|for\s+me|for\s+us|rn|pls|please|plz|asap|thx|thanks|ty|lol|lmao|fr|now|today|too|either|ok|okay|tho|though))+$/;
 function listOf(s: string): string[] {
   return s.replace(FILLER_TAIL, "").split(/\s*(?:,|\band\b|\bor\b|\bnor\b|\/|&)\s*/).map((x) => x.trim().replace(/^(?:the|any|at|from)\s+/, "").replace(FILLER_TAIL, "").replace(/\s+(?:ones?|jobs?|roles?|either|too|please)$/, "").trim()).filter(Boolean);
 }
@@ -193,7 +222,7 @@ export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}
     if (t === b) break;
   }
   if (QUESTIONISH.test(t) || NOT_A_COMMAND.test(t)) return null;
-  const hedge = HEDGE.test(t);
+  const hedge = HEDGE.test(t) || !actShaped(raw);
   // The apply verb, and what the ask is about (after it, or in "find X and apply to them").
   let body: string | null = null, n: number | null | undefined;
   const find = /^(?:find|search\s+for|search|look\s+for|look\s+up|get|grab|pull)\s+(?:me\s+)?(.+?)\s*,?\s+(?:and|then|and\s+then|n)\s+(?:mass\s+)?apply(?:\s+me)?(?:\s+(?:to|for))?\s*(?:(?:the\s+)?(?:top|first|best)\s+(\d{1,3}|\w+)(?:\s+(?:ones?|of\s+them))?|all(?:\s+of)?(?:\s+(?:them|em|those))?|them(?:\s+all)?|em|every\s+one(?:\s+of\s+them)?|each(?:\s+one)?(?:\s+of\s+them)?|those)?(?=$|,|\s+(?:but|except|skip|no|not|and|then|also|plus)\b)(.*)$/.exec(t);
@@ -241,6 +270,12 @@ export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}
     // "not in nyc": a place after "in" is the place left out, not the place asked for.
     if (/\bin\s+$/.test(h[0]) || /^in\s/.test(after)) span = after.replace(/^in\s+/, "").split(/\s*(?:,|\bbut\b|\bthat\b|$)/)[0].trim();
     const consumed = h[0].length + (after.indexOf(span) >= 0 ? after.indexOf(span) + span.length : span.length);
+    // "not sure abt amazon": a doubt about an employer, never that employer as a filter: asked (re-review of #901).
+    if (/^not\b/.test(h[0].trim().replace(/^,?\s*(?:but|and)\s+/, "")) && /^sure\b/.test(span)) {
+      unread.push(`not ${span}`.replace(/\s+/g, " ").trim());
+      b = `${b.slice(0, start)} ${b.slice(start + h[0].length + after.indexOf(span) + span.length)}`.replace(/\s+/g, " ");
+      continue;
+    }
     const items = listOf(span);
     // "no" / "not" with nothing a limit can be about ("no rush", "not sure"): not an exclusion; leave it.
     const real = items.filter((x) => !NEVER_NAME.has(x) && !/^(?:sure|really|just|now|yet|rush|matter|problem|cap|kidding|joke)$/.test(x));

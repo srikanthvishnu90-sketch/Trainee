@@ -290,3 +290,48 @@ Deno.test("review of #901: namedCanon never reads an article as a role", async (
   eq(namedCanon("apply to the role at google"), null);
   eq(namedCanon("aply to the da role at google"), "apply to the Data Analyst role at Google");
 });
+
+// Re-review of #901 (architect decision): an act-ask is imperative-shaped (filler, then an apply verb in its base form, no
+// first-person subject or auxiliary before it); anything else that mentions applying is a hedge or a statement: said back,
+// offered, never queued. HEDGE stays as a second gate.
+Deno.test("re-review of #901: typo'd hedges and statements are offered, never queued; imperative asks act", async () => {
+  const hedges = [
+    // the reviewer's inputs
+    "thinkin bout applying to 50 da jobs in chi", "im thinkin about applying to every da job in chi", "im thinkng of applying to every da job in chi",
+    "considring applying to all da jobs in chi", "lowkey thinking abt applying to every da job in chi",
+    "applying to 50 da jobs in chi might be good", "been meaning to apply to every da job in chi", "i mite apply to every da job in chi",
+    // invented
+    "ive been thinkin abt aplying to 30 da jobs in chi", "kinda tempted to apply to every da job in chi", "prob gonna apply to all the da jobs in chi at some point",
+    "i wanna apply to every da job in chi eventually", "idk if i should aply to every da job in chi", "might aply to 20 da roles in chi tmrw",
+    "maybe ill apply to every da job in chi", "we're considering applying to all da jobs in chi", "i'd apply to every da job in chi if they sponsored",
+    "thinkn abt applyin to every da job in chi", "i mite aply 2 the da role at amazon",
+  ];
+  for (const m of hedges) {
+    const w = await world(R901());
+    const r = await w.turn(m);
+    eq(await w.queued(), [], `${m}: ${r?.reply}`);
+    if (r) assert(((r.reply.match(/\?(?=\s|$)/g) ?? []).length) <= 1, `${m}: ${r.reply}`);
+  }
+  for (const m of ["pls aply to every da job in chi", "can you apply to every da job in chi", "ok so apply to every da job in chi", "yo go apply to all the da jobs in chi rn", "could u apply to every da job in chi"]) {
+    const w = await world(R901());
+    const r = await w.turn(m);
+    eq((await w.queued()).length, R901().length, `${m}: ${r?.reply}`);
+  }
+});
+Deno.test("re-review of #901: a slip equally near two employers asks which; 'maybe skip' and 'not sure abt' are read right", async () => {
+  const L = [posting("Data Analyst", "Chicago, IL", "Amazon"), posting("Data Analyst", "Chicago, IL", "Amazing Labs"), posting("Data Analyst", "Chicago, IL")];
+  for (const listed of [false, true]) {
+    const w = await world(L, { shortlist: listed ? listOf(L) : null });
+    const r = await w.turn("apply to every da job in chi no amazin");
+    eq(await w.queued(), [], r?.reply);
+    assert(/Amazon or Amazing Labs/.test(r!.reply) && (r!.reply.match(/\?(?=\s|$)/g) ?? []).length === 1, r!.reply);
+  }
+  const w = await world(L);
+  const r = await w.turn("apply to every da job in chi or remote maybe skip amazon");
+  assert(!/Maybe/.test(LINE.exec(r!.reply)?.[1] ?? ""), r!.reply);
+  eq(await w.queued(), keys(L.slice(1)), r?.reply);
+  const v = await world(L);
+  const rv = await v.turn("apply to every da job in chi not sure abt amazon");
+  eq(await v.queued(), [], rv?.reply);
+  assert(!/employer called "sure/.test(rv!.reply), rv!.reply);
+});

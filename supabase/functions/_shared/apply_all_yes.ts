@@ -89,8 +89,10 @@ export interface ApplyAllResult {
   asks: { questions: number; unprepared: number };
   counts: { approved: number; already: number; changed: number; blocked: number; failed: number; skipped_blank: number; skipped_sensitive: number; ready_since: number; getting_ready: number; needs_info: number; left_out: number };
 }
+// Re-review of #902 (LOW b): said as the yes acts. It approves only the roles that were prepared when offered (each by its hash); a
+// role not prepared then is queued to be prepared and is never approved by this yes (it comes back on a card for its own yes).
 export const WHICH_OFFER_TEXT = (n: number) =>
-  `Nothing was approved yet. Do you mean my offer to apply to all ${n} roles on that list? Reply "yes" to approve exactly those, or use Apply on the list for one at a time.`;
+  `Nothing was approved yet. Do you mean my offer for the ${n} ${n === 1 ? "role" : "roles"} on that list? Reply "yes" and I'll approve the ones that were ready when I offered them and start preparing the rest, which come back to you for their own yes; or use Apply on the list for one at a time.`;
 export interface ApplyAllDeps {
   message: string; userId: string; now: number;
   last: { intent: string | null; meta: Record<string, unknown> } | null; // the thread's last assistant reply

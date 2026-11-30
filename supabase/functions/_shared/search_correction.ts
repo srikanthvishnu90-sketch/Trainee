@@ -48,6 +48,7 @@ export function correctionOf(message: string): Correction | null {
   else if (NOT_REMOTE.test(t)) c.notRemote = true;
   if (CONTRIB.test(t)) c.contributorOnly = true;
   if (!c.remoteOnly && !c.notRemote && !c.contributorOnly) Object.assign(c, replacementOf(message));
+  // SLOP-3: "no wait i meant remote not houston" is a remote-only correction (replacementOf reads "remote" as the replacement).
   return c.remoteOnly || c.notRemote || c.contributorOnly || c.place || c.role ? c : null;
 }
 
@@ -57,8 +58,15 @@ export function correctionOf(message: string): Correction | null {
 // "switch it to Denver instead of Chicago" was taken as a new message recipient. The WHOLE message must be the replacement;
 // a role needs a job word, a place must be a known city or written with a capital ("try harder" changes nothing).
 export const ROLE_WORD = /\b(?:analyst|analytics|engineer(?:ing)?|developer|designer|design|scientist|science|coordinator|manager|intern(?:ship)?s?|associate|consultant|specialist|marketing|sales|product|data|finance|financial|accounting|ux|software|operations|research(?:er)?|writer|nurse|teacher|recruiter)\b/i;
-const R_LEAD = /^(?:(?:ok|okay|so|actually|sorry|oops|wait|hmm|no|and|also|please|right|um|correction|quick question|one more thing|hey(?: trainee)?|wrong (?:city|place|location|role|title|one))[,!:.]?\s+)*/i;
-const R_TAIL = /(?:\s+(?:please|thanks|thank you|pls|now|for me|asap))*[.!]*$/i;
+// SLOP-3 (internal slop test, 2026-11-30): chat filler before or after the replacement ("nah", "ok so", "pls", "rn", "lol") is how the
+// person talks; it is never part of the role or the place.
+const R_LEAD = /^(?:(?:ok|okay|so|actually|sorry|oops|wait|hmm|no|nah|nope|and|also|please|pls|right|um|uh|yeah|yea|lol|correction|quick question|one more thing|hey(?: trainee)?|wrong (?:city|place|location|role|title|one))[,!:.]?\s+)*/i;
+const R_TAIL = /(?:\s+(?:please|thanks|thank you|thx|pls|plz|now|rn|lol|for me|asap))*[.!]*$/i;
+// The words of chat, never of a role: whatever of them is left inside the replacement ("i meant like data analyst") is dropped.
+const R_FILLER = /\b(?:wait|meant|mean|its|it's|actually|ok|okay|so|pls|plz|u|rn|um|uh|hmm|like|lol|nah|just)\b/gi;
+// "i meant remote" / "fully remote" / "remote only": the replacement is the workplace, not a role or a place.
+const R_REMOTE = /^(?:fully\s+)?remote(?:\s+only)?$/i;
+const R_ONSITE = /^(?:on-?site|in[- ]person|in (?:the |an )?office)(?:\s+only)?$/i;
 const R_FORMS: RegExp[] = [
   /^(?:i meant|i mean|make (?:that|it)|change (?:it|that|the (?:city|place|location|role|title|job))? ?to|switch (?:it|that|the (?:city|place|role))? ?to|swap (?:it|that) (?:to|for)|let'?s do)\s+(.+?)(?:\s+instead(?:\s+of\s+(.+?))?)?(?:,?\s+not\s+(.+?))?$/i,
   /^not\s+(?<y>.+?),\s*(.+?)$/i,
@@ -68,15 +76,17 @@ const R_FORMS: RegExp[] = [
   /^(.+?)\s+instead(?:\s+of\s+(.+?))?$/i,
 ];
 const JOBNOUN = /\s+(?:roles?|jobs?|positions?|openings?)$/i;
-function replacementOf(message: string): { place?: string; role?: string } {
+function replacementOf(message: string): { place?: string; role?: string; remoteOnly?: true; notRemote?: true } {
   const raw = String(message ?? "").replace(/[’`]/g, "'").replace(/\s+/g, " ").trim();
   if (!raw || raw.length > 80 || /\?\s*$/.test(raw)) return {};
   const body = raw.replace(R_LEAD, "").replace(R_TAIL, "").trim();
   for (const rx of R_FORMS) {
     const m = rx.exec(body);
     if (!m) continue;
-    const x = (m.groups?.y ? m[2] : m[1]).replace(JOBNOUN, "").trim();
-    if (!x || x.split(" ").length > 4 || /^(?:remote|it|that|this|them|one)$/i.test(x)) return {};
+    const x = (m.groups?.y ? m[2] : m[1]).replace(JOBNOUN, "").replace(R_FILLER, " ").replace(/\s+/g, " ").replace(/^,\s*|\s*,$/g, "").trim();
+    if (R_REMOTE.test(x)) return { remoteOnly: true };
+    if (R_ONSITE.test(x)) return { notRemote: true };
+    if (!x || x.split(" ").length > 4 || /^(?:it|that|this|them|one)$/i.test(x)) return {};
     if (ROLE_WORD.test(x)) return { role: x.toLowerCase() };
     const known = US_CITIES.has(x.toLowerCase());
     if (known || /^[A-Z][a-z]+(?: [A-Z][a-z]+){0,2}$/.test(x)) return { place: x.replace(/\b[a-z]/g, (ch) => ch.toUpperCase()) };

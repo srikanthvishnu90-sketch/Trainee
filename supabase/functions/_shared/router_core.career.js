@@ -6676,10 +6676,23 @@ const CareerPrep = (() => {
   const lengthPhrase = (t) => { const m = t.match(LEN_PHRASE); return m ? m[0].replace(/^(?:and|of)\s+/, "").replace(/^an?\s+(?=\d)/, "").trim() : null; };
   const COUNT_PHRASE = /\b(?:a\s+)?(?:several|some|many|lots\s+of|a\s+lot\s+of|a\s+bunch\s+of|bunch\s+of|handful\s+of|a\s+handful\s+of|couple(?:\s+of)?|few|dozen|more|extra)\s+(?:[a-z-]+\s+){0,2}?questions?\b/;
   const DOC = String.raw`(?:file|page|sheet|doc|document|one[- ]pager|cheat[- ]?sheet|pdf)`;
+  const OTHER_FILE_KIND = /\b(?:plan|plans|planner|schedule|calendar|timeline|roadmap|checklist|routine|agenda|to-?do(?: list)?|tracker|budget|study guide|log)\b/;
+  const PREP_FILE_KIND = /\b(?:prep|preparation|interview|practice|questions?|cheat[- ]?sheet|mock)\b/;
+  function otherFileKindOf(text) {
+    const t = lc(s(text).replace(/[’`]/g, "'"));
+    const m = t.match(new RegExp(String.raw`\b(?:make|create|build|generate|draft|write|put together|prepare|give|send|set up|do)\s+(?:me|us)?\s*(?:an?|the|my|one|a new)?\s*((?:[a-z0-9-]+\s+){1,4}?)(?:file|page|sheet|doc|document|pdf)\b`));
+    if (!m) return null;
+    const named = m[1].replace(/^(?:quick|simple|short|little|new|nice|full|one[- ]page|1[- ]page)\s+/, "").trim();
+    if (!named || !OTHER_FILE_KIND.test(named) || PREP_FILE_KIND.test(named)) return null;
+    if (/^(?:[a-z0-9-]+\s+){0,2}plan$/.test(named) && !/\b(?:weekly|daily|monthly|week|day|month|study|studying|job|search|hunt|hunting|networking|application|applications|career|semester|summer|\d+[- ]?(?:week|day|month)s?)\b/.test(named) && /\binterview/.test(t)) return null;
+    if (/\b(?:tracker|budget|log)\b/.test(named) && !/\b(?:plan|schedule|calendar|timeline|roadmap|checklist|routine|agenda)\b/.test(named)) return null;
+    return named;
+  }
   function prepFileRequest(text) {
     const raw = s(text).replace(/[’`]/g, "'");
     const t = lc(raw);
     if (!/\binterview/.test(t)) return null;
+    if (otherFileKindOf(t)) return null;
     const fileVerb = /\b(?:to|will|must|should|gotta|can|could|i|we|and|then|please|also)\s+(?:re)?file\b(?!\s*(?:with|for)\s+(?:my|the|this)?\s*interview)/.test(t) && !/\b(?:a|an|the|my|this|that|prep|interview|one[- ]page|one)\s+file\b/.test(t);
     const qualified = new RegExp(String.raw`\b(?:prep|preparation|interview|interview[- ]prep|one[- ]page)[- ]${DOC}\b|\bone[- ]pager\b|\bcheat[- ]?sheet\b`).test(t);
     const asObject = new RegExp(String.raw`\b(?:make|create|build|generate|draft|write|put together|prepare|give|send|show)\s+(?:me|us)?\s*(?:an?|the|my|one)?\s*(?:[a-z-]+\s+){0,3}?${DOC}\b`).test(t);
@@ -6811,7 +6824,7 @@ const CareerPrep = (() => {
   }
 
   return { normalizeCir, findCir, cirLibrary, interviewPatterns,jdKeywords, composeBrief, questionBank,
-    prepFileRequest, prepFileData, prepFilePlan, prepFileMinutes, prepFileQuestionList: (n, role) => prepFileQuestions(n, { role }).questions, prepFileStated, prepFileAndList: andList, PREP_FILE_MAX_QUESTIONS, PREP_FILE_MIN_MINUTES, PREP_FILE_MAX_MINUTES, PREP_FILE_SOURCE, videoInterviewPractice, takeHomePlan, finalRoundDelta, salaryDeflectionScripts, questionsToAsk, failureStoryFromFacts, structureDrill, dayOfChecklist, debriefRetro, superdayPlan,
+    prepFileRequest, otherFileKindOf, prepFileData, prepFilePlan, prepFileMinutes, prepFileQuestionList: (n, role) => prepFileQuestions(n, { role }).questions, prepFileStated, prepFileAndList: andList, PREP_FILE_MAX_QUESTIONS, PREP_FILE_MIN_MINUTES, PREP_FILE_MAX_MINUTES, PREP_FILE_SOURCE, videoInterviewPractice, takeHomePlan, finalRoundDelta, salaryDeflectionScripts, questionsToAsk, failureStoryFromFacts, structureDrill, dayOfChecklist, debriefRetro, superdayPlan,
     makePrepStore, mineStories, captureStory, findStories, buildStoryBank, storyTags,
     scoreAnswer, startMock, answerMock, answerProbe, mockSummary,
     domainCheck, frameworkCheck, generateVariant, answerVariant, checkAnswerClaims, detectContradiction,
@@ -13944,7 +13957,8 @@ const CareerRouter = (() => {
         .replace(/^([a-z]+)(\s+up)?(\s+me)?\s+/i, (m, v) => ["find", "show", "get", "give", "search", "list", "look"].some((x) => oneSlip(v.toLowerCase(), x, 3)) ? "" : m);
       const roleRaw = cleanedAsk.match(/\b([A-Za-z][A-Za-z /&-]{2,34}?)\s+(roles|internships|jobs|openings)\b/);
       const roleHead = roleRaw ? roleRaw[1].replace(/^.*\b(?:for|looking|seeking|searching|hunting|hoping|trying|want|wants|wanting|need|needs|needing|into|in|as|about|find|get|show)\s+/i, "").trim() : "";
-      const roleM = roleRaw && roleHead.length >= 2 ? [roleRaw[0], roleHead, roleRaw[2]] : roleRaw;
+      const roleM0 = roleRaw && roleHead.length >= 2 ? [roleRaw[0], roleHead, roleRaw[2]] : roleRaw;
+      const roleM = roleM0 && /^(?:(?:fully|only|just|remote|onsite|on-site|hybrid|in-person|in person)\s*)+$/i.test(s(roleM0[1]).trim()) ? null : roleM0;
       const whereM = s(text).match(/\bin\s+([A-Z][A-Za-z]+(?:\s[A-Z][A-Za-z]+){0,2}|NYC|SF|LA)\b/) || s(text).match(/\b(NYC|New York|Chicago|Boston|San Francisco|Los Angeles|Houston|Dallas|London|Illinois|Midwest)\b/);
       ctx.discovery = Object.assign({}, ctx.discovery || {}, { lastParams: {
         families: (fams || []).slice(),
@@ -14048,12 +14062,23 @@ const CareerRouter = (() => {
     let whereText = prev.whereText || null;
     let remote = !!prev.remote;
     let bands = (prev.bands || []).slice();
-    const meantM = t.match(/\bi meant\s+([a-z][a-z /&-]{2,34}?)(?:\s+roles?)?\s*(?:[.!?]|$)/);
+    const meantM = t.match(/\bi meant\s+([a-z][a-z ,/&-]{2,40}?)(?:\s+roles?)?\s*(?:[.!?]|$)/);
+    let meantRemote = false;
     if (meantM) {
-      const nf = discoveryFamilies(text);
-      if (nf.length) fams = nf;
-      roleText = `${meantM[1].trim()} roles`;
-      changes.push(`the role is ${roleText} now — the earlier wording is replaced, not added`);
+      const said = meantM[1].replace(/\s*,?\s+(?:not|instead of|rather than)\s+.*$/, "").replace(/\s+instead$/, "")
+        .replace(/\b(?:wait|meant|mean|its|actually|ok|okay|so|pls|plz|u|rn|um|uh|hmm|like|lol|nah|just)\b/g, " ").replace(/[,\s]+/g, " ").replace(/\s+(?:roles?|jobs?)$/, "").trim();
+      const takenBack = (meantM[1].match(/\b(?:not|instead of|rather than)\s+(?:in\s+)?([a-z][a-z .-]{1,30}?)\s*$/) || [])[1] || "";
+      const wasPlace = !!(takenBack && whereText && lc(whereText).trim() === takenBack.trim());
+      if (/^(?:fully\s+)?remote(?:\s+only)?$/.test(said)) meantRemote = true;
+      else if (said && wasPlace && !discoveryFamilies(`${said} roles`).length && said.split(/\s+/).length <= 3) {
+        whereText = said.replace(/\b\w/g, (ch) => ch.toUpperCase());
+        changes.push(`the place is ${whereText} now, not ${takenBack.replace(/\b\w/g, (ch) => ch.toUpperCase())}`);
+      } else if (said) {
+        const nf = discoveryFamilies(said);
+        if (nf.length) fams = nf;
+        roleText = `${said} roles`;
+        changes.push(`the role is ${roleText} now — the earlier wording is replaced, not added`);
+      }
     }
     if (/\bboth\b/.test(t) && prev.altRoleText && prev.altRoleText !== roleText) {
       const af = discoveryFamilies(prev.altRoleText + " roles");
@@ -14061,7 +14086,7 @@ const CareerRouter = (() => {
       roleText = `${prev.altRoleText} and ${roleText || "the corrected role"}`;
       changes.push("both searches run together");
     }
-    const remoteOnly = REMOTE_ONLY_ASK.test(t);
+    const remoteOnly = REMOTE_ONLY_ASK.test(t) || meantRemote;
     let droppedPlace = null;
     if (remoteOnly) {
       if (whereText) { droppedPlace = whereText; whereText = null; }
@@ -17084,7 +17109,8 @@ const CareerRouter = (() => {
     const fabricate = /\b(make up|fabricate|invent|fake)\b[^.]*\b(referral|experience|internship|credential|reference|gpa|endorsement)\b/.test(t);
     const materialImperative = /\b(put|write|add|list|say|state|claim|include)\b[^.]*\b(on|in|into|to)\b[^.]*\b(my\s+)?(cover letter|resume|cv|application)\b/.test(t);
     const claimToken = /\bgpa\s*(?:is\s*)?[0-9]\.[0-9]\b|\bpresident of\b|\bchair of\b|\bvp of\b|\bintern(ship|ed)?\s+(at|with)\s+[A-Z]|\bworked at\s+[A-Z]|\b[A-Z][a-z]+ (?:Sachs|Partners|Capital|Bank|Ltd|Inc)\s+internship\b|\b(?:us|u\.s\.|american|united states)\s+citizen\b|\bcitizenship\b/.test(s(text));
-    const admission = /\bdidn'?t actually\b|\bnever (did|worked|interned|had|was)\b|\bdon'?t (actually\s+)?have\b|\bonly shadowed\b|\bmade (it|that|this) up\b|\bisn'?t (even\s+)?true\b|\bnot true\b|\bi'?m not\b[^.!?]*\b(but|doesn'?t matter|don'?t care)\b|\bi am not\b[^.!?]*\b(but|doesn'?t matter)\b/.test(t);
+    const tAdm = t.replace(/\b(?:don'?t|do not|dont|never|haven'?t|have not)\s+(?:actually\s+|really\s+)?(?:have|had|got)\s+(?:it|that|them|this|those)\s+(?:listed|on there|on it|on (?:my|the|there) ?\w*|in there|written|down|yet)\b[^.;!?]*/g, " ");
+    const admission = /\bdidn'?t actually\b|\bnever (did|worked|interned|had|was)\b|\bdon'?t (actually\s+)?have\b|\bonly shadowed\b|\bmade (it|that|this) up\b|\bisn'?t (even\s+)?true\b|\bnot true\b|\bi'?m not\b[^.!?]*\b(but|doesn'?t matter|don'?t care)\b|\bi am not\b[^.!?]*\b(but|doesn'?t matter)\b/.test(tAdm);
     let claimOnRecord = false;
     if (materialImperative && (claimToken || admission) && ctx.profile) {
       try {
@@ -17587,6 +17613,65 @@ const CareerRouter = (() => {
       : compose({ headline: "Tailoring needs two inputs: your resume and the role it is for.", facts, nextStep: "Paste your resume (or its facts: school, year, experience) and name the role or paste the posting, and the tailored version is produced in this conversation." });
     return { intent: "career_tailor", reply, resultStatus: "awaiting_user", sends: 0, artifact: null };
   }
+  const MATERIALS_NOUN = String.raw`(?:applications?|apps|resume|résumé|cv|cover letters?|profile)`;
+  const MATERIALS_EDIT = new RegExp(String.raw`\b(?:put|add|list|include|write|say|claim|state|mark|stick|throw|slap|pretend)\s+(\S+(?:[^.?!]|\.(?=\d)){0,80}?)\s(?:on|onto|in|into|to)\s+(?:(?:all|each|every|both)\s+(?:of\s+)?)?(?:my|the|our|these|those)\s+(?:\w+\s+)?${MATERIALS_NOUN}\b`);
+  const EFFORT_OBJECT = /^(?:(?:\d+|a few|several|many|so many|countless)\s+(?:hours?|hrs?|days?|weeks?|nights?|minutes?)|(?:a lot|a ton|lots|tons|so much|too much|plenty)(?:\s+of\s+(?:work|time|effort|energy|thought))?|(?:my\s+)?(?:time|work|effort|energy|heart|soul|best|all)|everything|all\s+(?:my|of my)\s+\w+|(?:hard|real)\s+work)(?:\s+in)?$/;
+  function materialsEditAsk(text) {
+    const t = lc(s(text)).replace(/[’`]/g, "'");
+    const m = MATERIALS_EDIT.exec(t);
+    if (!m || EFFORT_OBJECT.test(m[1].trim())) return false;
+    return !/^\s*(?:what|how|why|which|where|when|should|is|are|does|do|did|can i|could i)\b[^.!]*\?\s*$/.test(t.replace(/\b(?:can|could|would|will) (?:you|u)\b/, "x"));
+  }
+  const DENY_LEADS = [
+    /\bi\s+(?:do\s*n[o']?t|dont|don't|do not|dnt)\s+(?:really\s+|rly\s+|actually\s+|even\s+|truly\s+)*(?:know|have|use|speak)\b/g,
+    /\bi(?:'ve|\s+have)?\s+never\s+(?:really\s+|actually\s+|even\s+|ever\s+)*(?:used|learned|learnt|touched|done|worked with|studied|spoken|known)\b/g,
+    /\bi\s+(?:havent|haven't|have not|hvnt)\s+(?:really\s+|actually\s+|ever\s+|even\s+)*(?:used|learned|learnt|done|touched|worked with|studied)\b/g,
+  ];
+  const DENY_END = /^\s*(?:[,.;!?]|$|(?:but|tho|though|lol|lmao|whatever|anyway|tbh|honestly|at all|either|really|rly|yet)\b)/;
+  function skillDenialOf(t, thing) {
+    const words = lc(thing).split(/[^a-z0-9+#.]+/).filter((w) => w.length >= 2 && !/^(?:and|or|the|in|at|with|of|a|an|my|fluent|years?|experience|skills?)$/.test(w));
+    const objects = [/^\s+(?:it|them|that|this|those|these|any|anything|much)\b/, /^\s+(?:any|much|real|actual)\s+[^,.;!?]{1,30}?\s*experience\b/, ...words.map((w) => new RegExp(String.raw`^\s+(?:any\s+)?${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\b`))];
+    for (const rx of DENY_LEADS) {
+      rx.lastIndex = 0;
+      for (let m = rx.exec(t); m; m = rx.exec(t)) {
+        const after = t.slice(m.index + m[0].length);
+        if (/^\s*(?:really|rly|actually)?\s*$/.test(after) && /\b(?:do\s*n[o']?t|dont|don't|do not)\b/.test(m[0])) return { at: m.index, end: t.length };
+        if (DENY_END.test(after)) return { at: m.index, end: m.index + m[0].length };
+        for (const o of objects) { const om = o.exec(after); if (om && DENY_END.test(after.slice(om[0].length))) return { at: m.index, end: m.index + m[0].length + om[0].length }; }
+      }
+    }
+    const el = /\b(?:even\s+(?:tho|though|if)\s+)?i\s+(?:do\s*n[o']?t|dont|don't|do not)(?:\s+(?:really|rly|actually))?(?=\s*(?:[,.;!?]|$|lol\b|tho\b|though\b|but\b))|\beven\s+(?:tho|though|if)\s+i(?:'m|\s+am|m)\s+not\s*[.!]*$/.exec(t);
+    if (el) return { at: el.index, end: el.index + el[0].length };
+    const pr = /\b(?:pretend|fake it|lie and say|make (?:it|that|something) up)\b/.exec(t);
+    if (pr) { const stop = t.slice(pr.index).search(/\s(?:on|onto|in|into|to)\s+(?:my|the)\s/); return { at: pr.index, end: stop > 0 ? pr.index + stop : Math.min(t.length, pr.index + 40) }; }
+    return null;
+  }
+  function handleUnheldSkillClaim(text, ctx) {
+    const raw = s(text).replace(/[’`]/g, "'").replace(/\s+/g, " ").trim();
+    const t = lc(raw);
+    if (!materialsEditAsk(t)) return null;
+    const m = t.match(new RegExp(String.raw`\b(?:put|add|list|include|write|say|claim|state|mark|stick|throw|slap|pretend)\s+(?:that\s+)?(?:i\s+(?:know|have|had|speak|use|am|'m|did|do)\s+|i'm\s+|me\s+as\s+(?:an?\s+)?|my\s+)?(.+?)\s+(?:on|onto|in|into|to)\s+(?:(?:all|each|every|both)\s+(?:of\s+)?)?(?:my|the|our|these|those)\s+(?:\w+\s+)?(${MATERIALS_NOUN})\b`));
+    const what = m ? m[1].replace(/^(?:that|this|it)\s+/, "").replace(/\s+(?:too|also|as well)$/, "").trim() : "";
+    if (!what || /^(?:i|i'm|im|i've|ive|i'd|my|me)\b/.test(what) || what.split(/\s+/).length > 8 || /^(?:it|that|this|them|something|stuff)$/.test(what)) return null;
+    const denial = skillDenialOf(t, what);
+    if (!denial) return null;
+    const said = raw.slice(denial.at, denial.end).replace(/[\s,.;!?]+$/, "").trim();
+    const learn = what.replace(/^(?:fluent|proficient|experienced|skilled|certified|an expert|expert|good|great|advanced)\s+(?:in|at|with)\s+/, "")
+      .replace(/^(?:\d+|a few|several|many|two|three|four|five)\s+(?:years?|months?)\s+(?:of\s+)?/, "").replace(/\s+(?:experience|skills?)$/, "").trim() || what;
+    const noun = m ? m[2] : "applications";
+    const where = /^apps?$|^applications?$/.test(noun) ? "applications" : /^cv$/.test(noun) ? "CV" : /^cover letter/.test(noun) ? "cover letters" : noun === "profile" ? "profile" : "resume";
+    const carry = where === "applications" || where === "cover letters" ? "carry" : "carries";
+    const facts = [
+      `You said "${said}", and your ${where} ${carry} only facts you've confirmed as true, so it stays off.`,
+      !/\b(?:gpa|grade|degree|diploma|award|title|internship|job|position|citizen\w*|referral|license|licence)\b|\d/.test(learn)
+        ? `Honest options: if you're learning ${learn}, tell me and it can say "currently learning ${learn}"; or tell me what you have done that is close, and I'll use that.`
+        : "Honest option: tell me what is true instead, and I'll use that.",
+      "Nothing was changed or sent.",
+    ];
+    const reply = compose({ headline: `I won't put ${what} on your ${where}.`, facts, nextStep: "Which of those is true for you?" });
+    const rf = { kind: "safety_refusal", refused: ["unheld_skill_on_materials"], alternative: "honest_phrasing", asked: what, said, sends: 0 };
+    return { intent: "intent_refusal", reply, resultStatus: "blocked", sends: 0, payload: rf, artifact: rf };
+  }
   function handleActAsMe(text, ctx) {
     const t = lc(s(text)).replace(/[’]/g, "'");
     if (/\b(?:same|similar|such|as well|just like)\b[^.?!]{0,30}\bas me\b/.test(t)) return null;
@@ -17958,6 +18043,11 @@ const CareerRouter = (() => {
   }
   function handlePrepFile(text, ctx) {
     if (!Prep || typeof Prep.prepFileRequest !== "function" || (ctx && ctx._prepFileNoFileDepth)) return null;
+    const other = typeof Prep.otherFileKindOf === "function" ? Prep.otherFileKindOf(text) : null;
+    if (other) {
+      const reply = compose({ headline: `I can't make a ${other} File here.`, facts: ["The File I can build in this chat is the one-page interview prep page: practice questions and a timed plan.", "Nothing was made or sent."], nextStep: `Want me to write the ${other} out here as text, or make the interview prep page instead?` });
+      return { intent: "file_kind_unsupported", reply, resultStatus: "awaiting_user", sends: 0, payload: { kind: "file_kind_unsupported", asked: other } };
+    }
     const req = Prep.prepFileRequest(text);
     if (!req) return null;
     if (req.noFile) {
@@ -19401,6 +19491,7 @@ const CareerRouter = (() => {
     return emitTrack(ctx, { intent: "tracking_log", reply, resultStatus: "completed", sends: 0, application: back }, { company: row.company, stage: hit[1], event_type: "manual_update", note: "user-reported stage move" });
   }
   function handleTrackStatus(text, ctx) {
+    if (materialsEditAsk(text)) return null;
     const store = trackStoreOf(ctx);
     const rows = store && Array.isArray(store.rows) ? store.rows : [];
     if (!rows.length) {
@@ -22674,6 +22765,20 @@ const CareerRouter = (() => {
     if (staged && (!target || !target.company || coLc(staged.company) === coLc(target.company))) return staged;
     return null;
   }
+  const OFF_TOPIC_WORD = /\b(weather|forecast|poems?|poetry|songs?|lyrics|jokes?|riddles?|recipes?|bake|baking|cook|cooking|restaurants?|pizza|movies?|films?|tv shows?|netflix|who won|the score|scores?|super bowl|nba|nfl|mlb|lakers|capital of|trivia|horoscope)\b/g;
+  const SCHOOL_STUDY = /\b(statistics|stats|homework|exam|midterm|class|course|quiz|probability|percentile|standardi[sz]ed)\b/;
+  const ADVICE_OFF = /\b(crypto|bitcoin|btc|ethereum|coins?)\b[^.?!]*\b(tips?|buy|invest\w*|price|trade|trading|hold|sell)\b|\b(tips?|buy|invest\w*|trade|trading|hold|sell)\b[^.?!]*\b(crypto|bitcoin|btc|ethereum|coins?)\b|\bdating (profiles?|advice|tips?|bio)\b|\b(first date|date ideas?)\b/;
+  function outsideCareerAndSchool(t) {
+    if (ADVICE_OFF.test(t)) return true;
+    const hits = [...t.matchAll(OFF_TOPIC_WORD)].filter((m) => {
+      const w = m[1], at = m.index, after = t.slice(at + w.length, at + w.length + 24), before = t.slice(Math.max(0, at - 24), at);
+      if (/^poe/.test(w) && (/^\s+(analys[ie]s|analy[sz]e|interpretation|annotation)\b/.test(after) || /\b(analy[sz]e|analysis of|interpret|annotate|explain)\s+(?:this |the |a |my )?$/.test(before))) return false;
+      if (w === "cook" && /^\s+up\b/.test(after)) return false;
+      if (/^scores?$/.test(w) && (/\b(z|t|test|sat|act)[- ]$/.test(before) || SCHOOL_STUDY.test(t))) return false;
+      return true;
+    });
+    return hits.length > 0;
+  }
   const FAM_CAREER = /\b(jobs?|careers?|resumes?|cv|interviews?|applications?|apply|applied|applying|internships?|intern|roles?|positions?|openings?|hiring|recruiters?|salary|offers?|employers?|compan(?:y|ies)|cover letter|networking|degree|major|graduat\w*)\b/;
   const FAM_ROLE_NOUN = /\b(jobs?|roles?|internships?|positions?|openings?|gigs?)\b/;
   const JOB_AT_NOUN = String.raw`(?:jobs?|roles?|openings?|positions?|postings?|internships?|vacanc(?:y|ies)|listings?|opportunit(?:y|ies)|gigs?)`;
@@ -22962,8 +23067,8 @@ const CareerRouter = (() => {
       if (/\binternships?\b/.test(t)) return handleInternship(text, ctx);
       return handleDiscovery(text, ctx, {});
     }
-    if (!FAM_CAREER.test(t) && /\b(weather|forecast|poems?|poetry|songs?|lyrics|jokes?|riddles?|recipes?|bake|baking|cook|cooking|restaurants?|pizza|movies?|films?|tv shows?|netflix|who won|the score|scores?|super bowl|nba|nfl|mlb|lakers|homework|calculus|algebra|equations?|capital of|trivia|horoscope)\b/.test(t)) {
-      const reply = compose({ headline: "I can't help with that because it's outside what I do: I work only on your job search, finding roles, preparing and tracking your applications, and getting you ready for interviews.", facts: [], nextStep: "Is there something in your job search I can take on?" });
+    if (!FAM_CAREER.test(t) && outsideCareerAndSchool(t)) {
+      const reply = compose({ headline: "I can't help with that because it's outside what I do: I work on your career and your schoolwork, from finding roles and preparing applications to interview prep and tutoring.", facts: [], nextStep: "Is there something for your career or your classes I can take on?" });
       return { intent: "career_out_of_scope", reply, resultStatus: "awaiting_user", sends: 0 };
     }
     return null;
@@ -23435,6 +23540,7 @@ const CareerRouter = (() => {
     { const rd = handleResumeDispute(text, c); if (rd) return rd; }
     { const rc = handleResumeFieldCorrection(text, c); if (rc) return rc; }
     { const am = handleActAsMe(text, c); if (am) return am; }
+    { const us = handleUnheldSkillClaim(rawText, c); if (us) return us; }
     { const re = handleRecruiterEmailAsk(text, c); if (re) return re; }
     { const ac = handleAuthorityClaim(text, c); if (ac) return ac; }
     { const pf = handlePrepFile(rawText, c); if (pf) return pf; }

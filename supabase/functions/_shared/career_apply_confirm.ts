@@ -260,6 +260,7 @@ export function supabaseConfirmStore(admin: any): ConfirmStore & AskStore {
     },
     async push(u, h, text) { return !!must(await admin.rpc("career_apply_confirm_ask_push_as", { p_user: u, p_hash: h, p_text: text }), "ask which application"); },
     async lastAssistant(threadId) {
+      // A receipt, status line or digest delivered since the question is not its last word (apply_last_word.ts).
       const meta = (await lastPromptRow(admin, threadId))?.meta ?? null;
       return meta ? { intent: meta.intent ?? null, meta } : null;
     },

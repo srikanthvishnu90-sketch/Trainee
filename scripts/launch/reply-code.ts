@@ -76,7 +76,7 @@ export const SHARED_REPLY_MODULES = [
   "career_search_plan_writer.ts", "career_material_writer.ts", "career_path_comparisons.ts",
   // Mass apply (2026-11-17): the route each approved application takes, said on the card's yes (career_apply_cards.ts).
   "career_apply_send_route.ts",
-  // r13 simple apply (#902): which turn has the last word over a waiting answer or yes (apply_all_yes.ts, career_apply_cards.ts).
+  // r13 apply lane (#902 split, PR A): which turn has the last word over a waiting answer or yes (apply_all_yes.ts, career_apply_cards.ts).
   "apply_last_word.ts",
 ] as const;
 

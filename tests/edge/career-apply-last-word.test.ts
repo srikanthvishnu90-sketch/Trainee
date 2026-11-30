@@ -5,7 +5,7 @@
 import { assertEquals } from "jsr:@std/assert@1";
 import { isInformational, lastPromptRow } from "../../supabase/functions/_shared/apply_last_word.ts";
 import { QUESTIONS_INTENT, supabaseQuestionStore } from "../../supabase/functions/_shared/career_apply_questions.ts";
-import { CARD_INTENT, cardTurn, cardWaiting, supabaseCardStore } from "../../supabase/functions/_shared/career_apply_cards.ts";
+import { CARD_INTENT, CARD_TEXT_YES_WINDOW_MS, cardTurn, cardWaiting, supabaseCardStore } from "../../supabase/functions/_shared/career_apply_cards.ts";
 import { HANDOFF_CARD_INTENT, handoffTurn, supabaseHandoffStore } from "../../supabase/functions/_shared/career_apply_handoff.ts";
 import { applyAllYesTurn, liveOfferRow, shadowedOfferRow } from "../../supabase/functions/_shared/apply_all_yes.ts";
 import { supabaseRepliesStore } from "../../supabase/functions/_shared/career_outreach_replies.ts";
@@ -115,10 +115,10 @@ Deno.test("review of #902 (M1): receipts, the weekly digest and a confirmation l
 });
 
 Deno.test("review of #902 (M1): a batch's digest after a hand-off card: a plain yes binds to no hand-off card", async () => {
-  const h = { id: 30, thread_id: T, role: "assistant", meta: { intent: HANDOFF_CARD_INTENT, handoff_card: { id: "job-3", hash: "h3" }, handoff_cards: [{ id: "job-3", hash: "h3" }] } };
+  const h = { id: 30, thread_id: T, role: "assistant", meta: { intent: HANDOFF_CARD_INTENT, handoff_card: { id: "job-3", hash: "h3" } } };
   const s = supabaseHandoffStore(stubAdmin([h, status(31, "status:closeout:card-1#2")]) as any);
   assertEquals(await s.lastShown(T), null);
-  assertEquals(await s.lastShownAll!(T), []);
+  assertEquals(await s.shadowedShown!(T), { id: "job-3", hash: "h3" });
   assertEquals(await supabaseHandoffStore(stubAdmin([h, receipt(31)]) as any).lastShown(T), { id: "job-3", hash: "h3" }, "a receipt still leaves it bound");
 });
 
@@ -126,7 +126,7 @@ Deno.test("review of #902 (M1): a batch's digest after a hand-off card: a plain 
 function cardStoreWith(rows: Row[], cardOfMessage?: (id: string | number) => string | null) {
   const answered: unknown[] = [];
   const base = supabaseCardStore(stubAdmin(rows));
-  const card = { id: "card-7", items: [1, 2, 3].map((n) => ({ n, prepared_id: `p${n}`, payload_hash: `h${n}` })), shown_at: "2026-11-30T11:55:00Z" }; // within the 10-minute window of the yes at 12:00 (D-109 is its own PR)
+  const card = { id: "card-7", items: [1, 2, 3].map((n) => ({ n, prepared_id: `p${n}`, payload_hash: `h${n}` })), shown_at: "2026-11-30T11:55:00Z" }; // five minutes before the yes at 12:00: inside the card's text-yes window (CARD_TEXT_YES_WINDOW_MS, D-109's day)
   const store = {
     ...base,
     pending: async () => [],
@@ -175,17 +175,57 @@ Deno.test("re-review of #902 (1): a plain 'yes' to the offer behind a digest app
   const deps = new Proxy({}, { get: () => { tapped.push("deps"); throw new Error("nothing is read or tapped"); } }) as any;
   const res = await applyAllYesTurn({ message: "yes", userId: "u", now: OFFER.at + 60_000, last: { intent: "career_apply_all_offer", meta: offerRow(40).meta }, shadowed: true, deps });
   assertEquals(res?.status, "which_offer");
-  assertEquals(String(res?.reply).includes("all 3"), true, String(res?.reply));
+  assertEquals(String(res?.reply).includes("3 roles"), true, String(res?.reply));
+  assertEquals(/start preparing the rest/.test(String(res?.reply)), true, "says what the yes does with roles not prepared (LOW b)");
   assertEquals(String(res?.reply).split("\n").length, 1);
   assertEquals((res?.meta as any)?.apply_all_offer, OFFER, "the line keeps the offer, so the next yes answers exactly it");
   assertEquals(tapped, [], "nothing read, nothing tapped");
 });
 
 // Re-review of #902 (2): a hand-off card, then a batch's digest: a plain yes gets the same one line, never silence to the brain.
-Deno.test("re-review of #902 (2): a plain 'yes' to a hand-off card behind a digest sends nothing and asks, in one line, which card", async () => {
-  const h = { id: 30, thread_id: T, role: "assistant", meta: { intent: HANDOFF_CARD_INTENT, handoff_card: { id: "job-3", hash: "h3" }, handoff_cards: [{ id: "job-3", hash: "h3" }, { id: "job-4", hash: "h4" }] } };
+Deno.test("re-review of #902 (2): a plain 'yes' to a hand-off card behind a digest sends nothing and asks, in one line, about that card", async () => {
+  const h = { id: 30, thread_id: T, role: "assistant", meta: { intent: HANDOFF_CARD_INTENT, handoff_card: { id: "job-3", hash: "h3" } } };
   const sent: unknown[] = [];
   const base = supabaseHandoffStore(stubAdmin([h, status(31, "status:closeout:card-1#2")]) as any);
+  const store = { ...base, rows: async () => [], yes: async (_u: string, id: string) => { sent.push(id); return { ok: true }; }, done: async () => ({ ok: true }) };
+  const out = await handoffTurn({ message: "yes", userId: "u", threadId: T, store: store as any });
+  assertEquals(out?.status, "which_card");
+  assertEquals(String(out?.reply).includes("1 application"), true, String(out?.reply));
+  assertEquals(String(out?.reply).split("\n").length, 1);
+  assertEquals((out?.meta as any)?.handoff_card, { id: "job-3", hash: "h3" }, "the next yes answers exactly that card");
+  assertEquals(sent, [], "nothing sent");
+});
+
+// Re-review of #902 (LOW a): the card behind the digest is past its text-yes window, so a yes could not approve it. The line never
+// invites "yes": it says nothing was approved and sends the person to "show my applications"; it carries no card id.
+Deno.test("re-review of #902 (LOW a): a card past its yes window behind a digest: no 'Reply yes', a fresh card instead", async () => {
+  const { store, answered } = cardStoreWith([cardRow(20), status(21, "status:closeout:x#1")]);
+  const late = Date.parse("2026-11-30T11:55:00Z") + CARD_TEXT_YES_WINDOW_MS + 60_000;
+  const out = await cardTurn({ message: "yes", userId: "u", threadId: T, now: late, store });
+  assertEquals(out?.status, "stale_card");
+  assertEquals(out?.card_id, undefined, "no card rides the line: the next yes approves nothing");
+  assertEquals(/reply "yes"/i.test(String(out?.reply)), false, String(out?.reply));
+  assertEquals(/show my applications/.test(String(out?.reply)), true, String(out?.reply));
+  assertEquals(String(out?.reply).split("\n").length, 1);
+  assertEquals(answered, []);
+  assertEquals(cardWaiting(out!), false);
+});
+
+// D-107 (one combined card for every re-checked hand-off): the combined card behind a batch's digest gets the same one line, and a
+// plain yes binds to none of its cards; a receipt after it leaves every card bound.
+const combined = { id: 30, thread_id: T, role: "assistant", meta: { intent: HANDOFF_CARD_INTENT, handoff_card: { id: "job-3", hash: "h3" }, handoff_cards: [{ id: "job-3", hash: "h3" }, { id: "job-4", hash: "h4" }] } };
+
+Deno.test("D-107: the combined hand-off card behind a digest: no card is bound; a receipt instead leaves all of them bound", async () => {
+  const s = supabaseHandoffStore(stubAdmin([combined, status(31, "status:closeout:card-1#2")]) as any);
+  assertEquals(await s.lastShown(T), null);
+  assertEquals(await s.lastShownAll!(T), []);
+  assertEquals(await s.shadowedAll!(T), [{ id: "job-3", hash: "h3" }, { id: "job-4", hash: "h4" }]);
+  assertEquals(await supabaseHandoffStore(stubAdmin([combined, receipt(31)]) as any).lastShownAll!(T), [{ id: "job-3", hash: "h3" }, { id: "job-4", hash: "h4" }]);
+});
+
+Deno.test("D-107: a plain 'yes' to the combined hand-off card behind a digest sends nothing and asks, in one line, about its 2 applications", async () => {
+  const sent: unknown[] = [];
+  const base = supabaseHandoffStore(stubAdmin([combined, status(31, "status:closeout:card-1#2")]) as any);
   const store = { ...base, rows: async () => [], yes: async (_u: string, id: string) => { sent.push(id); return { ok: true }; }, done: async () => ({ ok: true }) };
   const out = await handoffTurn({ message: "yes", userId: "u", threadId: T, store: store as any });
   assertEquals(out?.status, "which_card");

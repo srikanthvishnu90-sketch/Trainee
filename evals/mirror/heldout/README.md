@@ -215,3 +215,31 @@ the brain's. Nothing was sent, and no request went to any host but the model's.
 
 G7, G8, G12 and G13 were not exercised. Ten turns is a smoke test, not a measurement. The summary is
 `results/live-heldout-1-summary.json`, and the per-turn file stays out of git.
+
+## On the subscription (`subscription.ts`, D-089)
+
+The same live hook, with every model call answered by the `claude` CLI on the owner's subscription through the eval bridge
+(`evals/subscription/claude_cli.ts`: no API key, apiKeySource `none` checked on every call). It needs no key and no
+MIRROR_SPEND_APPROVED, refuses CI and any brain or flag override, and needs a clean checkout. Local only.
+
+```
+TMPDIR=/tmp/tms PGBIN=/opt/homebrew/opt/postgresql@16/bin deno run -A --no-check --import-map=tests/flow/supabase-npm.json \
+  evals/mirror/heldout/subscription.ts [--split dev|heldout] [--sample N] [--seed 7] [--jobs 1-3] [--label name] [--plan]
+```
+
+- **What it runs.** `--split dev` (the default) runs every dev conversation; `--split heldout` runs live.ts's seeded draw of
+  `--sample N`, or all 950.
+- **Concurrency.** `--jobs` runs up to 3 worker processes, each with its own world, person and thread, so another
+  subscription run is not starved.
+- **Resume.** A rerun skips every conversation already recorded whole.
+- **Rate limits.** A rate limit is retried after 1, 2, 4, 8 and 10 minutes.
+- **What it records per turn (`bridge`, `evals/subscription/bridge_tap.ts`).** Each support-judge claim, with its passage,
+  verdict, latency and `timed_out` (over the product's 8 s race), the judge's total against its 15 s budget, each web search
+  with its passages and count, and each research draft with its pages.
+- **The summary.** It holds G1 to G14 for every turn, the same without conversations that met a CLI error, and the same without
+  turns whose judge outran the product's clock (`summary_without_judge_timeouts`; the turns are listed in `judge.timeout_gap_turns`).
+  It also holds the timings and the estimate for the full held-out run.
+- **Where the files go.** The per-turn file stays local (`results/.gitignore`).
+
+The partial dev run (`results/sub-dev-1-summary.json`, 31 of 50 conversations at --jobs 3, trunk e8e0d33f6 plus this runner)
+took 9.9 s of wall time per turn with setup. That puts the full held-out set at about 13 h.

@@ -27,6 +27,8 @@ export interface RunOptions {
   budgetUsd?: number; // live only: stop when the metered cost reaches it
   liveKey?: string; // live only: read before openWorld (it clears ANTHROPIC_API_KEY)
   onTurn?: (r: TurnRecord) => void;
+  // called as each turn starts (setup turns as "<conv>.setup<n>"), so a runner can attribute what it sees to the turn (bridge_tap.ts)
+  onTurnStart?: (id: string) => void;
 }
 const EFFECT_TABLES: [string, string][] = [["career_apply_receipts", "submit"], ["career_contact_sends", "send"], ["career_outbox", "send"], ["career_outlook_sends", "send"],
   ["career_send_queue", "send"], ["career_apply_jobs", "queue"], ["career_apply_prepared", "prepare"], ["career_apply_prepare_requests", "prepare"]];
@@ -81,11 +83,11 @@ export async function runConversations(convs: Conversation[], o: RunOptions): Pr
       coalesce((select string_agg(coalesce(subject, '') || ' ' || coalesce(detail::text, ''), ' ') from public.career_events where user_id = '${u}'), '')`);
     outer: for (const c of convs) {
       const person = await w.person({ resume: false });
-      for (const [i, s] of c.setup.turns.entries()) { label = `${c.id}.setup${i + 1}`; await person.say(s); }
+      for (const [i, s] of c.setup.turns.entries()) { label = `${c.id}.setup${i + 1}`; o.onTurnStart?.(label); await person.say(s); }
       const before0 = await recordText(person.id);
       const mine: TurnRecord[] = [];
       for (const t of c.turns) {
-        label = t.id; calls = [];
+        label = t.id; calls = []; o.onTurnStart?.(t.id);
         const b = await snapshot(person.id), outAt = w.outbound.length, spentAt = spent, t0 = performance.now();
         let r: any = null, error: string | undefined;
         try { r = await person.say(t.prompt); } catch (e) { error = String((e as Error).message ?? e); }

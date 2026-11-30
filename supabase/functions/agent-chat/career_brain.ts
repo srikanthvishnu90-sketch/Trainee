@@ -28,6 +28,7 @@ import { factText, ownerConfirmedFacts } from "../_shared/essay_draft.ts";
 import { recordPrepAsked } from "./career_staged.ts";
 import { emptyNextStep, nextStepLine, watchVerified } from "../_shared/agent/next_step.ts";
 import { floorReply } from "../_shared/agent/floor_reply.ts"; // D-101
+import { holdSaid } from "../_shared/agent/hold_line.ts"; // S3 r12i (H013)
 import { hasProfileOn, routerWatchProbe, watchHostReady } from "./career_staged.ts";
 import { NOT_CONFIRMED } from "../_shared/research_reply.ts";
 import { type CompanyResult, enforceCompanyReply, enforceCompanyReplySupported } from "../_shared/agent/research/company.ts";
@@ -106,6 +107,9 @@ export async function agentTurn(o: {
   // WO-100: the situation (every task in flight, the next steps, what Trainee can do), read once per turn by the handler;
   // it is in the block and behind get_situation, list_applications and where_do_i_stand.
   known?: { standing: Standing[]; alerts: { prefs: AlertPrefs; tz: string } | null; pipeline: Pipeline | null; situation?: Situation | null };
+  // S3 r12i (review 3 of #884): the host already holds this message's boundary (career_host.js stopControlOf, applied by the handler
+  // with holdUnsent and said in its own words), so the brain's hold lines must not run beside it.
+  hostHold?: boolean;
   memory?: MemoryStore | null;
   // WO-024: applications and the status events found in the person's mail, for where_do_i_stand.
   mail?: Pick<MailStore, "applications" | "events"> | null;
@@ -464,6 +468,8 @@ export async function agentTurn(o: {
     // may stand on; the person's confirmed facts are a source for what is said about them (D-007).
     const codeLines = (result.codeLines ?? []).flatMap((x) => x.split(/(?<=[.!?])\s+(?!https?:)/));
     const readSources = [...(result.readLines ?? []).map((text) => ({ text, title: "Read from the posting this turn" })),
+      // (R13, WA-1 C10: what a document tool made this turn, code's own summary of it, is a source for the reply that describes it)
+      ...((result as any).madeLines?.length ? [{ text: ((result as any).madeLines as string[]).join("\n"), title: "What the document made this turn holds:", one: true }] : []),
       // Ruling 2026-11-14: a File this turn made (its text passed the File's fact guard) is a source for the reply that restates it.
       ...((result as any).fileTexts?.length ? [{ text: ((result as any).fileTexts as string[]).join("\n"), title: "The File made this turn:", one: true }] : []),
       // Ruling 2026-11-14 (live-10 C1, "one posting"): a count code knows this turn is a source for that count of that noun only.
@@ -570,8 +576,11 @@ export async function agentTurn(o: {
     // Live-11 C16: a tracker made this turn, when they did not ask about their status, is said by code: that it was made, its link,
     // and what it holds in one line (the record's count, what was checked); the list itself is the page's.
     const held = result.show ? (looked.tried && statusQuestion(o.message) ? `${result.reply.trimEnd()}\n\n${coverageLine(looked)}` : result.reply)
-      : trackerUrl && !statusQuestion(o.message) && looked.tried ? trackerReply(result.reply, looked, trackerUrl) : applicationsEnforced(result.reply, looked, { message: o.message, codeRan });
-    if (held !== result.reply) result = { ...result, reply: held, flags: [...new Set([...(result.flags ?? []), looked.ok ? "applications_basis" : "applications_unconfirmed"])] };
+      : trackerUrl && !statusQuestion(o.message) && looked.tried ? trackerReply(result.reply, looked, trackerUrl) : applicationsEnforced(result.reply, looked, { message: o.message, codeRan, listShown: !o.known?.situation || !!(o.known.situation.last_shown?.items?.length) || ((o.known.situation as any).unreadable ?? []).includes("last_search") });
+    // S3 r12i (dev H026): a row track_application wrote this turn is said by code when the hold took the model's receipt of it out
+    // (the receipt names their application words: "Tracked: Acme, Analyst, saved. You haven't applied yet." went whole).
+    const receipt = held !== result.reply ? trackedReceipt(held, (ctx.turn as any)?.tracked) : held;
+    if (held !== result.reply) result = { ...result, reply: receipt, flags: [...new Set([...(result.flags ?? []), looked.ok ? "applications_basis" : "applications_unconfirmed"])] };
   }
   const counted = (ctx.turn as any)?.counts?.applied;
   if (typeof counted === "number" && result.reply && result.stopped === "final" && !result.show) result = { ...result, reply: applicationCount(result.reply, counted) };
@@ -581,6 +590,15 @@ export async function agentTurn(o: {
   if (result.reply && !result.show && !confirmationOpen({ stores: o.stores, cardPending: o.cardPending, restoreAsk: o.restoreAsk, pendingApprovals: result.pending_approvals?.length ?? 0 })) {
     const plain = confirmClaimsDropped(result.reply);
     if (plain !== result.reply) result = { ...result, reply: plain, flags: [...new Set([...(result.flags ?? []), "confirm_claim_dropped"])] };
+  }
+  // S3 r12i (dev H013): a stop or hold on submitting or sending is acknowledged in code's words, whatever else held the reply (the
+  // applications hold drops the model's own hold sentences when they carry a status word): hold_line.ts. A card shown is untouched.
+  // (review 3 of #884: a hold turn only when no tool wrote anything this turn, of any effect, and the host is not holding it; any
+  // doubt keeps trunk's reply; review 4: nor while a card is pending, whose own reply says it is still open)
+  const wrote = (result.tool_calls ?? []).some((c: any) => c.ok && c.effect && c.effect !== "read");
+  if (result.reply && !result.show && result.stopped === "final" && !wrote && !o.hostHold && !o.cardPending && !(result.pending_approvals?.length)) {
+    const held = holdSaid(result.reply, o.message, boundary, o.known?.situation ?? null, [coverageLine(looked), ...String(result.reply).split("\n").filter((l) => l.startsWith("On your tracker now: ")), ...nrLines]);
+    if (held !== result.reply) result = { ...result, reply: held, flags: [...new Set([...(result.flags ?? []), "hold_line"])] };
   }
   result = { ...result, reply: nonEmptyReply(result, trace.m), shorten, ...(research ? { research } : {}) } as typeof result;
   // Review rv4 (A1): whatever rewrote the reply or the shown text above, code's not-run lines lead it, once each.
@@ -1059,7 +1077,19 @@ export function consentClause(sentence: string): string | null {
   const c = [...parts].reverse().find((x) => /^(?:nothing|no\b|i\b|i'll|we\b|anything|everything)/i.test(x) && consentRule(x));
   return c ? `${c.charAt(0).toUpperCase()}${c.slice(1)}.` : null;
 }
-function keptSentences(reply: string, strict: boolean, own: string): string {
+// S3 r12i (dev H028, r12i-full-1: a question about a list that was never shown -> list_applications; the draft's "There's no list yet:
+// I haven't shown you any postings here, and your account has none saved or applied to." went whole, and the person was never told
+// there is no list). That there is no list is about the conversation, not where their applications stand: its own clause stays, as
+// the consent rule's does. Only that clause shape, with no status word in it. (Review of #884: "I haven't shown you any postings" is
+// a claim about this chat code does not check here, so it is not kept.)
+const NO_LIST = /^(?:there'?s|there\s+is|i\s+have|i'?ve\s+got)\s+no\s+(?:list|shortlist)(?:\s+of\s+(?:jobs|postings|roles|openings))?(?:\s+(?:yet|here|in\s+this\s+chat|to\s+(?:check|rate|judge|go\s+on)))*$/i;
+export function noListClause(sentence: string): string | null {
+  const t = tidy(sentence).replace(/\*+/g, "").replace(BULLET, "").trim();
+  const parts = t.replace(/[.!]+$/, "").split(CLAUSE_SPLIT).map((x) => x.trim()).filter(Boolean);
+  const keep = parts.filter((x) => NO_LIST.test(x) && !HELD_STATUS.test(x));
+  return keep.length ? keep.map((c) => `${c.charAt(0).toUpperCase()}${c.slice(1)}.`).join(" ") : null;
+}
+function keptSentences(reply: string, strict: boolean, own: string, listShown = false): string {
   const stays = (x: string) => { const t = tidy(x).replace(/\*+/g, "").replace(BULLET, "");
     return strict ? soleConsent(t) || !HELD_STATUS.test(t) && !IDIOM.test(t) && !IDIOM_NAMED.test(t) && !OUTCOME.test(t) && !/^\W*(?:yes|yep|yeah|no|nope|nah|not\s+yet)\b/i.test(t) && !YOU_DID.test(t) && (LISTING.test(t) || ACTION.test(t) || ADVICE.test(t) || HELP_Q.test(t)) : !statusLike(t); };
   const out: string[] = [];
@@ -1075,7 +1105,7 @@ function keptSentences(reply: string, strict: boolean, own: string): string {
       const ok: boolean = stays(x) && !(dropped && !soleConsent(tidy(x).replace(/\*+/g, "")) && /^\W*(?:that|this|it|those|these|which|so)\b|\b(?:it|them)\b/i.test(x));
       // (S3 r12c, the probes after b607840de: the rule joined to a status clause, "Nothing was submitted, and nothing will go out
       // without your yes to the card that shows it", went with it; the rule's own clause, the model's words, stays on its own)
-      const rule: string | null = !ok && strict ? consentClause(x) : null;
+      const rule: string | null = !ok && strict ? consentClause(x) ?? (listShown ? null : noListClause(x)) : null;
       if (ok) kept.push(x); else if (rule) kept.push(rule); else if (/:\s*$/.test(x)) headGone = true;
       dropped = !ok && !rule;
     }
@@ -1094,9 +1124,22 @@ export function trackerReply(reply: string, look: Look, url: string): string {
     : `I made your application tracker (its link follows). ${coverageLine(look)}`;
   return [own, keptSentences(reply, true, own)].filter(Boolean).join("\n\n");
 }
-export function heldReply(reply: string, look: Look, strict = true): string {
+// S3 r12i (dev H026): code's receipt of each row track_application wrote this turn that the reply no longer names, from the row
+// itself (employer, role, stage), after the reply.
+export function trackedReceipt(reply: string, tracked: unknown): string {
+  const rows = (Array.isArray(tracked) ? tracked : []).filter((x: any) => x && typeof x.company === "string" && x.company.trim());
+  // (review of #884: the row is named only when the reply names its employer AND its role, when it has one)
+  // (review of ad294137c: whole words only, so "Rampart" never names "Ramp")
+  const named = (w: string) => new RegExp(`(?<![\\p{L}\\p{N}])${w.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(String(reply ?? ""));
+  const missing = rows.filter((x: any) => !(named(String(x.company)) && (!String(x.role ?? "").trim() || named(String(x.role)))));
+  if (!missing.length) return reply;
+  const lines = missing.map((x: any) => `On your tracker now: ${String(x.company).trim()}${String(x.role ?? "").trim() ? `, ${String(x.role).trim()}` : ""} (stage: ${String(x.stage ?? "").trim() || "Saved"}).`);
+  return [String(reply ?? "").trim(), lines.join("\n")].filter(Boolean).join("\n\n");
+}
+// (review of ad294137c: "There's no list yet" is kept only when the conversation's last list, situation.last_shown, shows none: listShown)
+export function heldReply(reply: string, look: Look, strict = true, listShown = false): string {
   const own = coverageLine(look);
-  return [own, keptSentences(reply, strict, own)].filter(Boolean).join("\n\n");
+  return [own, keptSentences(reply, strict, own, listShown)].filter(Boolean).join("\n\n");
 }
 // The last word on a turn's reply about applications (agentTurn), round 4. Code's statement is added only when they asked about
 // their own application status, or the reply speaks of it. A lookup ran: the status is code's statement (coverageLine), and no
@@ -1104,15 +1147,15 @@ export function heldReply(reply: string, look: Look, strict = true): string {
 // status-like sentences go and the rest stands. No lookup ran (no tool for it): a status question, or a reply that says "none", is
 // held the same way with the line that the record was not checked; any other reply stands. A lookup that left no record of what
 // it read backs nothing: a denial after it is held.
-export function applicationsEnforced(reply: string, look: Look, o: { message: string; codeRan?: boolean }): string {
+export function applicationsEnforced(reply: string, look: Look, o: { message: string; codeRan?: boolean; listShown?: boolean }): string {
   const asked = statusQuestion(o.message), speaks = statusLike(reply), strict = asked || (look.tried && !o.codeRan);
   // Review of #845: Trainee's own record (list_applications) gets the same claim check as any lookup: when the turn is about their
   // applications, the status is code's statement from its rows, with the line that the email was not checked (code's, always), and
   // no sentence of the model's about status, mail or Gmail stays. A turn that only used the list for something else is untouched.
-  if (look.own) return asked || speaks || saysNoApplications(reply) ? heldReply(reply, look, true) : reply;
-  if (look.status === "none" || look.status === "unknown") return (look.status === "none" && asked) || saysNoApplications(reply) ? heldReply(reply, look, asked || look.status === "unknown") : reply;
+  if (look.own) return asked || speaks || saysNoApplications(reply) ? heldReply(reply, look, true, !!o.listShown) : reply;
+  if (look.status === "none" || look.status === "unknown") return (look.status === "none" && asked) || saysNoApplications(reply) ? heldReply(reply, look, asked || look.status === "unknown", !!o.listShown) : reply;
   if (!asked && !speaks && o.codeRan) return reply;
-  return heldReply(reply, look, strict);
+  return heldReply(reply, look, strict, !!o.listShown);
 }
 // Review of #785 (fail closed): does this reply say the person has no applications, or has not applied (anywhere or somewhere)?
 // Read sentence by sentence. Left out: what Trainee itself did not send ("Nothing was sent or submitted.", "I haven't submitted

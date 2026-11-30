@@ -12,6 +12,7 @@ import { liveOnly, type LinkCheck } from "../link_check.ts";
 import { startWatching, validPrefs, validZone, type AlertStore } from "../career_alert_store.ts";
 import { DEFAULT_PREFS } from "../career_alerts.ts";
 import { applyFloor } from "../career_floor.ts";
+import { closerSearch } from "./floor_reply.ts"; // S3 r12i (H035)
 import { addStanding, instructionShaped, type MemoryStore, plantedRefusal, quotedFrom, ungroundedWords } from "./memory.ts";
 import { standing } from "../career_mail.ts";
 import { appsFromTracker, type MailStore } from "../career_mail_store.ts";
@@ -790,6 +791,8 @@ export function careerTools(deps: {
         const application = moved.ok ? moved.application : CareerTrack.addApplication(s, { company: String(i.company), role: roleSaid, stage }, { now: c.now });
         if (application && when) application.next_when = when;
         await record(c, "status_change", String(i.company), { role: application?.role || roleSaid || null, stage: application?.stage ?? String(i.stage), ...(when ? { when } : {}) });
+        // (S3 r12i, dev H026: the row this call wrote, for code's receipt when the applications hold takes the model's out: career_brain.ts)
+        if (c.turn && application) ((c.turn as any).tracked ??= []).push({ company: String(application.company ?? i.company), role: String(application.role ?? roleSaid ?? ""), stage: String(application.stage ?? stage) });
         const said = i.when && !when ? { when_not_kept: "that day or time is not in their message this turn; ask them" } : {};
         const roleNote = i.role && !roleSaid ? { role_not_kept: "that is not a role's name; ask them the role if it matters" } : {};
         return { application, ...(when ? { when_kept: when } : {}), ...said, ...roleNote };
@@ -905,7 +908,10 @@ export function careerTools(deps: {
           // roles EMPTY_SEARCH_NOTE asks it to name. They are general career knowledge, never postings.
           const routes = entryRoutesFor(c.turn?.message ?? "", asked);
           // (S3 r12: the turn remembers the empty search's words, for code's next-step line, agent/next_step.ts)
-          if (c.turn) c.turn.emptySearch = asked;
+          // (S3 r12i, dev H035: a turn that searched twice, "nurse Columbus day shift" and then, wider, "nurse Columbus", kept the last,
+          // so code's floor said the day shift was not searched. The one kept is the empty search that holds the most of what the
+          // person typed (floor_reply.ts searchedParams: role words, place, constraints); on a tie, the first.)
+          if (c.turn) c.turn.emptySearch = closerSearch(c.turn.emptySearch ?? null, asked, c.turn.message ?? "");
           return { postings: [], total: 0, source: "none", note: EMPTY_SEARCH_NOTE, searched: asked, ...notSearched,
             ...(routes.length ? { suggestions: routes, note_suggestions: "suggestions are code's general career knowledge of where people commonly start in the field they named, not postings: name roles from them (cite their unit) when the note asks for roles; never present one as an opening, an employer or a posting" } : {}) };
         }

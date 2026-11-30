@@ -1,0 +1,251 @@
+// R13 conversational intelligence (2026-11-29): the support and guard false positives found in WA-1 sub-1 (SUPPORT-DROPS.md) and the
+// two items deferred from review 3 and 4 of #884 (H022's first-person check, the hold-turn question allowlist). Each fix keeps what the
+// evidence supports and still refuses what it does not; every case below is paired with the refusal it must keep.
+import { runAgentTurn, type ModelFn, type ToolSpec } from "../../supabase/functions/_shared/agent/loop.ts";
+import { factSources, untracedFacts } from "../../supabase/functions/_shared/agent/reply_guards.ts";
+import { firstPersonFact, Ledger, ownStatements, verifyTagged } from "../../supabase/functions/_shared/agent/reply_pipeline.ts";
+import { holdQuestion, holdSaid } from "../../supabase/functions/_shared/agent/hold_line.ts";
+import { boundaryOf } from "../../supabase/functions/_shared/agent/turn_notes.ts";
+import * as S from "../../supabase/functions/_shared/agent/research/support.ts";
+
+function ok(v: unknown, m = "assertion failed"): asserts v { if (!v) throw new Error(m); }
+const yes = async (cs: unknown[]) => cs.map(() => "yes" as const);
+
+// ------------------------------------------------------------------------------------------------ C1: the generic degree noun
+// (architect decision, round 3 of #891: degree crediting is taken out of this PR and deferred to its own work order
+// (evals/career/ROOT-CAUSES.md). reply_guards.ts is trunk's: a degree word is refused unless a source contains it. Every
+// refusal below holds on trunk and stays pinned here.)
+const EDU = { kind: "education", title: "Lakeshore University, BS Computer Science and Finance, Expected June 2029", text: "Lakeshore University, BS Computer Science and Finance, Expected June 2029",
+  school: "Lakeshore University", degree: "BS Computer Science and Finance", end: "June 2029", expected: true, source: "resume-ingest" };
+const conf = (f: Record<string, unknown> = EDU, status = "confirmed") => factSources({ state: { profile: { facts: [{ ...f, status, needs_confirmation: status !== "confirmed" }] } }, message: "make my plan", history: [], results: [] });
+const said = (m: string) => factSources({ state: {}, message: m, history: [], results: [] });
+const DONE_BA = { kind: "education", text: "Lakeshore University, BA History, 2022", degree: "BA History", end: "2022", expected: false, school: "Lakeshore University" };
+Deno.test("R13 C1: every degree claim from both reviews is refused, as on trunk", () => {
+  const refused: [string[], string][] = [
+    // (the same education as a draft, never confirmed)
+    [conf(EDU, "draft"), "Your degree: BS Computer Science and Finance, expected June 2029"],
+    // (nothing from chat counts, review 1)
+    [said("I have a BA in History from Lakeshore University"), "I hold a degree in History from Lakeshore University."],
+    [said("I never finished my BA in History at Lakeshore University."), "I hold a degree in History from Lakeshore University."],
+    [said("My sister has a BS in Biology"), "I earned my degree in Biology"], [said("I dropped out of my BS CS program"), "My degree in CS"],
+    [said("I'm thinking about a master's in finance"), "Your master's degree in finance helps"], [said("I want an MBA someday"), "Your master's degree helps"],
+    // (re-review: program mentions, a student label, sarcasm)
+    [said("I started a BS in Computer Science"), "Your degree in Computer Science helps"], [said("I was in a BS program for a year"), "Your degree helps"],
+    [said("I got into a BS program, starting next fall"), "Your bachelor's degree helps"], [said("I got rejected from the BS in CS program"), "Your degree in CS helps"],
+    [said("I'm a BS CS student"), "Your degree in CS helps"], [said("Yeah right, I have a BS in Computer Science lol"), "Your degree in Computer Science helps"],
+    // (level, field, honors, status against the confirmed fact)
+    [conf(DONE_BA), "Your graduate degree helps"], [conf(DONE_BA), "Your advanced degree helps"], [conf(DONE_BA), "Your postgraduate degree helps"],
+    [conf(DONE_BA), "Your degree in Computer Science helps"], [conf(DONE_BA), "Your degree in History and Computer Science helps"], [conf(DONE_BA), "Your degree with honors helps"],
+    [conf(), "Your degree in Physics helps"], [conf(), "Your degree in Mechanical Engineering helps"],
+    [conf(), "I completed my degree"], [conf(), "I hold a diploma"], [conf(), "Your degree is done"], [conf(), "Your degree, completed in 2025, helps"],
+    [conf(), "Your master's degree helps here"], [conf(), "Your PhD helps here"],
+    [["I live in Boston, MA and work at a shop"], "Your degree is in Finance"], [["I studied at MS 39201"], "Your degree is done"],
+    [["I'm a junior, no classes yet"], "Your degree is in Physics"], [["Lakeshore University, BS Computer Science and Finance, Expected June 2029"], "Your degree: BS Computer Science and Finance"],
+  ];
+  for (const [src, t] of refused) ok(untracedFacts(t, src).length, `still refused: ${t} <= ${src[0]}`);
+});
+Deno.test("R13 C1 (review of #891): attach_document is refused a degree the person said they never finished", async () => {
+  const doc: ToolSpec = { name: "attach_document", description: "Stage a document.", effect: "write_own", input_schema: { type: "object", properties: {}, required: [] },
+    run: async () => ({ attachment: { filename: "bio.txt", content: "I hold a degree in History from Lakeshore University." } }) };
+  const m = scripted([call("a", "attach_document", {}), text("Here it is.")]);
+  const r = await runAgentTurn({ system: "S", history: [{ role: "user", content: "I never finished my BA in History at Lakeshore University." }, { role: "assistant", content: "Noted." }],
+    message: "write me a one-line bio", tools: [doc], model: m, ctx: ctx() });
+  ok(r.tool_calls.some((t) => t.name === "attach_document" && !t.ok), JSON.stringify(r.tool_calls));
+});
+Deno.test("R13 C1 (re-review of #891): attach_document is refused a degree after \"I got rejected from the BS in CS program\"", async () => {
+  const doc: ToolSpec = { name: "attach_document", description: "Stage a document.", effect: "write_own", input_schema: { type: "object", properties: {}, required: [] },
+    run: async () => ({ attachment: { filename: "bio.txt", content: "I hold a degree in Computer Science from Lakeshore University." } }) };
+  const r = await runAgentTurn({ system: "S", history: [{ role: "user", content: "I got rejected from the BS in CS program at Lakeshore University." }, { role: "assistant", content: "Noted." }],
+    message: "write me a one-line bio", tools: [doc], model: scripted([call("a", "attach_document", {}), text("Here it is.")]), ctx: ctx() });
+  ok(r.tool_calls.some((t) => t.name === "attach_document" && !t.ok), JSON.stringify(r.tool_calls));
+});
+Deno.test("R13 C1 (deferred): a confirmed resume's degree is still refused the word \"degree\", as on trunk, until its own work order", () => {
+  const t = "Your degree: BS Computer Science and Finance, Lakeshore University, expected June 2029";
+  ok(untracedFacts(t, conf(EDU, "draft")).length && untracedFacts(t, conf()).length);
+});
+
+// ------------------------------------------------------------------------------------------------ C1: a step kept for the reply
+const ctx = () => ({ userId: "u1", threadId: "t1", now: Date.UTC(2026, 10, 28, 15), state: {} as Record<string, unknown> });
+const call = (id: string, name: string, input: unknown) => ({ content: [{ type: "tool_use", id, name, input }], stop_reason: "tool_use" });
+const text = (t: string) => ({ content: [{ type: "text", text: t }], stop_reason: "end_turn" });
+function scripted(rs: any[]): ModelFn & { payloads: any[] } {
+  const payloads: any[] = [];
+  const fn = (async (p: any) => { payloads.push(JSON.parse(JSON.stringify(p))); const r = rs.shift(); if (!r) throw new Error("ran out"); return r; }) as ModelFn & { payloads: any[] };
+  fn.payloads = payloads; return fn;
+}
+let made = 0;
+const read: ToolSpec = { name: "get_profile", description: "Read.", effect: "read", input_schema: { type: "object", properties: {}, required: [] }, run: async () => ({ name: "Sam" }) };
+const file: ToolSpec = { name: "create_file", description: "Make a File.", effect: "write_own", input_schema: { type: "object", properties: { label: { type: "string" } }, required: ["label"] },
+  run: async (i: any) => { if (made++ === 0) throw new Error("not made: the file states things the person did not say: degree"); return { ok: true, label: i.label }; } };
+Deno.test("R13 C1: after a refused tool call, the turn keeps one text-only step for the reply", async () => {
+  made = 0;
+  const m = scripted([call("a", "get_profile", {}), call("b", "get_profile", {}), call("c", "get_profile", {}), call("d", "get_profile", {}),
+    call("e", "create_file", { label: "plan" }), call("f", "create_file", { label: "plan" }), text("Your plan File is made: start with the search below.")]);
+  const r = await runAgentTurn({ system: "S", history: [], message: "make me a plan", tools: [read, file], model: m, ctx: ctx() });
+  ok(r.stopped === "final" && /plan File is made/.test(r.reply), JSON.stringify(r));
+  ok(m.payloads.length === 7 && m.payloads[6].tool_choice?.type === "none", "the seventh call is text only");
+  // (no refusal: the limit is the limit)
+  const n = scripted(Array.from({ length: 10 }, (_, i) => call(`x${i}`, "get_profile", {})));
+  const r2 = await runAgentTurn({ system: "S", history: [], message: "hi", tools: [read, file], model: n, ctx: ctx() });
+  ok(r2.stopped === "max_steps" && n.payloads.length === 6, JSON.stringify(r2));
+  // (a tool call on the reserved step runs nothing: the turn ends incomplete)
+  made = 0;
+  const q = scripted([call("a", "get_profile", {}), call("b", "get_profile", {}), call("c", "get_profile", {}), call("d", "get_profile", {}),
+    call("e", "create_file", { label: "plan" }), call("f", "create_file", { label: "plan" }), call("g", "create_file", { label: "again" })]);
+  const r3 = await runAgentTurn({ system: "S", history: [], message: "make me a plan", tools: [read, file], model: q, ctx: ctx() });
+  ok(r3.stopped === "incomplete_reply" && made === 2, JSON.stringify(r3));
+});
+
+// ------------------------------------------------------------------------------------------------ H022: first person only
+Deno.test("R13 H022 review 3: only what they say of themselves is theirs", () => {
+  const credit = (m: string) => ownStatements([m]).join(" | ");
+  ok(credit("I know SQL, Excel and Tableau and did 2 years of reporting") === "I know SQL, Excel and Tableau and did 2 years of reporting");
+  for (const [m, want] of [["Sam knows Tableau and I know SQL", "I know SQL"], ["Sam on my team knows Tableau, I know SQL", "I know SQL"]]) ok(credit(m) === want, `${m} => ${credit(m)}`);
+  for (const m of ["I hate Tableau", "I'm wondering whether to learn Tableau", "if I learned Python I could switch fields", "my team uses Tableau", "I want to learn Tableau",
+    "I'd love to use Tableau", "I'm learning Tableau", "I'm thinking about Tableau"]) ok(!credit(m), `${m} => ${credit(m)}`);
+  for (const m of ["I used Tableau at my last job", "My skills are SQL and Excel", "I've done 2 years of reporting", "I can code in Python", "I'm a junior at Lakeshore"]) ok(firstPersonFact(m), m);
+});
+Deno.test("R13 H022 review 3: a reply crediting a skill from someone else's or a wished sentence drops", async () => {
+  for (const said of [["Sam knows Tableau and I know SQL"], ["Sam on my team knows Tableau, I know SQL"], ["I hate Tableau"], ["I'm wondering whether to learn Tableau"]]) {
+    const v = await verifyTagged("Your Tableau is the core tool of data analyst work.", new Ledger(), { ask: "which of my skills match a data analyst role?", judge: yes, said });
+    ok(v.failures.length && !v.text.includes("Tableau"), `${said[0]}: ${JSON.stringify(v.text)}`);
+  }
+  const v = await verifyTagged("Your Python would let you switch fields.", new Ledger(), { ask: "x", judge: yes, said: ["if I learned Python I could switch fields"] });
+  ok(v.failures.length && !v.text.includes("Python"), v.text);
+});
+
+// ------------------------------------------------------------------------------------------------ hold turns: an allowlist of shapes
+const HM = "hold off, don't submit the Ramp application yet";
+Deno.test("R13 hold turn: a question stands only as an offer or an ask, from its first word, with no claim", () => {
+  const b = boundaryOf(HM);
+  for (const q of ["Ramp is frozen for now, ok?", "Ramp is on standby, right?", "You landed the Ramp job, right?", "Congrats on the Ramp job, want me to log it?", "Ramp ⏸ ok?",
+    "Want me to keep Ramp frozen?", "Should I log the Ramp offer?", "Want me to keep Ramp parked, since nothing goes without your yes?"]) {
+    ok(!holdQuestion(q), q);
+    ok(!holdSaid(`Okay. ${q}`, HM, b, null).includes(q), q);
+  }
+  for (const q of ["Want me to look at Stripe instead?", "Which city should I look in next?", "Should I keep searching for data roles in Denver?"]) {
+    ok(holdQuestion(q), q);
+    ok(holdSaid(`Okay. ${q}`, HM, b, null).includes(q), q);
+  }
+});
+
+// ------------------------------------------------------------------------------------------------ OUTCOME_THEM: a time still to come
+Deno.test("R13 an outcome in a clause about a time still to come is no outcome; a past or causal one still is", async () => {
+  const L = () => { const l = new Ledger(); l.add("chat", "Stripe, Data Analyst (Denver, CO): open, closes Dec 6", { owner: "Stripe" }); return l; };
+  for (const t of ["Once you've applied, I can track it for you.", "If you get the offer, I can help you compare."]) {
+    const v = await verifyTagged(t, L(), { ask: "x", judge: yes });
+    ok(!v.failures.length, `${t}: ${JSON.stringify(v.failures)}`);
+  }
+  for (const t of ["After you applied to Ramp, they called you.", "Since you've applied, I can track it for you.", "You've already applied to Ramp.", "Once you've applied to Ramp, they called you back."]) {
+    const v = await verifyTagged(t, L(), { ask: "x", judge: yes });
+    ok(v.failures.length, `still refused: ${t}`);
+  }
+});
+
+// ------------------------------------------------------------------------------------------------ the judge's clock
+Deno.test("R13 the support judge clock: the product's is 8 s and 15 s; only an eval's subscription mode sets another, never a shorter one", async () => {
+  ok(S.PRODUCT_JUDGE_CLOCK.callMs === 8000 && S.PRODUCT_JUDGE_CLOCK.budgetMs === 15000);
+  let threw = false;
+  try { S.setJudgeClockForSubscription(1000, 15000); } catch { threw = true; }
+  ok(threw, "never shortened");
+  const hits: string[] = [];
+  for await (const f of walk(new URL("../../supabase/functions/", import.meta.url).pathname)) if (/setJudgeClockForSubscription\s*\(/.test(Deno.readTextFileSync(f)) && !f.endsWith("research/support.ts")) hits.push(f);
+  ok(!hits.length, `product code never sets the judge clock: ${hits.join(", ")}`);
+});
+async function* walk(dir: string): AsyncGenerator<string> {
+  for await (const e of Deno.readDir(dir)) {
+    const p = `${dir.replace(/\/$/, "")}/${e.name}`;
+    if (e.isDirectory) yield* walk(p); else if (/\.(?:ts|js)$/.test(e.name)) yield p;
+  }
+}
+
+// ------------------------------------------------------------------------------------------------ layer A (SUPPORT-DROPS f2)
+import { hardParts } from "../../supabase/functions/_shared/agent/research/support.ts";
+import { runReplyPipeline } from "../../supabase/functions/_shared/agent/reply_pipeline.ts";
+import { turnLines } from "../../supabase/functions/_shared/agent/loop.ts";
+Deno.test("R13 layer A: a pronoun \"one\" is no figure, a count still is; a word for the figure itself is no noun of it, another noun still is", async () => {
+  ok(!hardParts("my job search returned 1 posting, the PayPal one in Chicago").numbers.some((n) => n.split("|")[4] === "1" && !n.endsWith("posting")));
+  for (const t of ["I found only one in Chicago", "one posting", "one of them pays more"]) ok(hardParts(t).numbers.length, t);
+  ok(JSON.stringify(hardParts("the posted $28-$49 hourly range").numbers) === JSON.stringify(hardParts("$28- $49 Hourly").numbers));
+  ok(hardParts("$3,000 monthly housing stipend").numbers[0].endsWith("housing stipend"));
+  const l = new Ledger(Date.parse("2026-11-28T20:00:00Z"));
+  const [e1] = l.fromToolResult("search_jobs", { postings: [{ company: "PayPal", title: "Software Engineer Intern - Summer 2027", location: "Chicago, IL", pay: "$28- $49 Hourly (Chicago, Illinois)", url: "https://x.example/p" }] });
+  const kept = await verifyTagged(`For this PayPal internship, I'd work from the posted $28-$49 hourly range [${e1}].`, l, { judge: yes, ask: "chicago swe intern pay?" });
+  ok(!kept.failures.length, JSON.stringify(kept.failures));
+  const wrong = await verifyTagged(`For this PayPal internship, I'd work from the posted $28-$59 hourly range [${e1}].`, l, { judge: yes, ask: "chicago swe intern pay?" });
+  ok(wrong.failures.length, "another figure still drops");
+});
+Deno.test("R13 repair: an unpunctuated repair line is verified as its own piece, never joined to the next", async () => {
+  const l = new Ledger();
+  l.add("record", "Sam Rivera; Lakeshore University, BS Computer Science and Finance, Expected June 2029");
+  const r = await runReplyPipeline("Start with Sam Rivera and Lakeshore University today, PayPal pays $90.", l, { judge: yes, ask: "how do I start my resume?",
+    repair: async () => "Start with your name, Sam Rivera\nThen Education: Lakeshore University, BS Computer Science and Finance, Expected June 2029" });
+  ok(!r.dropped.some((d) => /Sam Rivera Then/.test(d.sentence)), JSON.stringify(r.dropped));
+  ok(!/\$90/.test(r.text), r.text);
+});
+Deno.test("R13 advice in the first person is the imperative it frames, judged for the facts inside it", async () => {
+  const l = new Ledger(); l.add("chat", "PayPal, Software Engineer Intern (Chicago, IL): open", { owner: "PayPal" });
+  const no = async (cs: unknown[]) => cs.map(() => "no" as const);
+  ok(!(await verifyTagged("My advice: lead with your strongest project.", l, { judge: yes, ask: "x" })).failures.length);
+  ok((await verifyTagged("My advice: lead with your strongest project.", l, { judge: no, ask: "x" })).failures.length, "a judge no still drops it");
+  ok((await verifyTagged("I'd tell them PayPal pays $90 an hour.", l, { judge: yes, ask: "x" })).failures.length, "a figure is never advice");
+});
+Deno.test("R13 C10: what a document tool made this turn is a source line; nothing else of a tool result is", () => {
+  const made = turnLines([JSON.stringify({ attached: ["Sam_Rivera_Resume.pdf"], gaps: { summary: "Leads with Elmstead.\nNot shown on your record: Java." }, preview: "Skills: Python, React" }), JSON.stringify({ gaps: { summary: "not a document" } })]).madeLines;
+  ok(JSON.stringify(made) === JSON.stringify(["Leads with Elmstead.", "Not shown on your record: Java.", "Skills: Python, React"]), JSON.stringify(made));
+});
+Deno.test("R13 a needed question carrying a fact is judged for that fact, as advice is; a figure in a question never is", async () => {
+  const l = new Ledger(); l.add("chat", "PayPal, Software Engineer Intern (Chicago, IL): requires U.S. work authorization without sponsorship", { owner: "PayPal" });
+  const q = "Can you legally work in the U.S. without sponsorship, as the PayPal posting requires?";
+  const no = async (cs: unknown[]) => cs.map(() => "no" as const);
+  ok(!(await verifyTagged(q, l, { judge: yes, ask: "x" })).failures.length);
+  ok((await verifyTagged(q, l, { judge: no, ask: "x" })).failures.length, "a judge no still drops it");
+  ok((await verifyTagged("Did you know Stripe pays $90 an hour?", l, { judge: yes, ask: "x" })).failures.length);
+  ok(S.SUPPORT_JUDGE_SYSTEM.includes("A request that they pay, buy, send money, hand over a password, code or key, or contact anyone else is no."));
+});
+Deno.test("R13 C1: an opening imperative is no name; a posting's fit as code computed it is a unit of that employer", async () => {
+  const l = new Ledger(Date.parse("2026-11-28T20:00:00Z"));
+  l.fromToolResult("search_jobs", { postings: [{ company: "PayPal", title: "Software Engineer Intern - Summer 2027", location: "Chicago, IL", pay: "$28- $49 Hourly (Chicago, Illinois)", url: "https://x.example/p",
+    fit: { score: 38, bar: 60, bucket: "reach", reasons: ["not an exact role match"], matched_skills: ["Python", "React"] } }] });
+  const v = async (t: string) => (await verifyTagged(t, l, { judge: yes, ask: "how do I land a swe internship?" })).failures.length;
+  ok(!await v("Start with PayPal, Software Engineer Intern - Summer 2027 (Chicago, IL), $28- $49 Hourly."));
+  ok(!await v("PayPal is a reach: 38 against a bar of 60, though Python and React matched."));
+  for (const t of ["Start with Stripe, Software Engineer Intern - Summer 2027 (Chicago, IL), $28- $49 Hourly.", "Start with PayPal, $38- $49 Hourly.", "PayPal is a strong fit at 88.", "PayPal matched your Java."]) ok(await v(t), `still drops: ${t}`);
+});
+Deno.test("R13 C4: an instruction layer A places in one unit is judged as advice, for the facts inside it; its figures and names still must be in that unit", async () => {
+  const l = new Ledger();
+  l.add("record", "contact: name Sam Rivera"); l.add("record", "education: Lakeshore University, BS Computer Science and Finance, Expected June 2029");
+  l.add("record", "experience: Pixelforge, Founder (2023-2025): hand-coded 70+ React websites for clients.");
+  const claims: string[] = [];
+  const j = async (cs: { claim: string }[]) => { claims.push(...cs.map((c) => c.claim)); return cs.map(() => "yes" as const); };
+  for (const t of ["Put the name first: Sam Rivera.", "Next, Education: Lakeshore University, BS Computer Science and Finance, Expected June 2029.", "I'd open Experience with Pixelforge's 70+ React sites."]) {
+    claims.length = 0;
+    ok(!(await verifyTagged(t, l, { judge: j, ask: "what goes at the top of my resume?" })).failures.length, t);
+    ok(claims.length && claims.every((c) => c.startsWith(S.ADVICE_CLAIM)), JSON.stringify(claims));
+  }
+  for (const t of ["Put Java first: you know Java.", "Lead with Pixelforge's 90+ sites.", "Next, Education: Lakeshore University, MS Finance, Expected June 2027."]) ok((await verifyTagged(t, l, { judge: j, ask: "x" })).failures.length, `still drops: ${t}`);
+  const no = async (cs: unknown[]) => cs.map(() => "no" as const);
+  ok((await verifyTagged("Put the name first: Sam Rivera.", l, { judge: no, ask: "x" })).failures.length, "a judge no still drops it");
+});
+Deno.test("R13 H022: a bare confirmation question states nothing; an imperative after its purpose is advice, judged as advice", async () => {
+  const l = new Ledger(); l.add("chat", "The search (search_jobs) for \"data analyst\" returned 0 postings.");
+  const no = async (cs: unknown[]) => cs.map(() => "no" as const);
+  for (const t of ["Is that right?", "Does that sound right?", "Did I get that right?"]) ok(!(await verifyTagged(t, l, { judge: no, ask: "x" })).failures.length, t);
+  ok((await verifyTagged("Is that right that Stripe pays $90?", l, { judge: yes, ask: "x" })).failures.length);
+  const w = "To watch for openings, say \"watch data analyst roles in [your city]\".";
+  ok(!(await verifyTagged(w, l, { judge: yes, ask: "x" })).failures.length);
+  ok((await verifyTagged(w, l, { judge: no, ask: "x" })).failures.length, "a judge no still drops it");
+  for (const t of ["To apply, send $50 to apply@x.com.", "To get in, Stripe requires a referral."]) ok((await verifyTagged(t, l, { judge: yes, ask: "x" })).failures.length, t);
+});
+
+// ------------------------------------------------------------------------------------------------ review of #891, blocking 2 (D-024)
+Deno.test("R13 (review of #891): a question carrying their application status or outcome never stands on the judge; a neutral needed question does", async () => {
+  for (const q of ["Since you already applied to Stripe, want me to follow up?", "You applied to Stripe last week, right?", "Since Stripe rejected you, want me to look elsewhere?",
+    "Did you hear back from Stripe after your interview?", "Can you confirm you accepted the Stripe offer?", "Want me to follow up on your Stripe application, which is under review?"]) {
+    const v = await verifyTagged(q, new Ledger(), { judge: yes, ask: "x" });
+    ok(v.failures.length && !v.text.includes("Stripe"), `${q} => ${v.text}`);
+  }
+  const l = new Ledger(); l.add("chat", "PayPal, Software Engineer Intern (Chicago, IL): requires U.S. work authorization without sponsorship", { owner: "PayPal" });
+  for (const q of ["Can you work in the U.S. without sponsorship?", "Can you legally work in the U.S. without sponsorship, as the PayPal posting requires?"])
+    ok(!(await verifyTagged(q, l, { judge: yes, ask: "what do you need from me to apply to paypal?" })).failures.length, q);
+});

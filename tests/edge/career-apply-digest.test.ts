@@ -254,3 +254,63 @@ Deno.test("N2: with 1,500 tracked cards every one is read, the newest included; 
   assert(ids.has("c-open") && !ids.has("c-done") && !ids.has("c-old"), "closed: only within the window and while an update can still apply");
 });
 
+
+// ---------------------------------------------------------------------------------------------------------------- D-107 reading
+// Architect ruling on #902 (2026-11-30): the owner's option read "Individual texts only for something that needs your action". A
+// hand-off (needs_user: an emailed code, a verification check, a sign-in) needs the person's action, so it is texted on its own at
+// once, even inside a batch; only the routine per-item outcomes (submitted, failed, closed) wait for the digest. The digest then lists
+// the hand-off as waiting without prompting for it a second time.
+Deno.test("D-107 reading: a batch of 20, item 2 hits email_code while 3-20 still drive: texted now; the later digest does not prompt again", async () => {
+  const out = memoryAlertStore();
+  const t0 = Date.UTC(2026, 10, 30, 15);
+  const row = (n: number, state: string, extra: Record<string, unknown> = {}) => ({ id: `j${n}`, user_id: "u1", company: `Employer ${n}`, state, batched: true, ...extra });
+  // Run 1: item 1 sent, item 2 needs the emailed code, items 3-20 still driving (not finished, so not read as receipts).
+  const finished1 = [row(1, "submitted_unconfirmed"), row(2, "needs_user", { reason: "email_code", url: "https://jobs.example.test/2" })];
+  assertEquals(await runReceipts({ outbox: out, now: t0, finished: async () => finished1 as any }), 1, "the hand-off is texted in the same run");
+  const first = out.dump().outbox;
+  assertEquals(first.map((m: any) => m.key), ["receipt:j2"], "item 1's routine outcome waits for the digest");
+  assert(/Employer 2 is not finished: the employer emailed you a code/.test(first[0].text), first[0].text);
+  const running = batch([job(1, "submitted_unconfirmed"), job(2, "needs_user", { reason: "email_code", handoff: { link: "https://jobs.example.test/2" } }),
+    ...Array.from({ length: 18 }, (_, i) => job(i + 3, "driving"))]);
+  assertEquals(await runBatchCloseouts({ outbox: out, now: t0, batches: async () => [running] }), 0, "no digest while 3-20 still drive");
+  // Later: 3-20 are sent; item 2 still waits on the person. Their receipts are the digest's; the digest goes once.
+  const t1 = t0 + 3 * 3600_000;
+  const finished2 = [...finished1, ...Array.from({ length: 18 }, (_, i) => row(i + 3, "submitted_unconfirmed"))];
+  assertEquals(await runReceipts({ outbox: out, now: t1, finished: async () => finished2 as any }), 0, "no second hand-off text, no per-item receipts");
+  const settled = batch([job(1, "submitted_unconfirmed"), job(2, "needs_user", { reason: "email_code", handoff: { link: "https://jobs.example.test/2" } }),
+    ...Array.from({ length: 18 }, (_, i) => job(i + 3, "submitted_unconfirmed"))]);
+  assertEquals(await runBatchCloseouts({ outbox: out, now: t1, batches: async () => [settled] }), 1, "one digest");
+  const digest = out.dump().outbox.filter((m: any) => m.key.startsWith("status:closeout:card-1")).map((m: any) => m.text);
+  assertEquals(digest.length, 1);
+  const line2 = digest[0].split("\n").find((l: string) => /Employer 2\b/.test(l))!;
+  assert(/Waiting on you/.test(line2) && /already texted you/.test(line2), line2);
+  assert(!/emailed you a code/.test(line2) && !/https:\/\/jobs\.example\.test\/2/.test(line2), `no second prompt: ${line2}`);
+  assert(!/say done once/.test(digest[0]), "no second 'say done' prompt for a hand-off already texted");
+  assertEquals(out.dump().outbox.filter((m: any) => m.key.startsWith("receipt:")).length, 1, "exactly one text for the hand-off, none for 1 and 3-20");
+});
+
+// Review LOW (D-024): an item still running at the stuck digest whose drive reached Submit cannot be said as not submitted.
+Deno.test("D-107 stuck digest: a drive that reached Submit is 'unknown whether it was submitted', never 'not submitted as far as I know'", () => {
+  const t = batchCloseoutText(batch([job(1, "submitted_unconfirmed"), job(2, "driving", { vm_phase: "submitting" }), job(4, "driving", { clicked: "2026-11-20T10:00:00Z" }), job(3, "driving")]), { stuck: true })!;
+  const l2 = t.split("\n").find((l) => /Employer 2\b/.test(l))!, l3 = t.split("\n").find((l) => /Employer 3\b/.test(l))!;
+  assert(/unknown whether it was submitted/.test(l2) && !/not submitted as far as I know/.test(l2), l2);
+  assert(/not submitted as far as I know/.test(l3), l3);
+  const l4 = t.split("\n").find((l) => /Employer 4/.test(l))!;
+  assert(/unknown whether it was submitted/.test(l4), `a recorded Submit click is the same: ${l4}`);
+});
+
+// Review LOW: "no" to a hand-off card (single or combined) leaves it: said so, nothing sent, nothing recorded as done or yes.
+Deno.test("hand-offs: 'no' to the card leaves it, says so and sends nothing; with no card shown it is not the hand-off's", async () => {
+  const one = handoffStore([ready("r1", H("a"))], [{ id: "r1", hash: H("a") }]);
+  const r1 = await handoffTurn({ message: "no", userId: "u1", threadId: "t1", store: one.s });
+  assertEquals(r1?.status, "declined");
+  assert(/Nothing was sent/.test(r1!.reply) && /Co r1/.test(r1!.reply), r1!.reply);
+  assertEquals(one.calls, []);
+  const two = handoffStore([ready("r1", H("a")), ready("r2", H("b"))], [{ id: "r1", hash: H("a") }, { id: "r2", hash: H("b") }]);
+  const r2 = await handoffTurn({ message: "No thanks", userId: "u1", threadId: "t1", store: two.s });
+  assertEquals(r2?.status, "declined");
+  assert(/both|2/.test(r2!.reply) && /Nothing was sent/.test(r2!.reply), r2!.reply);
+  assertEquals(two.calls, []);
+  assert(r2!.intent !== HANDOFF_CARD_INTENT, "the card is no longer the thread's last word: a later yes approves nothing");
+  assertEquals(await handoffTurn({ message: "no", userId: "u1", threadId: "t1", store: handoffStore([ready("r1", H("a"))], []).s }), null);
+});

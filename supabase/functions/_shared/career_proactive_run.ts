@@ -282,9 +282,11 @@ export async function runReceipts(o: { outbox: Outbox; now: number; finished: (s
     try {
       const row = byId.get(r.key);
       const at = row && row.tz !== undefined ? awake(o.now, row.tz, row) : r.at;
-      // D-107: a batch's application is said in the batch's digest, not in a text of its own; its timeline entry is written when
-      // that digest is queued (batch_closeout.ts runBatchCloseouts), once, so the File page keeps its own receipt and proof.
-      if (r.batched) continue;
+      // D-107: a batch's routine outcome (submitted, failed, closed) is said in the batch's digest, not in a text of its own; its
+      // timeline entry is written when that digest is queued (batch_closeout.ts runBatchCloseouts), once. Architect ruling on #902
+      // (the owner's option: "Individual texts only for something that needs your action"): a hand-off (needs_user) needs the
+      // person's action, so it is texted now, in a batch too; the digest then lists it as waiting without prompting again.
+      if (r.batched && row?.state !== "needs_user") continue;
       if (!(await o.outbox.enqueue(r.userId, { key: r.key, kind: r.kind, text: r.text, at }))) continue;
       n++;
       await recordEvent(o.events, {

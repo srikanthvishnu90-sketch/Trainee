@@ -120,7 +120,8 @@ export interface ReceiptRow {
 // apply-lane audit and reproduced in tests/edge/career-apply-digest.test.ts). A final outcome after a hand-off is keyed apart.
 export const receiptKey = (r: { id: string; state: string; handoff_done_at?: string | null }) =>
   r.state !== "needs_user" && r.handoff_done_at ? `receipt:${r.id}:after-handoff` : `receipt:${r.id}`;
-// D-107 (owner, 2026-11-29, "One digest per batch"): an application approved as part of a batch gets no text of its own; the
+// D-107 (owner, 2026-11-29, "One digest per batch"): an application approved as part of a batch gets no routine text of its own
+// (a hand-off, which needs the person's action, still does: runReceipts, architect ruling on #902); the
 // batch's one digest (batch_closeout.ts) says every outcome, with its proof, and the hand-offs waiting on the person in one list.
 // Its receipt is still recorded on the person's timeline (runReceipts), so the File page keeps each application's own proof.
 export function planReceipts(rows: ReceiptRow[], now: number) {

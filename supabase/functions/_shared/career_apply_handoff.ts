@@ -57,6 +57,8 @@ export interface HandoffTurn { reply: string; intent: string; status: string; me
 
 // "done", "I'm done", "finished", "did it", "signed in", "verified", "ok done" (a short message, nothing else in it).
 const DONE = /^(?:ok(?:ay)?[,. ]+)?(?:i(?:'m| am| have| just)?\s+)?(?:all\s+)?(?:done|finished|did it|completed(?: it)?|signed in|logged in|verified|i'?ve done it|that'?s done|it'?s done)(?:\s+(?:now|with (?:it|that|the step|the check|the sign[- ]?in)))?[.! ]*$/i;
+// A plain "no" to the hand-off card (a short message, nothing else in it).
+const DECLINE = /^(?:no|nope|nah|no thanks?|no,? (?:leave|skip) (?:it|them)|(?:leave|skip) (?:it|them)|don'?t (?:send|submit) (?:it|them))[.! ]*$/i;
 export const isDone = (m: string) => String(m || "").trim().length <= 60 && DONE.test(String(m || "").trim().replace(/’/g, "'"));
 const WALLS = new Set(["login_required", "bot_check", "email_code"]);
 const waitingStep = (r: HandoffRow) => r.state === "needs_user" && WALLS.has(String(r.reason)) && !!r.evidence?.handoff && !r.evidence?.needs_extension;
@@ -83,6 +85,18 @@ export async function handoffTurn(o: { message: string; userId: string; threadId
   const done = isDone(msg);
   const approval = done ? null : readApproval(msg);
   const yes = !!approval && (approval.scope === "batch" || approval.scope === "it");
+  // Review of #902 (LOW): "no" to the hand-off card this thread showed last (single or combined) leaves it: said so, nothing sent,
+  // nothing recorded. The reply is not the card, so a later yes approves nothing; "done" shows the card again.
+  if (!done && !yes && DECLINE.test(msg.replace(/’/g, "'")) && o.threadId) {
+    const all = o.store.lastShownAll ? await o.store.lastShownAll(o.threadId) : [];
+    const one = all.length ? null : await o.store.lastShown(o.threadId);
+    const cards = all.length ? all : one ? [one] : [];
+    if (!cards.length) return null;
+    const rows = await o.store.rows(o.userId);
+    const names = cards.map((c) => rows.find((r) => r.id === c.id)).filter((r): r is HandoffRow => !!r).map(name);
+    const what = cards.length === 1 ? (names[0] ?? "That application") : `These ${cards.length} applications${names.length ? ` (${names.join("; ")})` : ""}`;
+    return { reply: `Okay, I'll leave ${cards.length === 1 ? "it" : "them"}. ${what}: Nothing was sent. Say done if you want to see the exact answers again.`, intent: HANDOFF_INTENT, status: "declined" };
+  }
   if (!done && !yes) return null;
   // A yes is the hand-off's only when this thread's last reply was the hand-off card (D-MS-1: a yes approves exactly what was shown).
   const all = yes && o.threadId && o.store.lastShownAll ? await o.store.lastShownAll(o.threadId) : [];

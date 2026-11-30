@@ -3,8 +3,9 @@
 // and every application in it is sent. The batch then gets ONE digest, from the records alone (spec B.3, application_review.ts
 // closeoutLine), one line per application, once every queued item is settled (final, or explicitly handed to the person): each
 // outcome with what proves it, each one waiting on the person with its step and link (one "done" re-checks all of them), each held
-// back by an unanswered question named with that question. Its applications get no receipt text of their own while the batch is
-// tracked (career_apply_receipts.ts, career-proactive/index.ts). A later change is ONE update digest, at most once a day.
+// back by an unanswered question named with that question. Its applications get no routine receipt text of their own while the batch
+// is tracked (career_apply_receipts.ts, career-proactive/index.ts); a hand-off needs the person's action and is texted at once
+// (architect ruling on #902: "Individual texts only for something that needs your action"), and the digest does not prompt it again. A later change is ONE update digest, at most once a day.
 // A batch is TRACKED (career_apply_cards.closeout_done_at null, 20261129150000) until every item in it is final, with no day window;
 // one still unsettled STUCK_DAYS after the yes gets a digest naming what is still running and stops being tracked (each later outcome
 // then gets its own receipt). After it closes, an employer's confirmation email of one of its items is said in an update digest for
@@ -41,8 +42,11 @@ const NOT_QUEUED: Record<string, string> = {
 
 export interface BatchItem {
   n: number; company: string; result: string; title?: string | null;
-  job?: (RecordRow & { id?: string; handoff_done_at?: string | null; handoff?: { link?: string | null; step?: string | null } | null }) | null; // the queue's row for a queued item (null: not found yet)
+  job?: (RecordRow & { id?: string; handoff_done_at?: string | null; vm_phase?: string | null; clicked?: string | null; handoff?: { link?: string | null; step?: string | null } | null }) | null; // the queue's row for a queued item (null: not found yet)
   held?: { label: string; options?: string[] } | null; // a declined item still held by an unanswered required question
+  // Architect ruling on #902: a hand-off already texted on its own (its receipt:<id> is in the outbox); the digest lists it as
+  // waiting without its step, link or "say done" again.
+  texted?: boolean;
 }
 export interface Batch {
   key: string; userId: string; items: BatchItem[]; tz?: string | null;
@@ -80,14 +84,17 @@ export function batchCloseoutText(b: Batch, o: { update?: boolean; stuck?: boole
     const row = { ...i.job!, company: i.job!.company ?? i.company, title: i.job!.title ?? i.title ?? null }, h = i.job!.handoff ?? null;
     const link = h?.link && /^https:\/\/\S+$/.test(h.link) ? ` ${h.link}` : "";
     if (i.job!.state === "not_submitted") return `${closeoutLine(row, b.tz)} Waiting on you: your answers to its questions; it is prepared again once they are answered.`;
+    if (i.texted) return `${closeoutLine(row, b.tz)} Waiting on you: the step I already texted you about for this one.`;
     return `${closeoutLine(row, b.tz)} Waiting on you: ${WAITING[String(i.job!.reason ?? "")] ?? "a step only you can take"}.${link}`;
   });
-  const handed = waiting.filter((i) => i.job!.state === "needs_user").length;
+  const handed = waiting.filter((i) => i.job!.state === "needs_user" && !i.texted).length;
   if (wait.length && handed) wait[wait.length - 1] += ` When you've done ${handed > 1 ? "them" : "it"}, say done once and I'll re-check ${handed > 1 ? "all of them together" : "it"}.`;
   // A batch unsettled STUCK_DAYS after the yes: what is still running, said as that; its outcome comes in its own message.
   const still = running.map((i) => {
     const name = `${i.title ? `${i.title} at ` : ""}${i.job?.company ?? i.company}`;
-    return `${name.charAt(0).toUpperCase()}${name.slice(1)}: still not finished ${STUCK_DAYS} days after your yes, with no outcome on record; it is not submitted as far as I know, I won't send it twice, and I'll tell you in its own message what happens to it.`;
+    // Review LOW (D-024): a drive that reached Submit (vm_phase 'submitting', or a recorded Submit click) may have landed: unknown.
+    const reached = i.job?.vm_phase === "submitting" || !!i.job?.clicked;
+    return `${name.charAt(0).toUpperCase()}${name.slice(1)}: still not finished ${STUCK_DAYS} days after your yes, with no outcome on record; ${reached ? "its drive reached Submit, so it is unknown whether it was submitted" : "it is not submitted as far as I know"}, I won't send it twice, and I'll tell you in its own message what happens to it.`;
   });
   const tail = [...wait, ...still].length ? `\n${[...wait, ...still].join("\n")}` : "";
   return `${o.update ? `Update on your batch of ${b.items.length}` : `Your batch of ${b.items.length} is closed out`}, from the records:\n${body}${tail}`;
@@ -147,7 +154,8 @@ async function recordFinal(events: EventStore | null | undefined, b: Batch, now:
 }
 export async function runBatchCloseouts(o: { outbox: CloseoutOutbox; now: number; batches: () => Promise<Batch[]>; events?: EventStore | null; track?: CloseoutTrack | null }): Promise<number> {
   let n = 0;
-  for (const b of await o.batches()) {
+  for (const b0 of await o.batches()) {
+    const b = await withTexted(o.outbox, b0);
     if (o.track && b.cardId) { if (await trackedCloseout(o, b)) n++; continue; }
     // A caller without the card's tracking: by the outbox key alone. The first digest records each final item's timeline receipt;
     // an update records none (it cannot tell which outcome is new), so none is written twice.
@@ -166,6 +174,17 @@ export async function runBatchCloseouts(o: { outbox: CloseoutOutbox; now: number
     if (text && (await o.outbox.enqueue(b.userId, { key: `${b.key}#${fp}`, kind: "status", text, at: o.now }))) n++;
   }
   return n;
+}
+// Architect ruling on #902: each hand-off of the batch whose own text (receipt:<id>, career_apply_receipts.ts receiptKey) is already
+// in the outbox is marked texted. An outbox that cannot say (no `latest`) marks none: the digest then prompts, as before.
+async function withTexted(outbox: CloseoutOutbox, b: Batch): Promise<Batch> {
+  if (!outbox.latest) return b;
+  const items: BatchItem[] = [];
+  for (const i of b.items) {
+    const j = i.job;
+    items.push(i.result === "queued" && j?.id && j.state === "needs_user" && (await outbox.latest(b.userId, `receipt:${j.id}`)) ? { ...i, texted: true } : i);
+  }
+  return { ...b, items };
 }
 async function trackedCloseout(o: { outbox: CloseoutOutbox; now: number; events?: EventStore | null; track?: CloseoutTrack | null }, b: Batch): Promise<boolean> {
   const queued = b.items.filter((i) => i.result === "queued");
@@ -257,7 +276,7 @@ export function supabaseBatches(admin: any) {
       const byId = new Map(prepared.map((p) => [p.id, p]));
       const jobIds = prepared.map((p) => p.job_id);
       // deno-lint-ignore no-explicit-any
-      const jobs: any[] = jobIds.length ? must(await admin.from("career_apply_jobs").select("id,job_id,company,state,reason,confirmation_id,email_confirmed_at,confirmation_mail_hash,claimed_at,payload_hash,title:payload->>title,handoff_done_at,handoff:evidence->handoff").eq("user_id", c.user_id).in("job_id", jobIds), "read the batch's applications") : [];
+      const jobs: any[] = jobIds.length ? must(await admin.from("career_apply_jobs").select("id,job_id,company,state,reason,confirmation_id,email_confirmed_at,confirmation_mail_hash,claimed_at,payload_hash,title:payload->>title,handoff_done_at,handoff:evidence->handoff,vm_phase,clicked:evidence->>clicked_at").eq("user_id", c.user_id).in("job_id", jobIds), "read the batch's applications") : [];
       const open = await openQuestionsFor(admin, c.user_id, prepared.filter((p) => p.state === "ready").map((p) => p.job_id));
       out.push({ key: `status:closeout:${c.id}`, userId: c.user_id,
         ...(tracked ? { cardId: c.id, answeredAt: c.answered_at ? Date.parse(c.answered_at) : null, closedAt: c.closeout_done_at ? Date.parse(c.closeout_done_at) : null, seen: (c.closeout_seen ?? {}) as Record<string, string> } : {}),

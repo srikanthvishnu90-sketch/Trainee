@@ -440,3 +440,14 @@ Deno.test("#949 round 6: a later message keeps the credit only as a plain questi
   const h022 = ["I know SQL, Excel and Tableau and did reporting at my last job", "which of my skills match a data analyst role?"];
   ok(fieldCreditStatements(h022).length === 1 && !(await verifyTagged(`Tableau fits typical data analyst work [${uses}].`, l, { judge: yes, ask: "x", said: h022 })).failures.length, "the H022 path stays credited");
 });
+Deno.test("#949 round 7: only an ordinary career question keeps a field-subject credit; short or incredulous questions cancel", async () => {
+  const l = await emptyDA(), uses = l.units.find((u) => u.uses)!.id;
+  for (const m of ["you believed that?", "gotcha?", "seriously?", "really??", "says who?", "you sure about that?", "huh?", "😂?", "wait what?", "oh yeah?", "did you buy that?", "right?",
+    "sure?", "and you trusted me?", "you fell for it?", "lol?", "or did I?", "who said that?", "you think so?", "why would you believe that?"]) {
+    const said = ["I know Tableau", m];
+    ok(!fieldCreditStatements(said).some((x) => /Tableau/.test(ownSkillPart(x) ?? "")), `${m} => ${JSON.stringify(fieldCreditStatements(said))}`);
+    ok((await verifyTagged(`Tableau fits typical data analyst work [${uses}].`, l, { judge: yes, ask: "x", said })).failures.length, `${m}: must drop`);
+  }
+  const h022 = ["I know SQL, Excel and Tableau and did reporting at my last job", "which of my skills match a data analyst role?"];
+  ok(fieldCreditStatements(h022).length === 1 && !(await verifyTagged(`Tableau fits typical data analyst work [${uses}].`, l, { judge: yes, ask: "x", said: h022 })).failures.length, "the H022 path stays credited");
+});

@@ -224,9 +224,11 @@ export const firstPersonFact = (c: string) => !OWN_HYPOTHETICAL.test(c) && (OWN_
 // up, fib); "my" is fine, so "which of my skills match a data analyst role?" passes, and every other later message cancels)
 const LATER_I = /(?<![\p{L}'’])i(?:['’](?:m|ve|d|ll))?(?![\p{L}'’])/iu;
 const LATER_TRUTH = /(?<![\p{L}])(?:not|true|untrue|false|real|fake|lie|lied|lying|fib|fibbed|made\s+(?:it|that)?\s*up|bs)(?![\p{L}])|n['’]?t(?![\p{L}])/iu;
+const CAREER_NOUN = /(?<![\p{L}])(?:skills?|roles?|jobs?|titles?|match(?:es)?|fits?|apply|search|postings?|resumes?|interviews?|pay|salary|salaries|company|companies|careers?|fields?|positions?)(?![\p{L}])/iu;
 const keepsCredit = (m: string, skills: string[]) => {
   const t = String(m ?? "").trim();
-  return /\?\s*["'”’)]*\s*$/.test(t) && !LATER_I.test(t) && !LATER_TRUTH.test(t) && !skills.some((w) => new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(t));
+  // (round 7, an allowlist: an ordinary career question of four or more words naming a career noun; every other later message cancels)
+  return /\?\s*["'”’)]*\s*$/.test(t) && (t.match(/[\p{L}\p{N}'’]+/gu) ?? []).length >= 4 && CAREER_NOUN.test(t) && !LATER_I.test(t) && !LATER_TRUTH.test(t) && !skills.some((w) => new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(t));
 };
 export function fieldCreditStatements(messages: string[]): string[] {
   const all = new Set(ownStatements(messages));

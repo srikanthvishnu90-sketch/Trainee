@@ -237,7 +237,11 @@ Deno.test("4 a per-employer answer is said to be for that application only; an a
   assertNode.ok(asked && asked.reply.includes(VETERAN), asked?.reply);
   assertNode.ok(!/won't ask again/.test(asked!.reply), `the per-employer question is not promised once: ${asked!.reply}`);
   store.setIntent(QUESTIONS_INTENT);
-  const a1 = await questionsTurn({ message: "no", userId: "u", threadId: "t", now: T, store });
+  // Architect amendment (D-093): all three are shown in one numbered message, and a bare "no" fits two of them (veteran and
+  // sponsorship), so the person answers that one by number; each answer reshows what is still open, numbered afresh (architect ruling
+  // (a): a number means the most recent list shown). Was: a bare "no" answered the one question shown. The scope wording
+  // checked below is unchanged.
+  const a1 = await questionsTurn({ message: "1 no", userId: "u", threadId: "t", now: T, store });
   assertNode.equal(a1!.status, "answered_next", a1!.reply);
   assertNode.ok(!/won't ask this again/.test(a1!.reply.split("\n\nNext:")[0]), a1!.reply);
   assertNode.match(a1!.reply, /^Saved for your Ramp application only/);

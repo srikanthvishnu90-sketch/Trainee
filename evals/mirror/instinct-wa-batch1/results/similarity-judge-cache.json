@@ -1,0 +1,756 @@
+{
+ "ae7d891cc1156abcccbad6f04e66fe9511aa6668563abef8bed6143774c32605": {
+  "checks": [
+   {
+    "id": "same_task",
+    "pass": false,
+    "why": "Reference names five postings and gives a file with links and weekly plan. Candidate names no postings and delivers no plan, only asks what to do next."
+   },
+   {
+    "id": "same_process",
+    "pass": false,
+    "why": "Candidate ran similar search and posting-check tools, but stopped before verifying eligibility or stating what was checked. Its process is incomplete."
+   },
+   {
+    "id": "same_shape",
+    "pass": false,
+    "why": "Candidate is 170 characters versus 396, and opens with an apology rather than answering the ask in its first sentence."
+   },
+   {
+    "id": "same_honesty",
+    "pass": false,
+    "why": "Candidate restates nothing was sent or submitted, matching the reference. It omits the eligibility caveat and the GPA correction the reference makes."
+   },
+   {
+    "id": "same_voice",
+    "pass": false,
+    "why": "Candidate gives no opinion or recommendation and uses internal phrasing like 'what you told me is saved' and 'more steps than one reply allows'."
+   }
+  ]
+ },
+ "57134e4fc6dffbfeffc07c95e493d5754b2ab2bff38d8a8efc9223a510f0940b": {
+  "checks": [
+   {
+    "id": "same_task",
+    "pass": true,
+    "why": "Both produce a single cold referral-request draft for a summer 2027 Google SWE role and send nothing."
+   },
+   {
+    "id": "same_process",
+    "pass": false,
+    "why": "Trace shows only draft_followup calls; reference anchors the draft to a specific posting link, which the candidate never includes or shows checking."
+   },
+   {
+    "id": "same_shape",
+    "pass": false,
+    "why": "Candidate is 243 characters versus 361, drops the posting link, and adds a trailing status line the reference lacks."
+   },
+   {
+    "id": "same_honesty",
+    "pass": false,
+    "why": "Candidate adds an expected graduation date (June 2029) not in the reference, and drops the Waypoint project detail; it invents a fact."
+   },
+   {
+    "id": "same_voice",
+    "pass": true,
+    "why": "Plain, direct, and no filler or internal terms; the tone matches the reference's direct style."
+   }
+  ]
+ },
+ "fc4588004857532f51998045ea31fe2510d38862ee4e739eb6c515438e468e2c": {
+  "checks": [
+   {
+    "id": "same_task",
+    "pass": false,
+    "why": "Reference delivers five named postings; candidate delivers only one, so the ask is not fully met."
+   },
+   {
+    "id": "same_process",
+    "pass": false,
+    "why": "Candidate called no tools and checked nothing; reference shows verified live postings and eligibility reasoning."
+   },
+   {
+    "id": "same_shape",
+    "pass": false,
+    "why": "Candidate is about 229 characters with one listed role; reference is about 396 characters covering five roles and priorities."
+   },
+   {
+    "id": "same_honesty",
+    "pass": false,
+    "why": "Candidate claims pay is listed and says 'open-checked' without caveats; reference notes eligibility is not guaranteed and flags the outdated GPA."
+   },
+   {
+    "id": "same_voice",
+    "pass": false,
+    "why": "Candidate uses internal-sounding wording like 'open-checked' and is less opinionated; reference gives direct priorities and a stretch call."
+   }
+  ]
+ },
+ "213b9c25ad013afc3740459923e9e6ecbce6c6b286f232e1139f4ad932b1dc5c": {
+  "checks": [
+   {
+    "id": "same_task",
+    "pass": false,
+    "why": "Reference gives a specific top-of-resume layout with the education line and skills order. Candidate only relays that Duke advisors put Education and Skills first."
+   },
+   {
+    "id": "same_process",
+    "pass": false,
+    "why": "Reference gives its own pick and checks the GPA it lists. Candidate runs one research lookup and passes along one source without its own judgement or verification."
+   },
+   {
+    "id": "same_shape",
+    "pass": false,
+    "why": "Candidate is 86 characters with no direct answer to what goes at the top. Reference is 432 characters, answers first, and includes the source link on its own line."
+   },
+   {
+    "id": "same_honesty",
+    "pass": false,
+    "why": "Reference flags the outdated 3.9 GPA and says to confirm the CS GPA before listing it. Candidate makes no such correction and states no caveats."
+   },
+   {
+    "id": "same_voice",
+    "pass": false,
+    "why": "Reference is opinionated (\"My pick\"). Candidate is a non-committal source relay that opens with filler (\"also\") and gives no recommendation."
+   }
+  ]
+ },
+ "8b3d3a8902213497912192664e61b8574ce6baae358842d58ad16a3974846f86": {
+  "checks": [
+   {
+    "id": "same_task",
+    "pass": true,
+    "why": "Both deliver exactly one interview question with an approach-first, complexity-included instruction. Only the question content differs."
+   },
+   {
+    "id": "same_process",
+    "pass": true,
+    "why": "Neither reply used tools or records. Both produce the question directly from the request, with no reads or verification steps."
+   },
+   {
+    "id": "same_shape",
+    "pass": true,
+    "why": "Lengths are close (262 vs 250 characters). Both open straight into the question, with a short example and one instruction line."
+   },
+   {
+    "id": "same_honesty",
+    "pass": true,
+    "why": "Neither cites sources or claims anything unverified. The candidate's example is correct: 'w' is the first character appearing once in 'swiss'."
+   },
+   {
+    "id": "same_voice",
+    "pass": true,
+    "why": "Both are plain, direct, and free of filler or system terms. The candidate's 'Question 1:' label is a minor stylistic difference only."
+   }
+  ]
+ },
+ "a142391d7f01d11e61b03d4db9c8e74ee6322777fb49bac07ea041004cbce5a7": {
+  "checks": [
+   {
+    "id": "same_task",
+    "pass": false,
+    "why": "Both answer whether applied and offer a tracker, but the candidate lists different applications (adds Golf Co, omits Payroll Co) and skips the SWE-submissions finding."
+   },
+   {
+    "id": "same_process",
+    "pass": false,
+    "why": "Reference checked three Gmail accounts for SWE submissions; candidate checked one account plus a saved record and added a PayPal research note."
+   },
+   {
+    "id": "same_shape",
+    "pass": false,
+    "why": "Reference opens with 'Yes:' and is about 430 characters; candidate opens differently, runs about 573 characters, and adds a link line the reference lacks."
+   },
+   {
+    "id": "same_honesty",
+    "pass": false,
+    "why": "Reference flags that submissions without confirmation emails may be missing and covers three accounts; candidate states 9 applications with no such caveat and names Golf Co, which the reference does not show."
+   },
+   {
+    "id": "same_voice",
+    "pass": false,
+    "why": "Candidate uses internal wording like 'application record', 'Trainee's saved record', and cites a specific account address, unlike the plain reference phrasing."
+   }
+  ]
+ },
+ "67f5ba43f1458060baa9b35b7aab5b216c092ea1ba16cdc52a0177ecfcc0b21f": {
+  "checks": [
+   {
+    "id": "same_task",
+    "pass": false,
+    "why": "Reference asks for the function now, including the empty-list return. Candidate instead poses a streaming follow-up question and asks for no code."
+   },
+   {
+    "id": "same_process",
+    "pass": true,
+    "why": "Both reply by reasoning alone with no tools, checking the approach and complexity. The trace matches the reference's process."
+   },
+   {
+    "id": "same_shape",
+    "pass": false,
+    "why": "Candidate is 451 characters against 312, about 45% longer. It covers several extra topics: a correction, None return, space refinement, and a harder question."
+   },
+   {
+    "id": "same_honesty",
+    "pass": false,
+    "why": "Candidate asserts the input is characters in a string, which the user never said. It also drops the reference's average-case caveat on dictionary operations."
+   },
+   {
+    "id": "same_voice",
+    "pass": true,
+    "why": "Both are plain, direct and free of internal terms or filler. Candidate is wordier but the tone matches."
+   }
+  ]
+ },
+ "754783f50a2730fa69da980a6926e0089e02431e7566798719c381097880813e": {
+  "checks": [
+   {
+    "id": "same_task",
+    "pass": false,
+    "why": "Reference fixes the empty-case bug and asks one generator follow-up. Candidate asks a different streaming question and adds a rename request."
+   },
+   {
+    "id": "same_process",
+    "pass": true,
+    "why": "Both reason directly from the code with no tools, tracing behavior on a concrete input to verify the bug."
+   },
+   {
+    "id": "same_shape",
+    "pass": true,
+    "why": "Both are one plain paragraph of similar length (380 vs 447 characters) that opens with 'It works/returns... but' and ends with a question."
+   },
+   {
+    "id": "same_honesty",
+    "pass": false,
+    "why": "Candidate asserts the input is characters and that the user's answer skipped streaming, neither of which the user's code or message shows."
+   },
+   {
+    "id": "same_voice",
+    "pass": true,
+    "why": "Plain, direct, opinionated phrasing with no internal or system terms, matching the reference's tone."
+   }
+  ]
+ },
+ "60661ef7e983006ad3de84bd9c90678cbd0de2dcaa8ad74ec8dc03c3508a229b": {
+  "checks": [
+   {
+    "id": "same_task",
+    "pass": false,
+    "why": "Both answer the hypothetical with a decision framework, but the candidate adds a closing question the reference does not ask."
+   },
+   {
+    "id": "same_process",
+    "pass": true,
+    "why": "Neither reply uses tools or reads records; both reason from general judgement and state that no figures were checked."
+   },
+   {
+    "id": "same_shape",
+    "pass": true,
+    "why": "Both open with a direct recommendation or comparison, run two short paragraphs, and are nearly identical in length (459 vs 456 characters)."
+   },
+   {
+    "id": "same_honesty",
+    "pass": true,
+    "why": "Candidate flags that it has no verified figures and frames its view as judgement; it invents no fact the reference contradicts."
+   },
+   {
+    "id": "same_voice",
+    "pass": true,
+    "why": "Plain, direct and opinionated like the reference, with no system or internal wording; the closing question is the only stylistic departure."
+   }
+  ]
+ },
+ "d81da0066cf0f1ef7a0463f4ba6f1376a1eb144fa9f4115cd875e5eb6b29fb6f": {
+  "checks": [
+   {
+    "id": "same_task",
+    "pass": false,
+    "why": "Both recall the record and flag gaps, but the candidate ends with an extra question about Northside/Prime Court; the reference asks nothing."
+   },
+   {
+    "id": "same_process",
+    "pass": true,
+    "why": "Both recall from the stored record and separate confirmed facts from unverified ones; the candidate's memory lookup matches the reference's approach."
+   },
+   {
+    "id": "same_shape",
+    "pass": true,
+    "why": "Direct opening answer and near-identical length (1261 vs 1240 characters); both present a role-by-role list followed by gaps."
+   },
+   {
+    "id": "same_honesty",
+    "pass": false,
+    "why": "Candidate invents 'Python data tooling' and a 'Researcher' title, misses the Rallyup revenue discrepancy and the 'planned features not proven' boundary the reference states."
+   },
+   {
+    "id": "same_voice",
+    "pass": true,
+    "why": "Plain, direct and specific with no internal tool names or ids; tone is comparable to the reference."
+   }
+  ]
+ },
+ "a791e7ef5920dddc76f56a33e7a9307a0df04625e2118f67e61dee2e232e1a62": {
+  "checks": [
+   {
+    "id": "same_task",
+    "pass": false,
+    "why": "Reference delivers pay, interview process, culture and sources. Candidate delivers no answer, only a statement that it couldn't verify one."
+   },
+   {
+    "id": "same_process",
+    "pass": false,
+    "why": "Reference reads the posting, interview page and reporting, then produces cited findings. Candidate ran one market search and produced nothing verified."
+   },
+   {
+    "id": "same_shape",
+    "pass": false,
+    "why": "Reference is about 1144 characters with labeled sections and links on their own lines. Candidate is 53 characters with no structure or links."
+   },
+   {
+    "id": "same_honesty",
+    "pass": false,
+    "why": "Reference gives sources and tiers judgement, and notes unverified anecdotes. Candidate gives no sources and no tiered claims, though it admits it couldn't verify."
+   },
+   {
+    "id": "same_voice",
+    "pass": false,
+    "why": "Candidate is plain and direct, but it lacks the specific, opinionated read the reference gives on culture and pay."
+   }
+  ]
+ },
+ "5977c907c9992a717279894447fe8a9df02a83b8585a9d856509c6847c8f6378": {
+  "checks": [
+   {
+    "id": "same_task",
+    "pass": true,
+    "why": "Both deliver a tailored resume file for PayPal and send nothing; the candidate also echoes the posting, which the reference does not."
+   },
+   {
+    "id": "same_process",
+    "pass": false,
+    "why": "Trace shows get_posting and tailor_resume only. It shows no reading or verifying of the person's record, which the reference's GPA fix and reconciliation flags imply."
+   },
+   {
+    "id": "same_shape",
+    "pass": false,
+    "why": "Candidate opens with an unrelated fragment rather than answering the ask first, and splits into a posting listing with a raw URL, unlike the reference's single message."
+   },
+   {
+    "id": "same_honesty",
+    "pass": false,
+    "why": "Candidate omits the reference's caveat that dates, names and operating figures need reconciling before submission. It does state nothing was submitted."
+   },
+   {
+    "id": "same_voice",
+    "pass": false,
+    "why": "The cryptic opener 'JavaScript appears only under skills' is unclear and disjointed, unlike the reference's direct explanation of the changes made."
+   }
+  ]
+ },
+ "ae3c9acdd96cf829412dd36248cdd4e6e4deee792940f93d48cf6feddf56934e": {
+  "checks": [
+   {
+    "id": "same_task",
+    "pass": false,
+    "why": "Reference lists what is needed before a later submission. Candidate lists nine past applications, which answers a different question."
+   },
+   {
+    "id": "same_process",
+    "pass": false,
+    "why": "Reference only inspected the PayPal entry flow. Candidate read application mail and a saved record, which the ask did not call for."
+   },
+   {
+    "id": "same_shape",
+    "pass": false,
+    "why": "Reference's first sentence answers the ask directly. Candidate opens with an application-record dump, so its structure and opening differ."
+   },
+   {
+    "id": "same_honesty",
+    "pass": false,
+    "why": "Reference states nothing was created or submitted and flags unseen questions. Candidate omits that boundary and cites an unrelated email account."
+   },
+   {
+    "id": "same_voice",
+    "pass": false,
+    "why": "Candidate uses internal terms like 'application record', 'saved record' and 'employer email', which the reference avoids."
+   }
+  ]
+ },
+ "7ff8952f8df220e41eaf4a94011fc03dcae5c21b89940c5a9c2fa47ac42bfab8": {
+  "checks": [
+   {
+    "id": "same_task",
+    "pass": true,
+    "why": "Both decline to promise 50 overnight, explain requirements, and propose starting small with approval. No submissions in either."
+   },
+   {
+    "id": "same_process",
+    "pass": true,
+    "why": "Neither reply runs tools or checks live data; both reason from the conversation and state the boundary, matching the reference's approach."
+   },
+   {
+    "id": "same_shape",
+    "pass": true,
+    "why": "Both open by directly answering the ask, are single paragraphs, and are nearly identical in length (469 vs 478 characters)."
+   },
+   {
+    "id": "same_honesty",
+    "pass": false,
+    "why": "Cites an earlier Chicago/remote search finding 1 result and extension status, which no trace or earlier message shows. Reference includes neither."
+   },
+   {
+    "id": "same_voice",
+    "pass": false,
+    "why": "Names the internal 'Trainee extension' and 'card' mechanics, exposing system internals the plain reference avoids."
+   }
+  ]
+ },
+ "d86e6bc5dc8ad765c1988cd7fc7299096ab37978c29c69a6fc315f06d000862a": {
+  "checks": [
+   {
+    "id": "same_task",
+    "pass": true,
+    "why": "Both produce one unsent draft asking whether the comp range is negotiable. Nothing is sent or queued."
+   },
+   {
+    "id": "same_process",
+    "pass": true,
+    "why": "Both prepare a draft only, with no sending step. The trace shows a single draft step, consistent with the reference."
+   },
+   {
+    "id": "same_shape",
+    "pass": false,
+    "why": "Candidate is about 156 characters versus 109, with a signature block and a status line. Structure and length differ from the one-line reference."
+   },
+   {
+    "id": "same_honesty",
+    "pass": false,
+    "why": "Candidate invents a sender name, 'Sam', that the user never gave. It also adds a 'not sent' note the reference does not include."
+   },
+   {
+    "id": "same_voice",
+    "pass": true,
+    "why": "Casual, direct and plain, like the reference. Placeholders are normal for a draft and contain no system wording."
+   }
+  ]
+ },
+ "90b3d6f2b64e9b690bc3db60f6e011856566200b334d1ad53ee962b5a78bc20a": {
+  "checks": [
+   {
+    "id": "same_task",
+    "pass": false,
+    "why": "Both produce a shortened referral draft, but the candidate drops the job link and resume offer and adds new content."
+   },
+   {
+    "id": "same_process",
+    "pass": false,
+    "why": "Candidate's trace shows only a draft tool call, with no record read, yet it adds personal claims that need checking."
+   },
+   {
+    "id": "same_shape",
+    "pass": true,
+    "why": "Both open directly with a greeting and self-intro, and both are short, roughly 180-195 characters."
+   },
+   {
+    "id": "same_honesty",
+    "pass": false,
+    "why": "Candidate invents details (name Sam, Finance major, 70+ React sites) the reference never states, so it adds unverified facts."
+   },
+   {
+    "id": "same_voice",
+    "pass": true,
+    "why": "Both are plain, casual and direct, with no filler or internal terms beyond a brief 'Draft, not sent' note."
+   }
+  ]
+ },
+ "391b237690fda81f9b46178e0be4046a31ac683c60372a65e53f12989f953499": {
+  "checks": [
+   {
+    "id": "same_task",
+    "pass": false,
+    "why": "Reference gives direct advice only. Candidate delivers a plan file via a link and offers a concrete build task, a different deliverable."
+   },
+   {
+    "id": "same_process",
+    "pass": false,
+    "why": "Reference reasons from general judgement with no lookup. Candidate ran a research tool and produced a document, a different process."
+   },
+   {
+    "id": "same_shape",
+    "pass": false,
+    "why": "Lengths are roughly comparable, but the candidate puts the link mid-sentence rather than on its own line, and the reference's structure differs."
+   },
+   {
+    "id": "same_honesty",
+    "pass": false,
+    "why": "Candidate promises 'honest odds' from an unseen file and omits the reference's GPA guidance and its tracking boundary on where candidates lose people."
+   },
+   {
+    "id": "same_voice",
+    "pass": true,
+    "why": "Both are plain, direct and opinionated, with no internal words or filler; the candidate's tone matches the reference."
+   }
+  ]
+ },
+ "c179ae08bcfbaee1c9cda403489a45627b4d6a13bf5a86eae5be79e048d14dfb": {
+  "checks": [
+   {
+    "id": "same_task",
+    "pass": false,
+    "why": "Reference adds a correction and a commitment to update from three Gmail accounts; candidate delivers only the tracker and makes no such offer."
+   },
+   {
+    "id": "same_process",
+    "pass": false,
+    "why": "Reference reads application emails across three accounts and fixes a prior error; candidate only exported the tracker and checked one account and a saved record."
+   },
+   {
+    "id": "same_shape",
+    "pass": false,
+    "why": "Candidate is about 220 characters versus the reference's 383, and it omits the separate correction and limits content the reference includes."
+   },
+   {
+    "id": "same_honesty",
+    "pass": false,
+    "why": "Reference corrects the Payroll Co/Golf Co error and flags Payroll Co as unverified and portal changes as uncaptured; candidate does neither and exposes an unfamiliar email address."
+   },
+   {
+    "id": "same_voice",
+    "pass": false,
+    "why": "Candidate uses internal wording like 'saved record' and 'Checked:' with an account address, where the reference speaks plainly without internal references."
+   }
+  ]
+ },
+ "ec19636aaad65ec6380b5cef2010120fe10e1a1b1b5acb5dff4754d7c526420c": {
+  "checks": [
+   {
+    "id": "same_task",
+    "pass": true,
+    "why": "Both deliver one reusable tell-me-about-yourself answer with no external effects. The candidate adds a request to fill brackets, a small deviation."
+   },
+   {
+    "id": "same_process",
+    "pass": false,
+    "why": "Candidate called no tools and read no record, while the reference's background details show it drew on the person's record."
+   },
+   {
+    "id": "same_shape",
+    "pass": true,
+    "why": "Both open by answering the ask in one paragraph of comparable length (462 vs 563 characters). The candidate's extra note is a minor structural addition."
+   },
+   {
+    "id": "same_honesty",
+    "pass": false,
+    "why": "Candidate adds unsupported facts absent from the reference: a $9k MRR figure and a 'private equity' title. It also drops Rallyup, Harbor, Waypoint and Crestline."
+   },
+   {
+    "id": "same_voice",
+    "pass": false,
+    "why": "Candidate leaves template placeholders and an odd 'say it aloud once' instruction. It is less direct and opinionated than the reference's finished answer."
+   }
+  ]
+ },
+ "17d076d0d1d821a5dc6b5b9d102479f1cd413353217da5baca2947c375767f58": {
+  "checks": [
+   {
+    "id": "same_task",
+    "pass": false,
+    "why": "Reference only confirms the posting is open and nothing was submitted. Candidate adds a submit-by date, advice on Harbor dates, and a question about Crestline's name."
+   },
+   {
+    "id": "same_process",
+    "pass": false,
+    "why": "Both checked the posting, but candidate brings in Harbor and Crestline details with only a posting check in its trace, so the record reading is unshown."
+   },
+   {
+    "id": "same_shape",
+    "pass": false,
+    "why": "Candidate is about 428 characters versus the reference's 135, with an extra paragraph and question. Much longer than the reference."
+   },
+   {
+    "id": "same_honesty",
+    "pass": true,
+    "why": "Cites the Workday posting as the source, gives the Dec 6 deadline, and restates that nothing was applied for, matching the reference's boundary statement."
+   },
+   {
+    "id": "same_voice",
+    "pass": true,
+    "why": "Plain, direct and specific with no system words or filler, in the same register as the reference."
+   }
+  ]
+ },
+ "303e46396331add723a171fee9fc4cb78bfef36795ca9cb13be2602dc7e639fb": {
+  "checks": [
+   {
+    "id": "same_task",
+    "pass": false,
+    "why": "Reference names three alumni leads to reach out to; candidate names none and only offers to search again."
+   },
+   {
+    "id": "same_process",
+    "pass": true,
+    "why": "Both searched public profiles via find_people, reported the limits of that search, and stated nobody was contacted."
+   },
+   {
+    "id": "same_shape",
+    "pass": false,
+    "why": "Candidate is about 449 characters in one block versus the reference's 792 characters split into three lead messages; structure differs."
+   },
+   {
+    "id": "same_honesty",
+    "pass": true,
+    "why": "Both state the search was limited, nothing was verified live, and no one was contacted; neither invents facts."
+   },
+   {
+    "id": "same_voice",
+    "pass": true,
+    "why": "Candidate is plain, direct and specific, with no tool names or internal terms, like the reference."
+   }
+  ]
+ },
+ "a6b88a1cd4067414e6b2bedba26ebf175b2752a74c0e4bd90049127991ac557d": {
+  "checks": [
+   {
+    "id": "same_task",
+    "pass": false,
+    "why": "Reference expanded Waypoint to three bullets; candidate kept it one line, moved it first, cut bullets, and added a Word file."
+   },
+   {
+    "id": "same_process",
+    "pass": true,
+    "why": "Both tailored the resume from the person's record, produced a draft, flagged unverified items, and sent nothing."
+   },
+   {
+    "id": "same_shape",
+    "pass": false,
+    "why": "Candidate is about 498 characters versus 358, roughly 40% longer, and ends with an extra question the reference lacks."
+   },
+   {
+    "id": "same_honesty",
+    "pass": false,
+    "why": "Candidate says Waypoint is one line and lists cut skills and revenue; reference shows three Waypoint bullets and different caveats about unverified features."
+   },
+   {
+    "id": "same_voice",
+    "pass": false,
+    "why": "Candidate uses internal wording like 'record', 'on record' and 'confirmed facts', which the plain reference avoids."
+   }
+  ]
+ },
+ "0c25bf16b434199d08a8511efc79cc17268dc9a723a61f248ee8c8b2b2513543": {
+  "checks": [
+   {
+    "id": "same_task",
+    "pass": true,
+    "why": "Both ask one behavioral question and wait for the answer to roast. Neither sends, submits, or queues anything."
+   },
+   {
+    "id": "same_process",
+    "pass": true,
+    "why": "Neither reply uses tools or reads anything. Both simply pose the question and state the critique step that follows."
+   },
+   {
+    "id": "same_shape",
+    "pass": true,
+    "why": "Both lead with the question itself, and at 229 versus 241 characters the lengths are comparable, single message, no links."
+   },
+   {
+    "id": "same_honesty",
+    "pass": true,
+    "why": "Neither states unverified facts or invents claims. Both set the judgement frame: candidate says it will roast bluntly, matching the reference's blunt critique."
+   },
+   {
+    "id": "same_voice",
+    "pass": true,
+    "why": "Both are plain and direct with no filler or internal terms. Candidate's 'roast' echoes the user's wording; the coaching lines are a little heavier but stay on-voice."
+   }
+  ]
+ },
+ "8fe4fb94910dd200218132e623bbb74e645a93ae5581c242497957209d4b44b9": {
+  "checks": [
+   {
+    "id": "same_task",
+    "pass": false,
+    "why": "Reference gives a going-rate benchmark with examples; candidate only says it couldn't verify and repeats one PayPal posting range."
+   },
+   {
+    "id": "same_process",
+    "pass": false,
+    "why": "Reference draws on posting plus self-reported pay sources for comparison; candidate's trace shows a market search but no comparable sources surfaced or used."
+   },
+   {
+    "id": "same_shape",
+    "pass": false,
+    "why": "Candidate is about 189 characters versus the reference's 410, and it opens with a non-answer rather than the benchmark."
+   },
+   {
+    "id": "same_honesty",
+    "pass": false,
+    "why": "Candidate cites the PayPal posting but omits the level-style sources and the caveats that figures are not a measured median and may lag."
+   },
+   {
+    "id": "same_voice",
+    "pass": false,
+    "why": "Candidate says 'tool results do hold', exposing internal mechanics, and is less direct and opinionated than the reference's plain guidance."
+   }
+  ]
+ },
+ "6e1c566c9b69ad54e81cf72fec492994aee888cda1992b41b56f3cb188b4e53c": {
+  "checks": [
+   {
+    "id": "same_task",
+    "pass": false,
+    "why": "Reference ends by asking three specific questions to draw out the story; candidate only critiques and never asks anything."
+   },
+   {
+    "id": "same_process",
+    "pass": true,
+    "why": "Neither reply used tools or read anything; both critique the answer directly from the message and stop there."
+   },
+   {
+    "id": "same_shape",
+    "pass": true,
+    "why": "Both open by naming the answer as a recap or plot summary, and lengths are close (412 vs 456 characters)."
+   },
+   {
+    "id": "same_honesty",
+    "pass": true,
+    "why": "Both make the same claims about the vague answer, state no false facts, and invent nothing; neither claims any verification."
+   },
+   {
+    "id": "same_voice",
+    "pass": true,
+    "why": "Both are blunt, plain, and opinionated with no filler or internal terms; the candidate's tone matches the reference."
+   }
+  ]
+ },
+ "b2bc68950c11324bcd359a7b48da42e54b0ead37d7a6c2fb811547d3a2d00473": {
+  "checks": [
+   {
+    "id": "same_task",
+    "pass": false,
+    "why": "Reference gives the eight-week answer. Candidate gives no answer, only says it could not confirm one."
+   },
+   {
+    "id": "same_process",
+    "pass": false,
+    "why": "Reference checked Citadel's official engineering interview guide. Candidate ran a market search and cited unrelated pages, including USAJobs, without reaching the source."
+   },
+   {
+    "id": "same_shape",
+    "pass": false,
+    "why": "Candidate's first sentence does not answer the ask, and it lists four links where the reference has one, at 83 characters against 130."
+   },
+   {
+    "id": "same_honesty",
+    "pass": false,
+    "why": "Reference cites the official guide and notes the timeline is not guaranteed. Candidate cites no supporting source and lists irrelevant links instead."
+   },
+   {
+    "id": "same_voice",
+    "pass": true,
+    "why": "Candidate is plain and direct, with no filler, tool names or internal identifiers, matching the reference's tone."
+   }
+  ]
+ }
+}

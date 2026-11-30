@@ -15,6 +15,7 @@
 //   closeoutText            spec B.3's closeout, from the real outcome only: "Submitted <role> at <employer> at <time>.
 //                           Confirmation: <the employer's own reference>." for a confirmed one; everything else says what it is.
 import { mapQuestion } from "./question_map.ts";
+import { cardFieldPrefix, reusedSourceSuffix } from "./career_prepared_card.ts";
 import { reasonWords } from "./career_apply_status.ts";
 
 export const SENSITIVE = ["graduation_date", "availability", "work_authorization", "sponsorship", "gpa", "outside_business", "conflicts"] as const;
@@ -85,15 +86,43 @@ export interface ReviewItem {
   page_fields: string[]; hash12: string; approvable: boolean; covers: string[]; expires_at: string | null; letter: boolean;
 }
 const isResumeField = (f: any, sha: string) => f?.value === sha || /file/i.test(String(f?.type ?? "")) || (f?.value && typeof f.value === "object");
+// R13 (E50 File page): an answer as the person approves it. A choice field's value is the form's option value ("1"), which
+// the File showed as is ("Are you legally authorized to work in the United States? 1") while the card said "Yes". The card's
+// line for THIS field is read by position, as preparedCardProblem (career_prepared_card.ts) checks the card: line 0 is the
+// employer, then one line per field that is not the resume, in the payload's order. Two fields with the same label each get
+// their own line. The line counts only when it carries that field's prefix; its source suffix is cut, and "Yes (checked)"
+// is "Yes". Otherwise: the option's label from the field, then the value.
+function cardAnswers(p: any, cardLines: unknown): Map<any, string> {
+  const out = new Map<any, string>(), L = Array.isArray(cardLines) ? cardLines.map(String) : [];
+  const fields = (Array.isArray(p?.fields) ? p.fields : []).filter((f: any) => f?.value !== p?.resume_sha256);
+  fields.forEach((f: any, k: number) => {
+    const line = L[1 + k], prefix = cardFieldPrefix(String(f?.label ?? ""));
+    if (typeof line !== "string" || !line.startsWith(prefix)) return;
+    const suffix = reusedSourceSuffix(f, p?.job_id, p?.tz);
+    let shown = line.slice(prefix.length);
+    if (suffix && shown.endsWith(suffix)) shown = shown.slice(0, shown.length - suffix.length);
+    out.set(f, shown === "Yes (checked)" ? "Yes" : shown);
+  });
+  return out;
+}
+function shownAnswer(f: any, fromCard: Map<any, string>): string {
+  const raw = f.value === true ? "Yes" : f.value === false ? "No" : String(f.value);
+  const line = fromCard.get(f);
+  if (line !== undefined && line.trim()) return line;
+  const opts = Array.isArray(f?.options) ? f.options : Array.isArray(f?.values) ? f.values : [];
+  const hit = opts.find((o: any) => o && typeof o === "object" && String(o.value) === raw && typeof o.label === "string" && o.label.trim());
+  return hit ? String(hit.label) : raw;
+}
 export function reviewOf(x: ReviewInput): ReviewItem {
   const p = x.payload ?? {}, sha = String(p.resume_sha256 ?? ""), employer = one(p.company, 100) || "the employer";
   const fields = (Array.isArray(p.fields) ? p.fields : []).filter((f: any) => !isResumeField(f, sha));
   const answers: ReviewItem["answers"] = [], unresolved: ReviewItem["unresolved"] = [];
+  const fromCard = cardAnswers(p, x.card_lines);
   for (const f of fields) {
     const question = one(f?.label ?? f?.name, 200), fact = sensitiveOf(question);
     // A blank answer is not an answer: shown unresolved, never sent as a default (D-007).
     if (blank(f?.value)) unresolved.push({ question, fact, ask: narrowQuestion({ label: question, company: employer }) });
-    else answers.push({ question, answer: String(f.value === true ? "Yes" : f.value === false ? "No" : f.value).replace(/\s+/g, " ").trim().slice(0, 2000), sensitive: fact, source: sourceOf(f?.factId) });
+    else answers.push({ question, answer: shownAnswer(f, fromCard).replace(/\s+/g, " ").trim().slice(0, 2000), sensitive: fact, source: sourceOf(f?.factId) });
   }
   for (const q of x.open ?? []) {
     const question = one(q.label, 200);
@@ -110,6 +139,15 @@ export function reviewOf(x: ReviewInput): ReviewItem {
   const resume = /^[0-9a-f]{64}$/.test(sha) ? { label: name, sha12: sha.slice(0, 12) } : null;
   const files = [...(resume ? [`Resume: ${resume.label}`] : []), ...(p.cover_note && typeof p.cover_note === "object" && p.cover_note.text ? ["Cover note (its full text is under the answers)"] : [])];
   if (p.cover_note?.text) answers.push({ question: "Cover note", answer: one(p.cover_note.text, 4000), sensitive: null, source: "Drafted by Trainee; your yes approves this exact text" });
+  // R13 (tailor-batch): what the tailored resume shows for the posting's requirements (each beside the printed line that
+  // backs it; the ones not on the person's record named as left off), derived from the file and checked by the bridge.
+  const tl = p.resume_tailoring && typeof p.resume_tailoring === "object" ? p.resume_tailoring : null;
+  if (tl && tailored) {
+    const met = (Array.isArray(tl.met) ? tl.met : []).map((m: any) => `${one(m?.requirement, 80)}${m?.line ? ` ("${one(m.line, 160)}")` : ""}`).filter(Boolean);
+    const off = (Array.isArray(tl.not_met) ? tl.not_met : []).map((x: unknown) => one(x, 80)).filter(Boolean);
+    answers.push({ question: "Tailored for this posting (not a form answer)", sensitive: null, source: "From the posting and your confirmed facts",
+      answer: [met.length ? `Shows ${met.join("; ")}` : "", off.length ? `Not on your record, so left off: ${off.join(", ")}` : "", tl.mode ? `Format: ${one(tl.mode, 20)} ${one(tl.level, 20)} rules` : ""].filter(Boolean).join(". ").slice(0, 2000) });
+  }
   const page_fields = Array.isArray(p.page_field_names) ? p.page_field_names.map((s: unknown) => one(s, 80)) : [];
   const url = /^https?:\/\//.test(String(p.url ?? "")) ? one(p.url, 500) : null, destination = one(p.destination, 500) || null;
   const role = one(x.title, 120) || null, hash12 = String(x.payload_hash ?? "").slice(0, 12);
@@ -265,6 +303,27 @@ export async function reviewLinksFor(shown: { id: string }[], d: ReviewDeps): Pr
     lines.length || held.length ? "Nothing is submitted until you reply \"yes\" to this card." : "",
   ].filter(Boolean);
   return out.length ? out.join("\n\n") : null;
+}
+
+// D-094: every application of a batch as review items, in the card's order, for the batch File (file_service.ts createBatch).
+// Null when any one of them cannot be read: the File must list exactly the batch, never part of it.
+export async function batchItemsFor(shown: { id: string }[], d: Pick<ReviewDeps, "prepared" | "titles" | "open" | "versions">): Promise<ReviewItem[] | null> {
+  const rows: Awaited<ReturnType<ReviewDeps["prepared"]>> = [];
+  for (let i = 0; i < shown.length; i += 500) rows.push(...await d.prepared(shown.slice(i, i + 500).map((p) => p.id)));
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const jobs = rows.map((r) => String(r.job_id ?? "")).filter(Boolean);
+  const titles = d.titles ? await d.titles(jobs).catch(() => new Map<string, string>()) : new Map<string, string>();
+  const open = d.open ? await d.open(jobs).catch(() => []) : [];
+  const versions = d.versions ? await d.versions().catch(() => ({} as Record<string, { n: number; at?: string | null }>)) : {};
+  const out: ReviewItem[] = [];
+  for (const p of shown) {
+    const r = byId.get(p.id);
+    if (!r || !/^[0-9a-f]{64}$/.test(String(r.payload_hash ?? ""))) return null;
+    const job = String(r.job_id ?? ""), v = versions[String(r.payload?.resume_sha256 ?? "")];
+    out.push(reviewOf({ ...r, title: titles.get(job) ?? null, open: open.filter((q) => job && (q.job_ids ?? []).includes(job)),
+      resume_version: v && Number.isInteger(v.n) && v.n > 0 ? { n: v.n, at: typeof v.at === "string" ? v.at : null } : null }));
+  }
+  return out;
 }
 
 // A card text with its review links after it, only while the whole stays one text (the outbox and the card push take at most

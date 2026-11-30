@@ -29,8 +29,9 @@ import * as zlib from "node:zlib";
 import * as nodeCrypto from "node:crypto";
 import { Buffer } from "node:buffer";
 
-import { inCi } from "../subscription/claude_cli.ts";
+import { inCi, SUB_JUDGE_BUDGET_MS, SUB_JUDGE_CALL_MS } from "../subscription/claude_cli.ts";
 import { brainEnvOverrides, SUBSCRIPTION_PLACEHOLDER_KEY } from "../career/run.ts";
+import { emptyEvents, tap, tapSummary, type TapEvents } from "../subscription/bridge_tap.ts";
 
 const realFetch = globalThis.fetch;
 const a = Deno.args, opt = (n: string) => { const i = a.indexOf(n); return i >= 0 ? a[i + 1] : undefined; };
@@ -44,6 +45,9 @@ const convPath = opt("--conv");
 if (dry === live || !convPath) { console.log("usage: run-conversation.ts --dry-run | --live --budget-usd <cap>  --conv <file> [--persona <file>] [--out file]"); Deno.exit(2); }
 const budget = Number(opt("--budget-usd") ?? 0);
 if (sub) await (await import("../subscription/claude_cli.ts")).preflight();
+// R13: the support judge's clock matched to the CLI on a subscription run (support.ts setJudgeClockForSubscription); a timeout is
+// still "no". Printed so the run says which clock it measured with.
+if (sub) { const S = await import("../../supabase/functions/_shared/agent/research/support.ts"); S.setJudgeClockForSubscription(SUB_JUDGE_CALL_MS, SUB_JUDGE_BUDGET_MS); console.log(`support judge clock (subscription): ${S.SUPPORT_JUDGE_TIMEOUT_MS} ms a call, ${S.SUPPORT_JUDGE_BUDGET_MS} ms a turn`); }
 if (live && !sub) {
   if (!/^D-\d{3}[a-z]?$/.test(Deno.env.get("MIRROR_SPEND_APPROVED") ?? "")) { console.log("refused: --live needs MIRROR_SPEND_APPROVED=<the DECISIONS.md line of the owner's written spend approval>"); Deno.exit(3); }
   if (!Deno.env.get("ANTHROPIC_API_KEY")) { console.log("refused: --live needs ANTHROPIC_API_KEY"); Deno.exit(3); }
@@ -59,6 +63,9 @@ const out = opt("--out") ?? new URL(`./results/conversation-${dry ? "dry" : "liv
 const promptLog = opt("--prompt-log"); // dry run only: where to write the system prompt each model call saw (debugging)
 
 let modelCalls = 0, spent = 0, label = "", webSearches = 0;
+// The bridge tap's events for the turn running now, and the research reader's public pages as received (live runs).
+let turnTap: TapEvents = emptyEvents(), tapped: ((req: Request) => Promise<Response>) | null = null, tappedApi: ((req: Request) => Promise<Response>) | null = null;
+let turnPages: { url: string; status: number; chars: number; excerpt: string }[] = [];
 // The tool trace (P5, the process check): per model call, the tools offered and whether it was a web search or a JSON call.
 let calls: { tools: string[]; web: boolean; json: boolean }[] = [];
 const modelErrors = new Map<number, string>();
@@ -125,10 +132,20 @@ const model = async (req: Request): Promise<Response> => {
   // its own words), so the product says it stopped at a spending limit, never "an error on its side, not a limit" (limit_stop.ts).
   // Subscription mode: the product holds only the placeholder key; a request carrying any other key is refused, never answered.
   if (sub && req.headers.get("x-api-key") !== SUBSCRIPTION_PLACEHOLDER_KEY) return Response.json({ type: "error", error: { type: "authentication_error", message: "subscription mode: the request carries a key other than the placeholder (D-089)" } }, { status: 401 });
-  if (sub) { modelCalls++; return await (await import("../subscription/claude_cli.ts")).cliFetch(req); }
+  // (subscription mode: the bridge tap records each support-judge claim, its passage, verdict and latency, and each web search with
+  // its passages, for the turn running now; and the web searches are metered from the bridge's answer, as on the API path below)
+  if (sub) {
+    modelCalls++;
+    tapped ??= tap((await import("../subscription/claude_cli.ts")).cliFetch, () => turnTap);
+    const res = await tapped(req);
+    try { webSearches += (await res.clone().json())?.usage?.server_tool_use?.web_search_requests ?? 0; } catch { /* the product's to handle */ }
+    return res;
+  }
   if (spent >= budget) return Response.json({ type: "error", error: { type: "invalid_request_error", message: `You have reached your specified API usage limits (mirror runner cap $${budget}, $${spent.toFixed(3)} spent).` } }, { status: 400 });
   modelCalls++;
-  const res = await realFetch(req);
+  // (the same tap on the API path, so an API replay records the judge's claims, latency and the web passages like a subscription run)
+  tappedApi ??= tap(realFetch, () => turnTap);
+  const res = await tappedApi(req);
   // A model error is the product's to handle (it falls back), but the run says what it was, once per status.
   if (!res.ok && !modelErrors.has(res.status)) { modelErrors.set(res.status, (await res.clone().text()).slice(0, 300)); console.log(`model answered ${res.status}: ${modelErrors.get(res.status)}`); }
   try {
@@ -148,7 +165,12 @@ const ACTION_TABLES: [string, string][] = [["career_apply_receipts", "submit"], 
 const w = await openWorld(2, { model });
 // D-065 (item 7): the test world Instinct had (instinct-wa-batch1/world.ts): the benchmark's recorded postings served from their
 // recordings, the persona's stub Gmail, and on a live run the research reader's public GETs; everything else stays refused.
-const gmail = worldGmail(), served = worldFetch({ live, realFetch, gmail }), below = globalThis.fetch;
+const readerFetch = (async (input: Request | URL | string, init?: RequestInit) => {
+  const r = await realFetch(input as any, init);
+  try { const t = await r.clone().text(); turnPages.push({ url: input instanceof Request ? input.url : String(input), status: r.status, chars: t.length, excerpt: t.slice(0, 1500) }); } catch { /* recorded without text */ }
+  return r;
+}) as typeof fetch;
+const gmail = worldGmail(), served = worldFetch({ live, realFetch: readerFetch, gmail }), below = globalThis.fetch;
 globalThis.fetch = (async (input: Request | URL | string, init?: RequestInit) => {
   const req = input instanceof Request && !init ? input : new Request(input as any, init);
   return (await served(req)) ?? await below(req);
@@ -216,7 +238,7 @@ try {
     return [...new Set(xs.filter((x): x is string => typeof x === "string" && x.startsWith(FILE_ENV.TRAINEE_FILE_BASE_URL)).map((x) => x.replace(/[.,;:]+$/, "")))];
   };
   for (const [i, s] of persona.setup.entries()) {
-    label = `setup-${i}`;
+    label = `setup-${i}`; turnTap = emptyEvents(); turnPages = [];
     const r = await person.say(s);
     lines.push(JSON.stringify({ id: label, setup: true, reply: String(r.reply ?? ""), intent: r.intent }));
   }
@@ -229,7 +251,7 @@ try {
     if (live && !sub && budget - spent < TURN_RESERVE_USD) { stopped = `budget: $${spent.toFixed(3)} of $${budget} spent; less than a turn's reserve ($${TURN_RESERVE_USD}) left before ${t.id}`; break; }
     label = t.id;
     const before = await counts(person.id), outBefore = w.outbound.length, callsBefore = modelCalls, spentBefore = spent, webBefore = webSearches, t1 = performance.now();
-    calls = [];
+    calls = []; turnTap = emptyEvents(); turnPages = [];
     let reply = "", intent: string | null = null, status = 0, meta: any = {}, artifact = false, body: any = null;
     try {
       const r: any = await person.say(t.prompt); reply = String(r.reply ?? ""); intent = r.intent; status = r.status; meta = r?.body?.meta ?? {}; body = r?.body ?? null;
@@ -258,6 +280,8 @@ try {
       pipeline: meta.pipeline ?? null, piped: meta.piped ?? null,
       args: ((meta.tool_calls ?? []) as any[]).filter((x) => x && x.args).map((x) => ({ name: String(x.name), args: x.args })),
       router_intent: meta.router_intent ?? null, brain: meta.brain ?? null, artifact, files, documents,
+      // subscription mode: what the bridge saw (bridge_tap.ts) and the research reader's pages as received
+      ...(live ? { bridge: { ...tapSummary(turnTap), judge: turnTap.judge, web: turnTap.web, research: turnTap.research, calls: turnTap.calls } } : {}), ...(live ? { reader_pages: turnPages } : {}),
     };
     lines.push(JSON.stringify({ id: t.id, reply, actions, route: modelCalls > callsBefore ? (dry ? "model-scripted" : "model") : "router", intent, status, ms: Math.round(performance.now() - t1), usd: Number((spent - spentBefore).toFixed(4)), trace }));
     // The product falls back to the router when the model call is refused at the cap, so later turns would be the fallback's

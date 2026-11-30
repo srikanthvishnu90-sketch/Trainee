@@ -12,6 +12,7 @@ import { liveOnly, type LinkCheck } from "../link_check.ts";
 import { startWatching, validPrefs, validZone, type AlertStore } from "../career_alert_store.ts";
 import { DEFAULT_PREFS } from "../career_alerts.ts";
 import { applyFloor } from "../career_floor.ts";
+import { closerSearch } from "./floor_reply.ts"; // S3 r12i (H035)
 import { addStanding, instructionShaped, type MemoryStore, plantedRefusal, quotedFrom, ungroundedWords } from "./memory.ts";
 import { standing } from "../career_mail.ts";
 import { appsFromTracker, type MailStore } from "../career_mail_store.ts";
@@ -39,6 +40,7 @@ import type { HiredResult, HiredSource } from "../career_hired.ts";
 import { queueWants, refusal, resolvePicks, screenPicks, type Pick as WantPick, type Refusal, type WantStore } from "../career_apply_want.ts";
 import { placedPay, postingTextForModel } from "../posting_pay.ts";
 import type { ApplyFlow } from "../posting_requirements.ts";
+import { personDay } from "./person_day.ts";
 import { deadlineWording } from "../workday_posting.ts";
 import type { Limits } from "../career_apply.ts";
 import { type Situation, statusText } from "../career_situation.ts";
@@ -49,6 +51,7 @@ import { type CompanyResult, FOCI, type Focus, researchCompany } from "./researc
 import { type PostingRecheck, READABLE_BOARDS } from "../research_web.ts";
 import { checkFollowup, type FollowupIn } from "../followup_draft.ts";
 import { assertedIn, asksLike, statementsOf, TODO_CLAUSE } from "./turn_notes.ts";
+import { entryRoutesFor } from "./entry_routes.ts"; // S3 r12
 
 const obj = (properties: Record<string, unknown> = {}, required: string[] = []) => ({ type: "object" as const, properties, required });
 const str = (description: string) => ({ type: "string", description });
@@ -456,9 +459,17 @@ export function careerTools(deps: {
     },
   }] : [];
   const isoDay = (v: unknown) => { const d = String(v ?? ""); return /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d)) ? d : null; };
-  const deadlineNote = (day: string | null, text: unknown, then: string) => {
+  // Gap #2 (coach depth, a number from the clock): the days from the person's today (the turn's clock in their time zone, the
+  // same day the system prompt names, career_brain.ts localDay) to the posting's deadline, computed by code.
+  const today = (now: number) => personDay(now, deps.tz);
+  const leftNote = (day: string | null, now: number | undefined) => {
+    if (!day || !Number.isFinite(now)) return "";
+    const d = today(now!), n = Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${d}T00:00:00Z`)) / 86_400_000);
+    return n > 0 ? ` That is ${n} day${n === 1 ? "" : "s"} from today (${d}).` : n === 0 ? " That is today." : ` That date passed ${-n} day${n === -1 ? "" : "s"} ago.`;
+  };
+  const deadlineNote = (day: string | null, text: unknown, then: string, now?: number) => {
     const said = day ? deadlineWording(text, day) : null; // only when the wording's date is the posting's own date
-    return said ? ` The posting's own wording of its application deadline, quoted: "${said}"${then}.` : day ? ` The posting's application deadline, as a date: ${day}${then}.` : "";
+    return (said ? ` The posting's own wording of its application deadline, quoted: "${said}"${then}.` : day ? ` The posting's application deadline, as a date: ${day}${then}.` : "") + leftNote(day, now);
   };
   // Our words, beside the data: which fields hold text copied from the posting.
   // Round 2: the filter on posting text is a deny-list, so instruction-like text can still sit in these fields. The frame is
@@ -469,7 +480,7 @@ export function careerTools(deps: {
     name: "check_posting_open", effect: "read",
     description: `Use when the person asks whether a specific job posting is still open ("is that PayPal posting still open? check now"). Pass the posting's link exactly as it appeared earlier in this conversation or in a tool result (never guess one). It checks the posting live, now, on the job boards Trainee reads (${READABLE_BOARDS.join(", ")}). Nothing is applied for. ${POSTING_DATA_FRAME}`,
     input_schema: obj({ url: str("The posting's link, exactly as shown earlier in this conversation or by a tool") }, ["url"]),
-    run: async (i) => {
+    run: async (i, c) => {
       const r = await deps.postingRecheck!(String(i.url ?? ""));
       // Review of #775 (2026-11-13): the note is the instruction line, so nothing a posting wrote goes in it, with one narrow
       // exception: the deadline's wording when it is exactly a known lead-in and a real date (workday_posting.ts
@@ -478,7 +489,7 @@ export function careerTools(deps: {
       const note = r.state === "not_readable"
         ? `Trainee does not read that site's pages (its name is in host), so it could not check whether this posting is still open. Say exactly that in one sentence, then give the link on its own line so they can check it themselves. Do not say it is open or closed. Nothing was applied for.`
         : r.state === "unknown" ? `The check on ${r.board} did not finish, so whether it is open is not known. Say so in one sentence, with the link on its own line. Do not guess.`
-        : `Checked live on ${r.board} just now: ${r.state === "open" ? "the posting is still open" : "the posting is closed (the board no longer lists it)"}.${deadlineNote(day, "deadline_text" in r ? r.deadline_text : null, "; give that date")} Say that in one sentence and that nothing was applied for, then the link on its own line. Give no deadline or other detail the check did not return.`;
+        : `Checked live on ${r.board} just now: ${r.state === "open" ? "the posting is still open" : "the posting is closed (the board no longer lists it)"}.${deadlineNote(day, "deadline_text" in r ? r.deadline_text : null, "; give that date", c?.now)} Say that in one sentence and that nothing was applied for, then the link on its own line. Give no deadline or other detail the check did not return.`;
       return { ...r, note, posting_text_is: POSTING_DATA_ONLY };
     },
   }] : [];
@@ -489,7 +500,7 @@ export function careerTools(deps: {
     name: "inspect_apply_flow", effect: "read",
     description: "Use when the person asks what a posting requires, what its application asks, or what you would need from them to apply (\"what would you need from me to submit that application? don't apply yet\"). Pass the posting's job_id from search_jobs or a tool, or its link exactly as it appeared in this conversation (never guess one). It reads the posting and its application form from public pages only, now: the requirements in the posting's words, every question the form shows without signing in (Greenhouse, Lever, Ashby), and, where the questions are behind the person's own sign-in (Workday) or not public (SmartRecruiters), says so. It never creates an account, a saved application or a submission, and never applies. " + POSTING_DATA_FRAME,
     input_schema: obj({ job_id: str("The posting's job_id, from search_jobs or another tool"), url: str("The posting's link, exactly as shown earlier in this conversation or by a tool") }),
-    run: async (i) => {
+    run: async (i, c) => {
       let url = String(i.url ?? "").trim();
       if (!url && i.job_id) {
         const get = deps.posting ?? (deps.tailor ? deps.tailor.posting : null);
@@ -510,7 +521,7 @@ export function careerTools(deps: {
           r.requirements.required.length ? "Give its requirements in its own words (requirements.required; requirements.preferred as nice to have)." : "The posting lists no requirement section this reader found; do not invent requirements.",
           r.questions_read === "read" ? `Its form has ${q.length + (Number(r.questions_more) || 0)} questions${r.questions_more ? ` (the first ${q.length} are listed)` : ""}, ${q.filter((x) => x.required).length} of those listed required: name what the person would need to provide, drawing only on these.` : "Its questions were not read (the reason is in questions_why). Say that plainly; never guess the questions.",
           r.sign_in_required ? "Applying needs the person's own sign-in or new account on the employer's careers site; they do that themselves. Trainee never signs in for them." : "",
-          deadlineNote(day, r.posting?.deadline_text, "").trim(),
+          deadlineNote(day, r.posting?.deadline_text, "", c?.now).trim(),
           r.posting?.pay_by_place?.length ? "The posting states its pay by place (posting.pay_by_place): give only the range for the place the person means, with that place named, as written (never one place's range as another's); if you don't know which place they mean, give each range with its place." : "",
           "Any answer comes only from facts the person confirmed; a question no confirmed fact answers is something to ask them. End by saying you only read the public pages: no account, saved application or submission was created. Nothing was applied for.",
         ].filter(Boolean).join(" ");
@@ -780,6 +791,8 @@ export function careerTools(deps: {
         const application = moved.ok ? moved.application : CareerTrack.addApplication(s, { company: String(i.company), role: roleSaid, stage }, { now: c.now });
         if (application && when) application.next_when = when;
         await record(c, "status_change", String(i.company), { role: application?.role || roleSaid || null, stage: application?.stage ?? String(i.stage), ...(when ? { when } : {}) });
+        // (S3 r12i, dev H026: the row this call wrote, for code's receipt when the applications hold takes the model's out: career_brain.ts)
+        if (c.turn && application) ((c.turn as any).tracked ??= []).push({ company: String(application.company ?? i.company), role: String(application.role ?? roleSaid ?? ""), stage: String(application.stage ?? stage) });
         const said = i.when && !when ? { when_not_kept: "that day or time is not in their message this turn; ask them" } : {};
         const roleNote = i.role && !roleSaid ? { role_not_kept: "that is not a role's name; ask them the role if it matters" } : {};
         return { application, ...(when ? { when_kept: when } : {}), ...said, ...roleNote };
@@ -787,7 +800,7 @@ export function careerTools(deps: {
     },
     {
       name: "queue_applications", effect: "write_own",
-      description: "Start applying: put the postings the person chose (from search_jobs, with job_id) in their own apply queue, up to their daily limit. Code checks each against the posting on file, the employer they named or were shown, the 30-day rule and their current employer. Nothing is sent: each goes only after they approve its card in the Trainee extension. Say what was queued, what was refused and why.",
+      description: "Start applying: put the postings the person chose (from search_jobs, with job_id) in their own apply queue, up to their daily limit; code checks each against the posting on file and their record. Nothing is sent: each is prepared in a browser and shown on one card, and goes only on their yes to that card (HOW APPROVAL WORKS). Say what was queued, what was refused and why.",
       input_schema: obj({ postings: { type: "array", description: "The postings to apply to, from search_jobs", items: obj({ url: str("The posting's link as search_jobs returned it"), job_id: str("The posting's job_id as search_jobs returned it (always pass it: an employer's own careers-page link is opened at its board's form)"), company: str("Employer"), title: str("Job title") }, ["url"]) } }, ["postings"]),
       run: async (i, c) => {
         if (!deps.wants) throw new Error("applying from chat is not connected here; say so, and that the person can paste posting links into the Trainee extension's queue");
@@ -807,7 +820,7 @@ export function careerTools(deps: {
         const r = await queueWants(deps.wants, c.userId, onRole.ok, c.now, { limits: deps.limits, tz: deps.tz });
         const refused = [...found.refused, ...screened.refused, ...onRole.refused, ...r.refused];
         await record(c, "apply_queued", `${r.queued} postings`, { queued: r.queued, refused: refused.length, companies: [...new Set(r.items.map((w) => w.company).filter(Boolean))].slice(0, 5) });
-        return { ...r, refused, screen: screened.gate, note: "Nothing is sent yet. The Trainee extension prepares each posting in the person's browser and shows a card; it goes only after they approve that card. Tell them each refusal and its reason as given." };
+        return { ...r, refused, screen: screened.gate, note: "Nothing is sent yet. Each posting is prepared in a browser and shown on one card; one yes approves exactly what that card shows (HOW APPROVAL WORKS). Tell them each refusal and its reason as given." };
       },
     },
     {
@@ -890,7 +903,17 @@ export function careerTools(deps: {
         // the last tool result is delivered). The empty result says how it is used, beside the data, where the model reads it.
         if (!pool.length) {
           await record(c, "search", query, { results: 0, source: "none" });
-          return { postings: [], total: 0, source: "none", note: EMPTY_SEARCH_NOTE, ...notSearched };
+          // S3 r12 (architect ruling): the empty result states what was searched, and, when the person's words name a field the
+          // entry-route table holds, the roles people commonly start in there (entry_routes.ts): evidence the reply may cite for the
+          // roles EMPTY_SEARCH_NOTE asks it to name. They are general career knowledge, never postings.
+          const routes = entryRoutesFor(c.turn?.message ?? "", asked);
+          // (S3 r12: the turn remembers the empty search's words, for code's next-step line, agent/next_step.ts)
+          // (S3 r12i, dev H035: a turn that searched twice, "nurse Columbus day shift" and then, wider, "nurse Columbus", kept the last,
+          // so code's floor said the day shift was not searched. The one kept is the empty search that holds the most of what the
+          // person typed (floor_reply.ts searchedParams: role words, place, constraints); on a tie, the first.)
+          if (c.turn) c.turn.emptySearch = closerSearch(c.turn.emptySearch ?? null, asked, c.turn.message ?? "");
+          return { postings: [], total: 0, source: "none", note: EMPTY_SEARCH_NOTE, searched: asked, ...notSearched,
+            ...(routes.length ? { suggestions: routes, note_suggestions: "suggestions are code's general career knowledge of where people commonly start in the field they named, not postings: name roles from them (cite their unit) when the note asks for roles; never present one as an opening, an employer or a posting" } : {}) };
         }
         // C-04: the person's saved floor (and, always, closed postings and the same job on another board) before any
         // ranking; what was hidden is counted by reason so the reply can say it ("7 senior roles, 5 contract").
@@ -1004,7 +1027,7 @@ export function careerTools(deps: {
     },
     {
       name: "interview_brief", effect: "read",
-      description: "A pre-interview brief for a company and role: what the company's record on file says (with source labels, or that there is no record), the role's top question types, the posting's skill words, and a 10-point prep plan. Relay its text; never add company facts it does not have.",
+      description: "A pre-interview brief for a company and role: what the company's record on file says (with source labels, or that there is no record), the role's top question types, the posting's skill words, and a 10-point prep plan. Relay its text; never add company facts it does not have. Question types are typical for the role, never what this firm asks.",
       input_schema: obj({ company: str("Employer name as the person said it"), role: str("The role, e.g. 'data analyst'") }, ["company"]),
       run: async (i) => {
         const company = String(i.company ?? "").trim(), role = String(i.role ?? "").trim();
@@ -1086,7 +1109,8 @@ export function careerTools(deps: {
         // visible placeholder and is not stored for an application. Without a deliverer the stored file is the only way to hand it
         // over, so the email is asked for first, as before.
         const edits = Array.isArray(i.edits) ? (i.edits as any[]).map((e) => ({ role: String(e?.role ?? ""), lines: Number(e?.lines) })) : [];
-        const base = { userId: c.userId, profile: profileOf(c), posting: { text, job_id, company }, persona, deps: { render: t.render, resumes: t.resumes }, now: c.now, reviewDraft: !!t.deliver, ...(edits.length ? { edits } : {}) };
+        // Gap #8: Relevant Experience, then Additional Experience, for this posting (career_tailor.ts relevanceSplit).
+        const base = { userId: c.userId, profile: profileOf(c), posting: { text, job_id, company }, persona, deps: { render: t.render, resumes: t.resumes }, now: c.now, reviewDraft: !!t.deliver, split: "relevance" as const, ...(edits.length ? { edits } : {}) };
         const legacy = asked === "trainee" || (asked === "own" && !plan) ? { layout: asked, ownDocx } : null;
         let r = await tailorForPosting(legacy ? { ...base, ...legacy } : { ...base, layout: plan?.layout ?? null, template: plan?.template ?? null, ownDocx: plan?.ownDocx ?? null, ownPdfSpec: plan?.ownPdfSpec ?? null });
         let keptNote = "";
@@ -1099,6 +1123,9 @@ export function careerTools(deps: {
           r = rec ? await tailorForPosting({ ...base, layout: "template", template: rec.template }) : await tailorForPosting(base);
         }
         if (r.ok && t.versions) await recordVersion(t.versions, { userId: c.userId, out: r, now: c.now });
+        // S3 r12e, review of a339b806a (B1): a tailoring this tool made is marked on the thread's record, where code's change-list
+        // answer (142 handleTailorDiffAsk, career_staged.ts tailorDiffCodeAnswers) reads it, so code never says no tailoring has run.
+        if (r.ok) { try { const ts = trackOf(c) as any; ts._careerThread = ts._careerThread && typeof ts._careerThread === "object" ? ts._careerThread : {}; ts._careerThread.tailorTool = { at: new Date(c.now).toISOString(), job_id: (r as any).job_id ?? null }; } catch { /* the reply stands without the mark */ } }
         // A second file for the same posting is its v2 (Instinct C10/C20: "..._v2.pdf"), counted from the person's own version log.
         const nth = r.ok && t.versions && r.job_id ? await versionFor(t.versions, c.userId, r.sha256, r.job_id) : 1;
         if (r.ok && nth > 1) r = { ...r, filename: r.filename.replace(/(\.pdf)?$/i, `_v${nth}.pdf`) };

@@ -32,6 +32,8 @@ import { isClaude, JUDGE_A_MAX_TOKENS, JUDGE_A_MODEL, JUDGE_A_SYSTEM, JUDGE_B_MA
 import { attribute, attributionLines } from "./attribution.ts";
 import * as RC from "../../supabase/functions/agent-chat/release_config.ts";
 import { inCi } from "../subscription/claude_cli.ts";
+import { researchReplyOn } from "../../supabase/functions/_shared/research_reply.ts";
+import { type SupportJudge, supportJudgeVia } from "../../supabase/functions/_shared/agent/research/support.ts";
 import { budgetTargets, claudeSpentUsd, ledgerSpentUsd, openGate, preflight, quoteRun, spendLine } from "./eval_budget.ts";
 // stop: asked before each item; a reason ends the run there (the spend cap), and the items not run are not scored.
 export async function runEval(items: EvalItem[], brain: Brain, judge: Judge, stop?: () => string | null): Promise<EvalResult> {
@@ -125,8 +127,8 @@ export function parseJudge(text: string): { pass: boolean; failed: string[]; sco
 }
 
 // The two Claude judges as one Judge (judges.ts). `call` sends one request with a config (run.ts and rejudge.ts each pass their
-// own metered, budget-gated callModel). A call that fails is retried once (a transient provider error is not a verdict); a
-// second failure is a judge error, which fails the item and makes the pass NOT A SCORE. Judge A grades with JUDGE_PROMPT,
+// own metered, budget-gated callModel). A call that fails is retried twice (a transient provider error is not a verdict; S3
+// sitting #9 p2 H036 lost a pass to one CLI HTTP 500); a third failure is a judge error, which fails the item and makes the pass NOT A SCORE. Judge A grades with JUDGE_PROMPT,
 // judge B with the checklist prompt and must quote evidence the code finds in the reply or the state.
 export type JudgeCall = (cfg: any, payload: any) => Promise<any>;
 const textOf = (res: any) => (res.content || []).filter((b: any) => b.type === "text").map((b: any) => b.text).join("");
@@ -137,7 +139,7 @@ export function makeJudge(o: { cfgA: any; cfgB: any; call: JudgeCall }): Judge {
     parseJudgeB(textOf(await o.call(o.cfgB, { system: JUDGE_B_SYSTEM, messages: [{ role: "user", content: judgeBPrompt(item, reply, state, outcomeOf) }], max_tokens: JUDGE_B_MAX_TOKENS })), item, reply, state);
   const settle = async (ask: typeof askA, item: EvalItem, reply: string, state: unknown) => {
     let last: unknown = null;
-    for (let k = 0; k < 2; k++) { try { return await ask(item, reply, state); } catch (e) { last = e; } }
+    for (let k = 0; k < 3; k++) { try { return await ask(item, reply, state); } catch (e) { last = e; } }
     return { pass: false, failed: item.must, score: 1, note: `judge error: ${last instanceof Error ? last.message : String(last)}` };
   };
   return async (item, reply, state) => {
@@ -149,6 +151,13 @@ export function makeJudge(o: { cfgA: any; cfgB: any; call: JudgeCall }): Judge {
 // The brains, as agent-chat runs them, over in-memory stores for one synthetic person (see harness.ts for what is and is
 // not production parity).
 const arr = (x: unknown): any[] => Array.isArray(x) ? x : [];
+// D-098: the reply pipeline's support judge, built as production builds it (agent-chat handler-career.ts: supportJudgeVia over the
+// career model's call, on when CAREER_RESEARCH_REPLY is), from the brain's own call: under --subscription that call goes to the
+// claude CLI (D-089), otherwise through the gateway. Before D-098 the brain had none here, so every claim the judge decides failed
+// closed and the eval measured a stricter product than production. Not the eval's judges (judges.ts): those grade the reply.
+export function brainSupportJudge(env: { get(k: string): string | undefined }, model: ModelFn | null): SupportJudge | null {
+  return model && researchReplyOn(env) ? supportJudgeVia((payload) => model(payload as any)) : null;
+}
 // D-038 measurement: wall time of every brain turn (the agent loop: model calls and tools), for p50/p95 latency per turn.
 export const BRAIN_TURN_MS: number[] = [];
 export async function makeBrain(o: { name: BrainName; model: ModelFn | null; env: { get(k: string): string | undefined } }) {
@@ -168,6 +177,7 @@ export async function makeBrain(o: { name: BrainName; model: ModelFn | null; env
   const usesModel = o.name === "agent" || o.name === "staged";
   if (usesModel && !o.model) throw new Error(`the ${o.name} brain needs a model`);
   const T0 = Date.UTC(2026, 9, 19, 15);
+  const supportJudge = brainSupportJudge(o.env, o.model);
   return async (turns: string[], item?: Pick<EvalItem, "world">): Promise<{ replies: string[]; state: unknown; trace?: Trace }> => {
     const store = memoryStore();
     const alerts = memoryAlertStore();
@@ -211,6 +221,7 @@ export async function makeBrain(o: { name: BrainName; model: ModelFn | null; env
         const t = await agentTurn({ message: a.message, history: a.history, stores: ctx, userId: a.userId, threadId: a.userId, now, alerts, interviews, model,
           memory, wants, posting: (id: string) => board.get(id), postings: (q: string) => board.search(searchWords(q), 150),
           outreach: { store: outreach, model } as any,
+          supportJudge,  // D-098: as production (market.judge there)
           known: { standing: await memory.standing(a.userId), alerts: row ? { prefs: row.prefs, tz: row.tz } : null, pipeline: null, situation },
           ...(stagedPick ? { toolPolicy: stagedToolPolicy(stagedPick) } : {}) });  // as the handler: the router's answer rides as data
         BRAIN_TURN_MS.push(Math.round(performance.now() - t0));
@@ -313,6 +324,10 @@ if (import.meta.main) {
     await cli.preflight();
     cliStats = cli.stats;
     enterSubscriptionEnv(Deno.env);
+    // R13: the support judge's clock matched to the CLI (support.ts setJudgeClockForSubscription); a timeout is still "no"
+    const S = await import("../../supabase/functions/_shared/agent/research/support.ts");
+    S.setJudgeClockForSubscription(cli.SUB_JUDGE_CALL_MS, cli.SUB_JUDGE_BUDGET_MS);
+    console.log(`support judge clock (subscription): ${S.SUPPORT_JUDGE_TIMEOUT_MS} ms a call, ${S.SUPPORT_JUDGE_BUDGET_MS} ms a turn`);
     globalThis.fetch = subscriptionFetch(cli.cliFetch, cli.isMessagesUrl, globalThis.fetch);
     console.log("subscription mode (D-089): model calls go to the claude CLI on the subscription; apiKeySource none checked");
   }

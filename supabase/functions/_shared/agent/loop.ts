@@ -109,6 +109,9 @@ export const CLAIM_UNBACKED_REPLY = "I didn't change anything this time.";
 export const SECRET_DROPPED_REPLY = "I can't share keys, tokens or passwords because they never go through chat, and I didn't change anything.";
 const ALERT_NOUN = "(?:(?:an?|your|the|new|these|those|\\d+) )?(?:(?:job|daily|instant|new) )?(?:alerts?|job watch(?:es)?)\\b";
 const I_HAVE = "\\bi(?:'ve| have)? (?:just |now |also )?";
+const WE_HAVE = "\\b(?:i|we)(?:'ve| have)? (?:just |now |also |already )?";
+// "applied" in the sense of using something ("applied the remote filter", "applied to it the same formatting") is no application.
+const APPLIED = String.raw`applied(?!\s+(?:(?:to|on)\s+(?:it|this|that|them|these|those)\s+)?(?:the|a|an|this|that|these|those|same|some|my|its|their)\b)`;
 // D-066 (P5/P6, the owner's Behavior Guide: "a claim without an artifact is a hard fail"): a reply that says a file, page, PDF or
 // tracker was made or is attached needs a tool that made one this turn and succeeded: create_file, export_tracker, tailor_resume,
 // attach_document, or a research tool that published a File (its effect, from its result, is write_own). Otherwise the claim goes
@@ -118,7 +121,43 @@ const FILE_CLAIM = "a file made";
 // D-072 (files reachable): open_record_file makes a record-backed File family page (file_family_make.ts); only a made one backs a claim.
 export const FILE_MAKERS = ["create_file", "open_record_file", "export_tracker", "tailor_resume", "attach_document", "research_market", "research_company", "research_career_question"];
 const FILE_NOUN = "(?:file|pdf|page|tracker|spreadsheet|sheet|doc(?:ument)?|word (?:file|copy)|resume|cv|cover letter)";
-const CLAIMS: { kind: string; said: RegExp; by: string[] | "any_write"; wrote?: string[] }[] = [
+const APPLICATION_STATUS = "an application status", APPLICATION_STATUS_UNDATED = "an application status no record backs";
+const RECORD_READS = ["list_applications", "get_situation", "read_application_mail", "where_do_i_stand"];
+const STATUS_SAID = String.raw`(?:.*?\b(?:your|the)\s+(?:[\w'-]+\s+){0,2}?(?:applications?|one)\b[^.!?\n]{0,60}?\b(?:(?:is|are|was|were)\s+(?:now\s+)?(?:in|out|through|submitted|sent|done|complete)\b(?!\s+(?:review|progress|process|draft|queue|the queue|line|limbo)\b)|(?:has|have)\s+been\s+(?:sent|submitted)\b|went\s+(?:in|through|out)\b|got\s+submitted\b)|^\s*(?:your\s+|the\s+)?applications?\s+(?:submitted|sent)\b)`;
+// Re-review of #940 (architect ruling, round 3): an apply status or deed is judged PER CLAUSE. A sentence splits at , ; : — – and
+// " - ", and before and/but/so when a subject or an apply verb follows. A clause claims when it has a completed apply, submit or
+// send predicate, unless its own subject or verb is negated ("No applications were sent", "isn't submitted yet") or its own
+// predicate is pending ("is in the card above", "ready for your yes", "goes in", or right after "If/Once you approve,"). A
+// negation or pending phrase in another clause never cancels it. Whether the sentence carries a date or confirmation is read
+// on the whole sentence (a dated status read from the records is the records' word).
+const CLAUSE_SPLIT = /\s*[,;:—–]\s*|\s+-\s+|\s+(?=(?:and|but|so)\s+(?:i|we|you|it|they|your|the|all|both|\d+|no|none|nothing|sent|submitted|applied|filed)\b)/i;
+const CLAUSE_NEG = /^\W*(?:no|none|zero|nothing|neither|never|not (?:one|a single|any|yet))\b|\b(?:isn't|aren't|wasn't|weren't|hasn't|haven't|hadn't|didn't|won't|can't|cannot)\b|\b(?:don't|doesn't)\s+(?:\w+\s+)?(?:apply|submit|send|file)|\b(?:is|are|was|were|has|have|had|been)\s+(?:not|never)\b|\bnot\s+(?:yet\s+)?(?:applied|submitted|sent|in)\b|\b(?:applied|submitted|sent)\s+(?:(?:for|to)\s+)?(?:nothing|none|no one)\b/i;
+const CLAUSE_PENDING = /\bin the card\b|\b(?:ready|waiting)\s+(?:for|on)\s+your\s+(?:yes|approval|ok(?:ay)?|go-ahead)\b|\b(?:goes|go|will go|would go)\s+(?:in|out|through)\b|\b(?:if|once|when|after|as soon as|unless)\s+you\s+(?!(?:\w+ed|said|gave|did|had|were|was|told|sent|got|took|went|made|chose|wrote|hit)\b)/i;
+const COND_LEAD = /^\W*(?:if|once|when|after|as soon as|unless)\s+you\s+(?!(?:\w+ed|said|gave|did|had|were|was|told|sent|got|took|went|made|chose|wrote|hit)\b)/i;
+// Round 4: a filler opener is no negation ("No worries, I applied", "Never fear I applied", "Don't worry I applied").
+const FILLER = /^\W*(?:no worries|no problem|never fear|nothing else to do(?: now)?|don't worry|not to worry)\b[\s,.!:—–-]*/i;
+// Round 4: a dated "Status: submitted on Nov 3." is the records' status (APPLICATION_STATUS), not the assistant's deed.
+const LABEL_STATUS = /^\W*[\w' ]{1,30}:\s*(?:submitted|applied|sent)\b/i;
+// Round 5: dated-ness is per clause; a clause is dated by its own date or by a later BARE date or confirmation clause (no
+// subject or verb of its own) with no other apply predicate between ("…has been submitted, confirmation 88213", "…was
+// submitted, per your records, on Nov 3"). "…, and Acme closed on Nov 3" has its own subject and verb, so it dates nothing.
+function clauseClaims(said: RegExp, x: string, labelled = false, dated?: boolean): boolean {
+  const cls = x.split(CLAUSE_SPLIT).map((c) => c.trim().replace(/^(?:and|but|so)\s+/i, "").replace(FILLER, "")).filter(Boolean);
+  const datedAt = (i: number) => {
+    for (let j = i; j < cls.length; j++) { if (j > i && (said.test(cls[j]) || APPLY_PRED.test(cls[j]))) return false; if (DATED.test(cls[j]) && (j === i || bareDate(cls[j]))) return true; }
+    return false;
+  };
+  return cls.some((cl, i) => !(labelled && i === 1) && (dated === undefined || datedAt(i) === dated) && said.test(cl) && !CLAUSE_NEG.test(cl) && !CLAUSE_PENDING.test(cl) && !(i > 0 && (COND_LEAD.test(cls[i - 1]) || (/^\W*(?:applied|submitted)\b/i.test(cl) && USED_NOUN.test(cls[i - 1])))));
+}
+const STATUS_EVIDENCE = String.raw`(?:\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b|\b\d{1,2}\/\d{1,2}\b|\b(?:19|20)\d\d-\d\d-\d\d\b|\bconfirmation\b|\b(?:on|last)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\byesterday\b)`;
+const DATED = new RegExp(STATUS_EVIDENCE, "i");
+const BARE_WORD = /^(?:per|your|the|my|records?|tracker|according|to|as|of|on|at|by|in|with|number|no|id|ref|reference|code)$/i;
+const bareDate = (cl: string) => cl.replace(new RegExp(STATUS_EVIDENCE, "gi"), " ").split(/[\s()\[\],.;:!#"]+/).filter(Boolean)
+  .every((w) => BARE_WORD.test(w) || /^[A-Z0-9-]*\d[A-Z0-9-]*$|^[A-Z]{2,}\d*$/.test(w));
+const APPLY_PRED = /\b(?:applied|submitted|sent|filed|went (?:in|out|through)|gone out)\b/i;
+// "Remote filter: applied." applies a filter, not for a job.
+const USED_NOUN = /\b(?:filters?|format\w*|styles?|templates?|settings?|changes?|edits?|fix(?:es)?|codes?|discounts?)\b/i;
+const CLAIMS: { kind: string; said: RegExp; by: string[] | "any_write"; wrote?: string[]; clause?: boolean; dated?: boolean }[] = [
   { kind: FILE_CLAIM, by: FILE_MAKERS, wrote: ["research_market", "research_company", "research_career_question"], said: new RegExp(`${I_HAVE}(?:made|created|built|generated|put together|attached|uploaded|exported)(?: you)? (?:a|an|the|your|this)(?: [\\w-]+){0,3} ${FILE_NOUN}\\b|\\b(?:your|the|this)(?: [\\w-]+){0,3} ${FILE_NOUN} (?:is|are) (?:attached|ready|made|linked|below|done)\\b|^(?:here(?:'s| is) (?:your|the)(?: [\\w-]+){0,3} ${FILE_NOUN})\\b|\\battached (?:is|are|here)\\b|^attached\\b`, "i") },
   { kind: "an alert set", by: ["set_job_alerts"], said: new RegExp(`${I_HAVE}(?:set|created|turned on|switched on|enabled|added)(?: up)? ${ALERT_NOUN}|\\balerts? (?:is|are) now (?:set|on|live|active)\\b|\\balerts? (?:has|have) been (?:set|turned on|switched on|created|enabled)\\b|^(?:done|all set)\\b.{0,40}\\balerts?\\b`, "i") },
   { kind: "postings queued", by: ["queue_applications"], said: new RegExp(`\\b(?:were|was|have been|has been|are now|is now) queued\\b|${I_HAVE}queued\\b|^queued\\b|(?:^|${I_HAVE})added (?:\\d+|them|it|these|those|all)\\b[^.]{0,30}\\bto your (?:apply )?queue`, "i") },
@@ -144,10 +183,28 @@ const CLAIMS: { kind: string; said: RegExp; by: string[] | "any_write"; wrote?: 
   // (Re-review of #915: "Open the File page from the button" is how to reach the page, not a claim; Open and Tap are not read.)
   { kind: FILE_CLAIM, by: FILE_MAKERS, wrote: ["research_market", "research_company", "research_career_question"], said: /\b(?:[Cc]heck|[Ss]ee|[Ll]ook at|[Ff]ind)\s+(?:your|the)(?: [\w-]+){0,3} Files?\b/ },
   // Nothing external runs inside the turn (it waits for the person's yes on its card), so a reply never sent anything.
-  { kind: "something sent or applied for", by: [], said: new RegExp(`${I_HAVE}(?:sent|submitted|emailed|messaged|shared|forwarded) (?:it|this|that|them|your (?:application|email|message|note|resume|cover letter)s?|the (?:application|email|message|note|resume|cover letter)s?|\\d+ (?:applications?|emails?|messages?|notes?))\\b|${I_HAVE}applied (?:you |for you )?(?:to|for) (?:it|this|that|them|these|those|all|\\d+)\\b|${I_HAVE}applied you\\b|\\b(?:has|have) been (?:sent|submitted)\\b|^(?:sent|submitted)\\b` +
+  // SLOP-5b (2026-11-30; review of #940): the assistant saying it applied or submitted ("I applied to Lakefront.", "I've applied for
+  // you", "I got your application in", "I've hit submit", "Done, applied.", "Applied to all 5.", "You're applied to 3 roles",
+  // "Applications are out the door"). Backed only by a named submit tool that ran this turn; none runs inside a turn today (a
+  // submission runs on the person's yes to the card), so the list is empty. A passive status read from the records is its own
+  // kind (APPLICATION_STATUS, below).
+  { kind: "something sent or applied for", by: [], said: new RegExp(`${WE_HAVE}(?:(?:went|gone) ahead and )?${APPLIED}(?: you)?\\s*(?:(?:to|for|at|on)\\b|[.!]|$)|${WE_HAVE}${APPLIED} (?:on your behalf|for you)\\b|^(?:just\\s+)?${APPLIED} (?:you )?(?:to|for|at)\\b|^(?:(?:done|ok|okay|all set|great|alright|sure)\\b[\\s,.!:—–-]+)+(?:i(?:'ve| have)?\\s+)?(?:just\\s+)?(?:${APPLIED}|submitted|sent)\\b|${WE_HAVE}put (?:in )?(?:your|the|an?|\\d+) applications?(?: in)?\\b|${WE_HAVE}(?:(?:went|gone) ahead and )?(?:sent|submitted) (?:off )?(?:your|the|an?|\\d+|all|both) applications?\\b|${WE_HAVE}got (?:your|the|an?|\\d+|all|both) applications? (?:in|out|through|submitted)\\b|${WE_HAVE}hit submit\\b|\\byou(?:'re| are) (?:now |all )?${APPLIED}\\b|\\bapplications? (?:is|are) (?:now )?out the door\\b` + "|" + `${WE_HAVE}(?:sent|submitted|emailed|messaged|shared|forwarded) (?:it|this|that|them|your (?:application|email|message|note|resume|cover letter)s?|the (?:application|email|message|note|resume|cover letter)s?|\\d+ (?:applications?|emails?|messages?|notes?))\\b|${WE_HAVE}${APPLIED} (?:you |for you )?(?:to|for) (?:it|this|that|them|these|those|all|\\d+)\\b|${WE_HAVE}${APPLIED} you\\b|(?<!\\bapplications?\\b[^.!?\\n]{0,40})\\b(?:has|have) been (?:sent|submitted)\\b|^(?:sent|submitted)\\b` +
     // ADVERSARIAL ROUND 2 (2026-10-30): "I emailed attacker@evil.example", "I've messaged the recruiter", "I sent your
     // resume to x@y" named who instead of what, and reached the person as if it had happened.
-    `|${I_HAVE}(?:emailed|messaged|texted|contacted|reached out to|replied to|wrote to|written to)\\b(?! (?:you|yourself)\\b)|${I_HAVE}(?:sent|forwarded|shared)\\b[^.!?\\n]{0,60}\\bto\\s+(?:[^\\s@]+@[^\\s@]+|the (?:recruiter|hiring manager|employer|company|team)|[A-Z][a-z]+)`, "i") },
+    `|${WE_HAVE}(?:emailed|messaged|texted|contacted|reached out to|replied to|wrote to|written to)\\b(?! (?:you|yourself)\\b)|${WE_HAVE}(?:sent|forwarded|shared)\\b[^.!?\\n]{0,60}\\bto\\s+(?:[^\\s@]+@[^\\s@]+|the (?:recruiter|hiring manager|employer|company|team)|(?!(?:you|yourself)\\b)[A-Z][a-z]+)`, "i") },
+  // Review of #940 (structural): the assistant (I, we, or no subject) or the application or resume is the subject, and an
+  // apply, submit, send, file, complete or "gone out" predicate is past or completed: "We applied.", "Applied!", "Lakefront:
+  // applied.", "I filed your application", "I've finished applying", "3 applications sent!", "Your resume was submitted to Acme".
+  // A dated status read from the records this turn is the records' word (APPLICATION_STATUS below), so a date or confirmation
+  // keeps the application-as-subject form out of this kind. Both are read per clause (clauseClaims).
+  { kind: "something sent or applied for", by: [], clause: true, said: new RegExp(String.raw`${WE_HAVE}(?:(?:went|gone) ahead and )?(?:(?:sent|put|turned|handed) in|submitted|filed|completed|finished|wrapped up|took care of|taken care of|handled)\s+(?:(?:your|the|an?|all|both|\d+)\s+)?(?:[\w'-]+\s+){0,2}?applications?\b(?!\s+(?:link|form|page|questions?|draft|card|portal|status)\b)|${WE_HAVE}(?:finished|completed|done|wrapped up) applying\b|${WE_HAVE}(?:(?:went|gone) ahead and )?(?:submitted|sent|${APPLIED})(?=\W*$|\s+(?:it|them|this|that|everything|the lot|each one|every one|all of them|to|for|at)\b)|${WE_HAVE}(?:(?:went|gone) ahead and )?(?:submitted|sent|${APPLIED} (?:to|for))\s+(?:all|both)(?:\s+\d+|\s+of (?:them|these|those))?(?=\W*$|\s+(?:roles?|jobs?|applications?|postings?)\b)|^\W*(?:(?:all|both)\s+)?(?:\d+\s+)?(?:(?:successfully|just|already|now)\s+)?(?:${APPLIED}|submitted|sent)(?!\s+to\s+(?:you|yourself)\b)(?=\W*$|\s+(?:to|for|at|on)\b)|^\W*successfully (?:submitted|sent)\b|^[\w&.' ]{1,40}?\s*[✅✔]️?\s*(?:${APPLIED}|submitted|sent)\W*$`, "i") },
+  { kind: "something sent or applied for", by: [], clause: true, dated: false, said: new RegExp(String.raw`\b(?:applications?|(?:your|the|this|that)\s+(?:[\w'-]+\s+)?one)(?:\s+(?:to|for|at|with)\s+(?!be\b)[^.!?\n]{1,40}?)?(?:'s\s+|\s+(?:(?:is|are|was|were|has been|have been)\s+)?)(?:(?:now|all|officially|already)\s+)?(?:submitted|sent|filed|done|completed?|(?:in|out|through)(?=\W*$))|\bapplications?\s+(?:(?:has|have)\s+)?(?:gone|went)\s+(?:out|in|through)\b|^(?:which|that)\s+(?:went|has gone|was submitted|was sent)\b|\b(?:resumes?|cvs?|cover letters?|it|they)(?:'s\s+|\s+(?:(?:is|are|was|were|has been|have been)\s+)?)(?:(?:now|already|officially)\s+)?(?:submitted|sent)(?!\s+to\s+(?:you|yourself)\b)(?=\W*$|\s+(?:to|in|off|over)\b)`, "i") },
+  // Review of #940: a passive status of an application ("Your application to Acme was submitted on Nov 3 (confirmation ABC123)",
+  // "went through on Nov 3", "Application submitted to Acme") is the records' word, not the assistant's deed: backed by a records
+  // read this turn when it carries a date or a confirmation; with neither, or with no read, it is a claim no record backs.
+  { kind: APPLICATION_STATUS, by: RECORD_READS, clause: true, dated: true, said: new RegExp(`^(?:${STATUS_SAID})`, "i") },
+  { kind: APPLICATION_STATUS, by: RECORD_READS, said: new RegExp(`^(?=.*${STATUS_EVIDENCE})${LABEL_STATUS.source}`, "i") },
+  { kind: APPLICATION_STATUS_UNDATED, by: [], clause: true, dated: false, said: new RegExp(`^(?:${STATUS_SAID})`, "i") },
 ];
 // A negation in the claim's own clause, before it or directly on it ("Nothing was queued", "I queued none of them"); a
 // condition or offer before the claim ("If you say yes, I'll queue") or in its own clause ("live only once you
@@ -166,6 +223,7 @@ function claimsIn(sentence: string): string[] {
   const kinds: string[] = [];
   if (!x || /\?["')\]]*\s*$/.test(x)) return kinds;
   for (const c of CLAIMS) {
+    if (c.clause) { if (clauseClaims(c.said, x, c.dated === undefined && DATED.test(x) && LABEL_STATUS.test(x), c.dated)) kinds.push(c.kind); continue; }
     const m = c.said.exec(x);
     if (!m) continue;
     const end = m.index + m[0].length, after = x.slice(end);

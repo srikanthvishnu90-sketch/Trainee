@@ -119,6 +119,7 @@ edge_tests=(
   tests/edge/model-calls.test.ts
   tests/edge/model-errors.test.ts
   tests/edge/agent-guards.test.ts
+  tests/edge/slop-apply-claims.test.ts
   tests/edge/slop-harness-grading.test.ts
   tests/edge/slop-file-claim.test.ts
   tests/edge/slop-unheld-skill.test.ts

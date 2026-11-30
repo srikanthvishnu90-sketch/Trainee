@@ -242,7 +242,7 @@ export function multiAskNote(message?: string): string {
       pay ? `pay at least $${pay.amount.toLocaleString("en-US")}/${pay.period === "hour" ? "hr" : "yr"}` : "", st.limits.needsSponsor ? "needs sponsorship" : ""];
     return ` (${bits.filter(Boolean).join(", ")})`;
   };
-  return `${head} The asks, in order: ${asks.map((a, i) => `${i + 1}. ${a.kind}: "${a.text.slice(0, 160)}"${slots(a)}`).join("; ")}. Do every one you can in this reply; an ask you cannot do here gets one short line naming it and why.`;
+  return `${head} The asks, in order: ${asks.map((a, i) => `${i + 1}. ${a.kind}: "${a.text.slice(0, 160)}"${slots(a)}`).join("; ")}. Do every one you can in this reply; an ask you cannot do here gets one short line naming it and why. A draft you make with draft_followup is shown after your answer by code: do not repeat it, answer the other asks.`;
 }
 // D-064 (G13, Instinct C1 + C3): a message the person sent while their previous turn was still running.
 export function whileWorkingNote(previous: string): string {

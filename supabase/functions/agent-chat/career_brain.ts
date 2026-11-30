@@ -275,6 +275,7 @@ export async function agentTurn(o: {
   if (recap) tools.splice(0, tools.length);
   const offered = new Set(tools.map((t) => t.name));
   let result = await runAgentTurn({
+    several: severalAsks(o.message), // SLOP-B1: a follow-up draft follows the answer to the other asks
     process: processCheck({ draftAsk: draftAsk && DRAFT_TOOLS.some((n) => offered.has(n)), planSearch: planSearch && offered.has("search_jobs"), parts,
       planFile: planSearch && offered.has("create_file"), history: historyAsk && offered.has("read_application_mail"), mail: !appHypo && offered.has("read_application_mail"), noneClaim: !appHypo && !(recap && recapRead.verified), record: () => (ctx.turn as any)?.record, posting: meant.length > 0 && offered.has("get_posting"), shownPay,
       marketRate: !hypo && marketRateAskOf(o.message) && offered.has("research_market"), review: practiceAnswer || !!roast ? o.message : null, familyFile: !hypo && offered.has(FAMILY_FILE_TOOL) ? familyAskOf(o.message) : null }),
@@ -693,6 +694,9 @@ export async function agentTurn(o: {
   // answered in words leaves the stores as they were (its words are in the conversation).
   const ran = (withSupport.tool_calls ?? []).filter((c) => c.ok);
   if (ran.length) (CareerHost as any).noteTurnLog(o.stores as Record<string, unknown>, { by: "brain", tools: ran.map((c) => ({ name: c.name, effect: c.effect ?? null })) });
+  // SLOP-B1: the follow-up draft of a turn of several asks, after the answer to the others: the tool's checked text, never judged
+  // or shortened here, as a shown draft is not.
+  if (withSupport.after && withSupport.stopped === "final") (withSupport as any).reply = [String(withSupport.reply ?? "").trimEnd(), withSupport.after].filter((x) => x.trim()).join("\n\n");
   return know ? { ...withSupport, knowledge: { playbooks: know.playbooks, unknown: know.unknown, stage: know.stage } } : withSupport;
 }
 // SLOP-3 (S0102): the rule for an ask to act on one of the three sites, as an instruction for this turn; the model writes every word.

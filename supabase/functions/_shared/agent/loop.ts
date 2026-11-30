@@ -52,6 +52,8 @@ export function payPostingsOf(out: unknown): PaySource[] {
 }
 export interface TurnResult {
   reply: string;
+  // SLOP-B1: a follow-up draft shown on a turn of several asks, said after the model's answer to the others (career_brain.ts).
+  after?: string;
   steps: number;
   // WO-080: a failed call carries `error`, its reason cleaned by scrubError; a call that ran carries none.
   // D-071 (live-8 C1: NVIDIA's remote posting was not returned and the trace held no search words): what a search or research
@@ -391,7 +393,7 @@ export function argsOf(name: string, input: unknown): Record<string, unknown> | 
   const out = Object.fromEntries(keys.filter((k) => i[k] !== undefined && i[k] !== null).map((k) => [k, clip(i[k])]));
   return Object.keys(out).length ? out : null;
 }
-async function runAgentTurnInner(o: { system: string; history: any[]; message: string; said?: string; tools: ToolSpec[]; model: ModelFn; ctx: ToolCtx; maxSteps?: number; shown?: string[]; process?: ((reply: string, calls: TurnResult["tool_calls"]) => string | null) | null }): Promise<TurnResult> {
+async function runAgentTurnInner(o: { system: string; history: any[]; message: string; said?: string; tools: ToolSpec[]; model: ModelFn; ctx: ToolCtx; maxSteps?: number; shown?: string[]; process?: ((reply: string, calls: TurnResult["tool_calls"]) => string | null) | null; several?: boolean }): Promise<TurnResult> {
   let max = o.maxSteps ?? 6;
   // R13 (WA-1 C1, 2026-11-28): a refused tool call costs the step its retry takes, so a turn that used its last step on a tool
   // after a refusal had none left to write the answer and ended on the max-steps line with the File made. One step is reserved for
@@ -436,6 +438,7 @@ async function runAgentTurnInner(o: { system: string; history: any[]; message: s
   // (the answer, then add_profile_fact) is kept; when the last message is only a short trailer, the answer goes first.
   const earlier: string[] = [];
   const incomplete = (): TurnResult => ({ reply: saved() ? INCOMPLETE_AFTER_SAVE_REPLY : INCOMPLETE_REPLY, steps, tool_calls, pending_approvals, ...(found.length ? { postings: found } : {}), stopped: "incomplete_reply" });
+  let afterText: string | null = null; // SLOP-B1: the draft said after the reply on a turn of several asks
   while (steps < max) {
     steps++;
     let res;
@@ -466,7 +469,12 @@ async function runAgentTurnInner(o: { system: string; history: any[]; message: s
     if (!uses.length) {
       let reply = content.filter((b: any) => b && b.type === "text").map((b: any) => b.text).join("").trim();
       const show = o.ctx.turn?.show;
-      if (show) return { reply: show.text, steps, tool_calls, pending_approvals, ...(found.length ? { postings: found } : {}), stopped: "final", show };
+      // SLOP-B1 (slop S0104, S0055): on a turn of several asks, a follow-up draft is one of them. The shown draft replaced the whole
+      // reply, so the search and the question asked with it were dropped. Its text now follows the model's answer to the others,
+      // which passes every check below; the draft is still the tool's checked text, exactly as shown.
+      const draftAfter = !!show && o.several === true && show.intent === "career_followup_draft" && /\p{L}/u.test(reply.replace(show.text, ""));
+      if (show && !draftAfter) return { reply: show.text, steps, tool_calls, pending_approvals, ...(found.length ? { postings: found } : {}), stopped: "final", show };
+      if (draftAfter) { reply = reply.replace(show!.text, "").trim(); o.ctx.turn!.show = undefined; afterText = show!.text; }
       // D-065: the process check, once, before the reply guards (tools stay on: the step it asks for is a tool call).
       // D-070 (live-7 C1: the plan File's create_file was refused, and the check, already spent on the search, never asked again):
       // a second, different step the turn still owes is asked once more; the same step is never asked twice.
@@ -563,7 +571,7 @@ async function runAgentTurnInner(o: { system: string; history: any[]; message: s
         continue;
       }
       const flags = [...(processed && o.process?.(out, tool_calls) ? ["process_unmet"] : []), ...(missingAck(said, out) ? ["missing_ack"] : []), ...(multiAsk(out) ? ["many_asks"] : []), ...(unbackedPromises(out, tool_calls).length ? ["unbacked_promise"] : []), ...(smallTalkPitch(said, out).length ? ["small_talk_pitch"] : [])];
-      return { reply: out, steps, tool_calls, pending_approvals, ...(found.length ? { postings: found } : {}), ...(flags.length ? { flags } : {}), stopped: "final" };
+      return { reply: out, steps, tool_calls, pending_approvals, ...(found.length ? { postings: found } : {}), ...(flags.length ? { flags } : {}), ...(afterText ? { after: afterText } : {}), stopped: "final" };
     }
     const pre = content.filter((b: any) => b && b.type === "text").map((b: any) => String(b.text ?? "")).join("").trim();
     if (pre) earlier.push(pre);

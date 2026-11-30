@@ -128,3 +128,18 @@ Deno.test("SLOP-B1i the eval harness's path (as the handler): a burst is acknowl
   eq(s.replies[0], R.FRAGMENT_ACK);
   ok(/\bdata\b/.test(s.replies[1]) && /chicago/i.test(s.replies[1]), s.replies[1]);
 });
+Deno.test("SLOP-B1j a follow-up draft asked with other asks follows the answer to them; it no longer replaces the whole reply (S0104)", async () => {
+  const MARK = "For what to learn next, start with SQL joins and window functions.";
+  const usage = { input_tokens: 1, output_tokens: 1 };
+  const scripted = async (p: any) => {
+    const loop = (p.tools ?? []).some((t: any) => t.name === "draft_followup"), answered = JSON.stringify(p.messages ?? []).includes("tool_result");
+    if (loop && !answered) return { content: [{ type: "tool_use", id: "d1", name: "draft_followup", input: { kind: "follow_up", recipient: "Northline", body: "Hi [Name], I'm following up on my application at Northline. Is there an update on the timeline? [Your name]" } }], stop_reason: "tool_use", usage };
+    return { content: [{ type: "text", text: MARK }], stop_reason: "end_turn", usage };
+  };
+  const brain = await makeBrain({ name: "staged", model: scripted, env: { get: () => undefined } });
+  const out = await brain([COMPOUND[1][0]]);
+  const reply = out.replies[0];
+  ok(reply.includes(MARK), `the answer to the other asks is kept: ${reply}`);
+  ok(/following up on my application at Northline/.test(reply) && /Draft for Northline, not sent\./.test(reply), `the draft follows it, as checked: ${reply}`);
+  ok(reply.indexOf(MARK) < reply.indexOf("Hi [Name]"), "answer first, then the draft");
+});

@@ -14,6 +14,8 @@ import { brainSupportJudge, BRAIN_TURN_MS, type EvalItem, type Trace } from "../
 import { SLOP_FILE_BASE } from "./grade.ts";
 export { SLOP_FILE_BASE };
 const arr = (x: unknown): any[] => Array.isArray(x) ? x : [];
+// SLOP ADDITION 6: a new support judge for each turn, as production builds one per request.
+export const turnJudge = (env: { get(k: string): string | undefined }, model: ModelFn | null) => brainSupportJudge(env, model);
 export async function makeSlopBrain(o: { name: BrainName; model: ModelFn | null; env: { get(k: string): string | undefined }; files?: boolean }) {
   const { handleInbound, memoryStore } = await import("../../supabase/functions/_shared/conversation.ts");
   const core = await import("../../supabase/functions/_shared/router_core.career.js");
@@ -46,7 +48,9 @@ export async function makeSlopBrain(o: { name: BrainName; model: ModelFn | null;
   const { freeResearchFor, freeReader } = await import("../../supabase/functions/_shared/research_free_sources.ts");
   const { RESEARCH_DRAFT_MAX_TOKENS } = await import("../../supabase/functions/_shared/agent/research/draft_json.ts");
   const T0 = Date.UTC(2026, 9, 19, 15);
-  const supportJudge = brainSupportJudge(o.env, o.model);
+  // SLOP ADDITION 6: the support judge is made per turn (turnJudge), as production makes one per request (handler-career.ts market
+  // .judge). research/support.ts decide keeps the judge's time budget per judge object, so one judge for the whole run spent its
+  // budget after a few research turns and every later research turn took the outage path ("I couldn't check what these pages say").
   // SLOP ADDITION 4: `seen` receives each reply as it is made, so a turn that fails or times out later still leaves the earlier
   // replies for the code checks (second review of #926).
   return async (turns: string[], item?: Pick<EvalItem, "world">, seen?: string[]): Promise<{ replies: string[]; state: unknown; trace?: Trace }> => {
@@ -68,7 +72,7 @@ export async function makeSlopBrain(o: { name: BrainName; model: ModelFn | null;
     let now = T0;
     // SLOP ADDITION 5 (per item; the handler builds it per turn): search, read, draft, publish, judge.
     const webCache = memoryWebCache(), web = RW.fixtureWeb([...WEB_POSTINGS, ...arr(item?.world?.postings).filter((p: any) => !WEB_POSTINGS.some((w) => w.url === p.url))]);
-    const market = (userId: string) => researchReplyOn(o.env) && o.model ? {
+    const market = (userId: string, supportJudge: ReturnType<typeof turnJudge>) => researchReplyOn(o.env) && o.model ? {
       ...freeResearchFor(o.env, web.fetch, () => now),
       read: freeReader({ fetch: web.fetch, resolver: RW.fixtureResolver, now: () => now }),
       ...(webResearchOn(o.env) ? { search: withWebSearch(claudeWebProvider({ search: web.search, now: () => now, cache: webCache }), freeResearchFor(o.env, web.fetch, () => now).search), layout: "messages" as const } : {}),
@@ -78,6 +82,7 @@ export async function makeSlopBrain(o: { name: BrainName; model: ModelFn | null;
     } : null;
     const replies: string[] = [], trace: Trace = [];
     const turnFn = async (a: any) => {
+      const supportJudge = turnJudge(o.env, o.model); // SLOP ADDITION 6
       const ctx: any = host.createTurnCtx({ userId: a.userId, threadId: a.userId, now, snapshot: a.stores.snapshot ?? null });
       let reply: string;
       // The situation agent-chat reads before every turn (handler-career.ts): the brain's context, and, as ctx.applyLedger,
@@ -106,7 +111,7 @@ export async function makeSlopBrain(o: { name: BrainName; model: ModelFn | null;
           outreach: { store: outreach, model } as any,
           supportJudge,  // D-098: as production (market.judge there)
           ...(files ? { files } : {}),  // SLOP ADDITION 1
-          market: market(a.userId),  // SLOP ADDITION 5
+          market: market(a.userId, supportJudge),  // SLOP ADDITION 5 (and 6)
           known: { standing: await memory.standing(a.userId), alerts: row ? { prefs: row.prefs, tz: row.tz } : null, pipeline: null, situation },
           ...(stagedPick ? { toolPolicy: stagedToolPolicy(stagedPick) } : {}) });  // as the handler: the router's answer rides as data
         BRAIN_TURN_MS.push(Math.round(performance.now() - t0));

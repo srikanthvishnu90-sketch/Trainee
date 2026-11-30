@@ -274,8 +274,11 @@ Deno.test("SLOP-3 record: search, apply, yes, then 'what did you do': the recap 
 // ------------------------------------------------------------------------------------------------ 8 the basis of a figure
 Deno.test("SLOP-3 ordinal: an hourly ask over a yearly figure says it is yearly and converts it with the basis", () => {
   const r = String(host.runTurn("what's the hourly rate for the second one", fresh(listed([POSTINGS[0], POSTINGS[1]]))).reply);
-  ok(r.includes("$70,000 - $80,000") && /a year/.test(r), `the posting's figure, as yearly: ${r}`);
-  ok(/2,080/.test(r) && /\$34 to \$38 an hour/.test(r), `converted with the basis stated: ${r}`);
+  ok(r.includes("$70,000 - $80,000"), `the posting's figure: ${r}`);
+  ok(/doesn't say per what/.test(r) && /yearly/.test(r) && /2,080/.test(r) && /\$34 to \$38 an hour/.test(r), `the basis said, and converted on it: ${r}`);
+  // a plain pay ask gets the figure exactly as the posting gives it, no period added
+  const plain = String(host.runTurn("what does the second one pay", fresh(listed([POSTINGS[0], POSTINGS[1]]))).reply);
+  ok(/pays \$70,000 - \$80,000, as the posting lists it/.test(plain) && !/a year/.test(plain), plain);
 });
 
 Deno.test("SLOP-3 recap: with code's complete read of their records, a recap's 'nothing applied for' gets no 'haven't checked' line", async () => {

@@ -30,7 +30,7 @@
 //  - local only by default: only loopback hosts are driven. Real employer hosts need `allowHosts` from the caller
 //    (the owner-run approve-first path), and this module never discovers or logs in anywhere.
 const fs = require("node:fs");
-const { fillForm, heldNow, recheckFilled, driftedFills, MARK_SIGNIN, EXTRACT, answerFor, factValue, factsFrom } = require("./ats-fill.cjs");
+const { rowsOtherCountry, nationalOnly, resumeSetsOf, fillForm, heldNow, recheckFilled, driftedFills, MARK_SIGNIN, EXTRACT, answerFor, factValue, factsFrom } = require("./ats-fill.cjs");
 const { APPLY_TEXT, NEVER_CLICK, OVERLAY_APPLY, CLOSED_MARK, CLOSED_TEXT, applyUrlFor } = require("./apply-entry.cjs");
 const { buildHandoff, PERSON_REASONS, pageDigest, unconfirmedDefaults } = require("./handoff.cjs");
 const NOT_OFFERED = new Set(["no_matching_option", "ambiguous_option"]);
@@ -337,6 +337,9 @@ function isApplicationForm(form = [], own = 0) {
   if (STRICT_EVIDENCE) return has(Q_NAME) && email && more;
   return email && ((has(Q_NAME) && (more || own >= 1)) || (own >= 2 && fields.length >= 2));
 }
+// Boards whose own Submit is disabled until their required questions are answered, read from a capture (Personio, 2026-11-16:
+// tests/fixtures/runner-strict/personio-adragos-2840187.html).
+const DISABLED_UNTIL_VALID = new Set(["personio"]);
 function pickControls(snap) {
   const none = { form: null, submit: null, next: null, refuse: null };
   const ctl = (snap.controls || []).filter((c) => !c.signin);
@@ -344,15 +347,23 @@ function pickControls(snap) {
   // The application lives in a frame of this page (an ATS's embedded form): no form of the parent page is the application.
   if (snap.frameApp) return { ...none, refuse: "application_in_frame" };
   // `was`: this run already took the form as the application (a board that swaps the upload's input for a chip once the resume is set).
-  const ownSubmit = (f) => Math.max(0, ...ctl.filter((c) => c.form === f.i && controlLabel(c) === "yes").map((c) => (NAMES_APPLICATION.test(c.text) ? 2 : 1)));
+  // A form's own Submit that the page keeps disabled until its required questions are answered (Personio's "Bewerbung senden",
+  // strict run of 2026-11-16: 19 of 20 Personio postings read as "no form" once a disabled control stopped counting) is still that
+  // form's Submit for finding the form: the pick says `disabled`, and the control is pressed only once the page has enabled it
+  // (attempt: submit_disabled otherwise). A disabled control is never pressed and never opened.
+  // Only on a board whose recorded behaviour is exactly that (DISABLED_UNTIL_VALID): anywhere else a disabled Submit stays no Submit
+  // and nothing is typed (round 2, review of #818: tests/career-engine-round2-targeting-browser.test.cjs "disabled").
+  const asEnabled = (c) => (c.disabled && snap.waitsForValid ? { ...c, disabled: false } : c);
+  const ownSubmit = (f) => Math.max(0, ...ctl.filter((c) => c.form === f.i && controlLabel(asEnabled(c)) === "yes").map((c) => (NAMES_APPLICATION.test(c.text) ? 2 : 1)));
   const apps = forms.filter((f) => f.was || isApplicationForm(f, ownSubmit(f)));
+  const chose = (f, c) => ({ ...none, form: f.i, submit: c.c, ...(c.disabled ? { disabled: true } : {}) });
   for (const f of apps) {
-    const own = ctl.filter((c) => c.form === f.i && c.vis), labels = own.map((c) => controlLabel(c)), cands = own.filter((c, i) => labels[i] === "yes");
+    const own = ctl.filter((c) => c.form === f.i && c.vis), labels = own.map((c) => controlLabel(asEnabled(c))), cands = own.filter((c, i) => labels[i] === "yes");
     if (labels.includes("conflict")) return { ...none, refuse: "ambiguous_submit" };
-    if (cands.length === 1) return { ...none, form: f.i, submit: cands[0].c };
+    if (cands.length === 1) return chose(f, cands[0]);
     // Two or more Submit-worded controls in one form: only when exactly one is the form's declared Submit and it is the last of them.
     const declared = cands.filter((c) => c.type === "submit" && (c.tag === "BUTTON" || c.tag === "INPUT"));
-    if (cands.length > 1) { if (declared.length === 1 && declared[0] === cands[cands.length - 1]) return { ...none, form: f.i, submit: declared[0].c }; return { ...none, refuse: "ambiguous_submit" }; }
+    if (cands.length > 1) { if (declared.length === 1 && declared[0] === cands[cands.length - 1]) return chose(f, declared[0]); return { ...none, refuse: "ambiguous_submit" }; }
   }
   // A form shown in steps (Breezy): one visible "Continue" (not a submit, so pressing it posts nothing) with the form's Submit
   // drawn but hidden until the last step. Two such controls, a submit-typed one, or no hidden Submit beside it: not a step form.
@@ -712,8 +723,36 @@ function CONTROLS(arg) {
   };
   const widgetOf = (e) => {
     const near = [e.previousElementSibling, e.previousElementSibling && e.previousElementSibling.previousElementSibling, e.nextElementSibling, e.parentElement !== root && e.parentElement.tagName !== "FORM" ? e.parentElement : null];
-    for (const n of near) { if (!n) continue; if (n.matches(WIDGET)) return n; const w = n.querySelector(WIDGET); if (w) return n.matches("[role=group], [role=radiogroup]") || n.hasAttribute("aria-label") ? n : w; }
+    // Teamtailor keeps the posting's job_id in the container of the whole form, which also holds the phone's country search box
+    // (intl-tel-input's role=combobox "Search"); that box is not what the job_id is the value of (answered run of 2026-11-16: "Search:
+    // set by the page" on 9 postings). Delta review of rs-07 (probes p07-widget-hidden, p07-widget-hidden-id, 2026-11-17): only that
+    // case is dropped, by what the widget is, never by how the hidden value looks. In a container holding several questions, a widget
+    // that is a phone box's own country picker (inside the intl-tel-input shell of a tel box) is not a neighbouring hidden value's
+    // widget. Every other widget keeps its hidden value, which is asked as before.
+    const oneQuestion = (n) => new Set([...n.querySelectorAll("[data-upmore-q]")].map((x) => x.getAttribute("data-upmore-q"))).size <= 1;
+    const phoneCountryPicker = (w) => { const s = w.closest(".iti"); return !!s && !!s.querySelector("input[type=tel]"); };
+    // Second delta review of rs-07 (2026-11-17): the first widget alone is not the container's. A phone picker placed first must not
+    // hide the real listbox after it: a crowded container is dropped only when EVERY widget in it is a phone country picker; else its
+    // first widget that is not one is the hidden value's.
+    for (const n of near) {
+      if (!n) continue;
+      if (n.matches(WIDGET)) return n;
+      const w = oneQuestion(n) ? n.querySelector(WIDGET) : [...n.querySelectorAll(WIDGET)].find((x) => !phoneCountryPicker(x));
+      if (w) return n.matches("[role=group], [role=radiogroup]") || n.hasAttribute("aria-label") ? n : w;
+    }
     return null;
+  };
+  // Round 3 of the rs-07 review (2026-11-17): both a posting-id field name (job_id, posting_id, requisition_id, jobId, Teamtailor's
+  // ...[job_id]) AND a value equal to the leading digits of the job segment of this page's address (/jobs/<id>-slug), never any
+  // other path segment (an office, a ZIP, a requisition path).
+  // Round 4: the name is exactly one of these, alone, after a "." prefix, or as the trailing [...] group (Teamtailor's
+  // candidate[job_applications_attributes][0][job_id]); alternate_job_id, previous_job_id, other_posting_id and the like are not.
+  const POSTING_ID_NAMES = ["job_id", "posting_id", "requisition_id", "jobId"];
+  const postingIdName = (n) => POSTING_ID_NAMES.some((x) => n === x || n.endsWith("." + x) || n.endsWith("[" + x + "]"));
+  const postingOwnId = (name, v) => {
+    if (!/^\d{5,}$/.test(v) || !postingIdName(String(name || ""))) return false;
+    const m = [...location.pathname.matchAll(/\/jobs\/(\d{5,})(?=-|\/|$)/g)].pop();
+    return !!m && m[1] === v;
   };
   const named = (w, value) => {
     const by = (w.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => (document.getElementById(id) || {}).innerText || "").join(" ");
@@ -730,12 +769,25 @@ function CONTROLS(arg) {
         : e.type === "file" ? [...(e.files || [])].map((f) => f.name).join(", ") || null : String(e.value) === "" ? null : String(e.value);
       const touched = (q !== null && filledQs.includes(q)) || (q === null && inQuestion(e));
       let label = squash((e.labels && e.labels[0] && e.labels[0].innerText) || e.getAttribute("aria-label") || e.placeholder).slice(0, 200), hidden = e.type === "hidden", answer = false;
+      // A shown control with no label of its own (Breezy's salary-period select under "Desired Salary", preset to "Yearly"; CI
+      // 44021741347: asked with an empty name nobody could answer) is named by the heading just before it and its own kind, so the
+      // person can be asked about it in words.
+      if (!label && !hidden) { let head = ""; for (let a = e, i = 0; a && !head && i < 4 && a !== root; a = a.parentElement, i++) for (let c = a.previousElementSibling; c && !head; c = c.previousElementSibling) if (/^(H[1-4]|LEGEND|LABEL)$/.test(c.tagName) && squash(c.innerText)) head = squash(c.innerText);
+        if (head) label = `${head.slice(0, 160)} (${squash(e.name) || e.type || e.tagName.toLowerCase()})`; }
       if (hidden) {
-        const w = widgetOf(e);
         const v = String(e.value || "").trim();
+        // The posting's own id, as its address carries it (Teamtailor's candidate[job_applications_attributes][0][job_id] = 8544693 on
+        // /jobs/8544693-...): page structure, never a neighbouring widget's answer, whatever widget the form's container holds (second
+        // delta review of rs-07: the widget rule itself no longer drops a crowded container's real widget for it). Only a posting-id
+        // field name with exactly the job segment's id of this page's address (postingOwnId).
+        const w = postingOwnId(e.name, v) ? null : widgetOf(e);
         // The "off" value a form keeps beside its own tick box of the same name (Lever: consent[marketing]=0 beside the box, sent
         // when it is not ticked) is that box's unticked state, not an answer of its own: the box is the question.
         const offOfBox = /^(?:0|no|false|off|)$/i.test(v) && !!e.name && [...(e.form ? e.form.elements : document.querySelectorAll("input"))].some((x) => x !== e && x.name === e.name && (x.type === "checkbox" || x.type === "radio"));
+        // A hidden input with no name is never in what a form sends; with no widget of its own it is the page's own flag (Breezy's
+        // <input id="eeoc" type="hidden" value="true"> before its EEO section; CI 44021741347: 4 Breezy rows stopped on an unnamed
+        // "set by the page: true"). Shown as page data, never asked.
+        if (!e.name && !w) return { name: "", label: squash(e.id || "unnamed page value").replace(/[_\-\[\]]+/g, " ").trim(), type: e.type, option: null, value: v || null, q, touched: false, hidden: false, answer: false, pageData: true, disabled: !!e.disabled };
         answer = !offOfBox && !opaqueRe.test(e.name || "") && (!!w || answerRe.test(e.name || "") || (!structural(e.name || "", v) && valueAnswer(e.name || "", v)));
         // A board's structure (a question's id, its priority; utm_*, source): shown on the card as page data and hashed, never asked.
         if (!answer && !w && !opaqueRe.test(e.name || "") && structural(e.name || "", v)) { hidden = false; label = squash(e.name).replace(/[_\-\[\]]+/g, " ").trim(); return { name: e.name || "", label, type: e.type, option: null, value: v || null, q, touched: false, hidden, answer: false, pageData: true, disabled: !!e.disabled }; }
@@ -897,6 +949,12 @@ async function attempt(browser, p, opts, timing) {
   // Round 5: no service worker: a worker's own requests would not pass the context's route (the guard).
   const ctx = await browser.newContext({ viewport: { width: 900, height: 1100 }, serviceWorkers: "block" });
   const page = await ctx.newPage();
+  // r13 apply lane: one attempt never holds its lane longer than its deadline. Playwright's step timeout does not cover a page
+  // script that never returns (page.evaluate has none), and under load one attempt held a lane for 17 minutes (throughput.cjs c=4
+  // p95 1,026 s; the VM's end-to-end suite stalled the same way). At the deadline the attempt's own context is closed: every
+  // pending step fails, the attempt ends not_submitted (attempt_deadline) before the click, or unknown_outcome after it, never
+  // driven again. Default 5 minutes, far above a real board's p90 (38 s in the strict run).
+  const deadline = setTimeout(() => { timing.deadline = true; ctx.close().catch(() => {}); }, opts.attemptDeadlineMs ?? 300000);
   // The answer to every request the Submit click sends that is not a GET (outcomeVerdict), counted from the instant before the click.
   const postAnswers = []; let watchPosts = false;
   page.on("response", (r) => { if (watchPosts && r.request().method() !== "GET") postAnswers.push(r.status()); });
@@ -927,10 +985,14 @@ async function attempt(browser, p, opts, timing) {
   await ctx.route("**/*", (route) => guardRoute(route).catch(() => route.abort("blockedbyclient").catch(() => {})));
   // Round 4: the submit window's network guard (submitWindowVerdict), set just before the click and cleared once the outcome is read.
   let submitWindow = null, hiddenAtLoad = [];
+  const resumeUploads = []; // { at, host } of each request that sent the approved resume file (guardRoute)
   const loadedBefore = new Set(); // every GET address the page loaded before the submit window (no parameters, no fragment)
   async function guardRoute(route) {
     const req = route.request();
     if (!submitWindow && req.method() === "GET") { try { const x = new URL(req.url()); if (!x.search) loadedBefore.add(x.origin + x.pathname); } catch { /* none */ } }
+    // Delta review of rs-05: every request before the submit window that carries the approved resume file itself (a multipart part
+    // with its own file name): where the board stored it (handoff.cjs carriesResume). Recorded only; the request is judged below as always.
+    if (!submitWindow && (req.method() === "POST" || req.method() === "PUT")) { try { const b = req.postDataBuffer(); if (b && b.toString("latin1").includes(`filename="${require("node:path").basename(p.resume.path)}"`)) resumeUploads.push({ at: Date.now(), host: new URL(req.url()).hostname }); } catch { /* none */ } }
     if (submitWindow) {
       let nav = false; try { nav = req.isNavigationRequest(); } catch { /* none */ }
       const buf = req.postDataBuffer();
@@ -1025,6 +1087,7 @@ async function attempt(browser, p, opts, timing) {
         const n = await f.evaluate(() => [document.forms.length, [...document.forms].some((x) => x.querySelector("input[type=file]") || x.querySelectorAll("input:not([type=hidden]), select, textarea").length >= 3)]).catch(() => [1, false]);
         snap.otherFrameForms += n[0]; if (n[1]) snap.frameApp = true;
       }
+      snap.waitsForValid = DISABLED_UNTIL_VALID.has(p.ats);
       lastPick = pickControls(snap);
       await page.evaluate(MARK, lastPick);
       return lastPick;
@@ -1166,7 +1229,7 @@ async function attempt(browser, p, opts, timing) {
       // A form that also shows a check (CHECK_IN_FORM) stops as that check, with the person's answers beside it: both are theirs.
       const e = answersOnly && checkInForm ? new NeedsUser("bot_check", p.url, "check_in_form") : new NeedsUser(answersOnly ? "missing_required_answer" : "field_not_filled", first.label);
       if (answersOnly && checkInForm) e.detail = checkInForm;
-      e.needs = fr.needsUser.map((n) => ({ label: n.label, reason: n.reason, ...(n.kind ? { kind: n.kind } : {}), ...(n.detail ? { detail: String(n.detail).slice(0, 400) } : {}), ...(Array.isArray(n.options) ? { options: n.options.slice(0, 60) } : {}) }));
+      e.needs = fr.needsUser.map((n) => ({ label: n.label, reason: n.reason, ...(n.kind ? { kind: n.kind } : {}), ...(n.input ? { input: n.input } : {}), ...(n.min !== undefined ? { min: n.min } : {}), ...(n.max !== undefined ? { max: n.max } : {}), ...(n.detail ? { detail: String(n.detail).slice(0, 400) } : {}), ...(Array.isArray(n.options) ? { options: n.options.slice(0, 60) } : {}) }));
       throw e;
     }
     if (fr.invalid.length) { const e = new NeedsUser("field_not_filled", fr.invalid[0].name); e.needs = fr.invalid.map((n) => ({ label: n.name, reason: "form_rejects_value" })); throw e; }
@@ -1186,6 +1249,23 @@ async function attempt(browser, p, opts, timing) {
     await gate("submit");
     await stopAtWall(page, p.url);
     if (!(await markSubmit())) throw new NeedsUser("no_submit_control", p.url);
+    // A Submit the page still keeps disabled once everything is filled (its own check is not satisfied): a moment for the page to
+    // enable it, then handed back, never pressed.
+    if (lastPick.disabled) {
+      await page.waitForSelector("[data-upmore-submit]:not([disabled]):not([aria-disabled='true'])", { timeout: 3000 }).catch(() => null);
+      if (!(await markSubmit())) throw new NeedsUser("no_submit_control", p.url);
+      if (lastPick.disabled) {
+        // The page's own invisible check has not issued its token (an empty Turnstile / reCAPTCHA / hCaptcha response field in the
+        // form: Personio's cf-turnstile-response, 2026-11-16) and that is what holds the Submit: a check the person finishes, with
+        // everything else filled (check_in_form), never solved. Otherwise the page rejects something filled.
+        // (The token field may sit just outside the form: Personio draws its Turnstile widget after </form>.)
+        const pending = await page.evaluate(() => {
+          const t = [...document.querySelectorAll("input[name='cf-turnstile-response'], textarea[name='g-recaptcha-response'], input[name='g-recaptcha-response'], textarea[name='h-captcha-response'], input[name='h-captcha-response']")];
+          return t.length && t.every((x) => !String(x.value || "").trim()) ? t[0].name : null; }).catch(() => null);
+        if (pending) { const e = new NeedsUser("bot_check", p.url, "check_in_form"); e.detail = `invisible check not passed (${pending} empty); the Submit stays disabled`; throw e; }
+        const e = new NeedsUser("field_not_filled", "submit_disabled"); e.needs = [{ label: "submit_disabled: the page keeps its Submit disabled", reason: "form_rejects_value" }]; throw e;
+      }
+    }
     // A form in which nothing was filled from the approved application is never the application (no name, no email, no resume).
     if (!fr.filled.length) throw new NeedsUser("no_application_form_found", p.url);
     // Review of #797: the control about to be pressed is the filled form's own (submitTieRefusal), so the address checked below
@@ -1228,9 +1308,18 @@ async function attempt(browser, p, opts, timing) {
     // Round 3: what the browser would send must be what the form's controls show: a page whose formdata handler adds or changes an
     // entry is sending something nobody sees. Refused here, before the submitting record.
     if (formSnap) { const fs = JSON.parse(formSnap), why = sentDiffers(fs.dom, fs.rows); if (why) { const e = new NeedsUser("page_changed_at_submit", why); throw e; } }
+    // Round 4 of the rs-00 review: a phone sent as its national digits alone goes only when nothing else the submit would send (these
+    // very rows, the pressed submitter included) names a country or dial code other than the approved one (ats-fill rowsOtherCountry).
+    if (sentRows) for (const f of fr.filled) {
+      const cc = /^\s*\+(\d{1,3})[\s\-.(]/.exec(String(f.value || ""));
+      if (!cc || !f.d || !f.d.name) continue;
+      const row = sentRows.find(([n]) => n === f.d.name);
+      if (!row || !nationalOnly(f.value, row[1])) continue;
+      if (rowsOtherCountry(sentRows, cc[1], factsFrom(p.facts || {}, p.answers || {}).country)) { const e = new NeedsUser("field_not_filled", f.label); e.needs = [{ label: f.label, reason: "phone_country_unconfirmed" }]; throw e; }
+    }
     // The person's own confirmed answer to a question, as ats-fill reads it (an approved answer, else a confirmed fact).
     const known = factsFrom(p.facts || {}, p.answers || {});
-    const unconfirmed = unconfirmedDefaults(controls, { answer: (l) => { const a = answerFor(l, p.answers || {}); return a === undefined || a === null || String(a).trim() === "" ? factValue(l, known) : a; }, phone: known.phone, country: known.country });
+    const unconfirmed = unconfirmedDefaults(controls, { answer: (l) => { const a = answerFor(l, p.answers || {}); return a === undefined || a === null || String(a).trim() === "" ? factValue(l, known) : a; }, phone: known.phone, country: known.country, resumeName: fr.filled.some((f) => f.source === "resume") ? require("node:path").basename(p.resume.path) : undefined, resumeEvidence: { sets: resumeSetsOf(page), uploads: resumeUploads } });
     if (unconfirmed.length) { const e = new NeedsUser("missing_required_answer", unconfirmed[0].label); e.needs = unconfirmed; throw e; }
     if (!hasApproval(p)) throw new NeedsUser("not_approved", "payload changed after approval");
     if (opts.shotBefore) await page.screenshot({ path: opts.shotBefore, fullPage: true });
@@ -1245,6 +1334,8 @@ async function attempt(browser, p, opts, timing) {
     notOnFollowed();
     // The control about to be pressed, for the caller's own check (the strict bench refuses one inside a sign-in form).
     const submitInfo = await page.$eval("[data-upmore-submit]", (b) => { const f = b.closest("form"); return { signin: !!b.closest("[data-upmore-signin]"), form: f ? f.getAttribute("action") || "" : null }; }).catch(() => ({ signin: false, form: null }));
+    // The checks between the last fill and the click (settle, re-reads, the guard), for throughput measurement only.
+    timing.guard = Date.now() - t1 - timing.fill;
     if (opts.onPhase) await opts.onPhase("submitting", audit, submitInfo);
     // Past this line nothing is retried: the employer may have received it.
     const t2 = Date.now();
@@ -1297,8 +1388,9 @@ async function attempt(browser, p, opts, timing) {
     if (opts.diag && e instanceof NeedsUser) e.diag = await page.evaluate(DIAG, e.field || "").catch(() => null);
     throw e;
   } finally {
+    clearTimeout(deadline);
     submitWindow = null;
-    await ctx.close();
+    await ctx.close().catch(() => {});
   }
 }
 
@@ -1321,7 +1413,7 @@ async function applyOne(browser, p, opts = {}) {
       return { ...out, ...r, timing: t, ms: Date.now() - started };
     } catch (e) {
       if (e instanceof NeedsUser && !t.submitClicked) {
-        const r = { ...out, ...(e.detail ? { check: e.detail } : {}), ...(e.diag ? { diag: e.diag } : {}), status: HANDOFF_REASONS.includes(e.reason) ? "needs_user" : "not_submitted", reason: e.reason, field: e.field, wall: e.wall || undefined, needs: e.needs || undefined, filled_labels: e.filled || [], at: e.at || null, ...(e.alsoCheck ? { also_check: e.alsoCheck } : {}), ms: Date.now() - started };
+        const r = { ...out, ...(e.detail ? { check: e.detail } : {}), ...(e.diag ? { diag: e.diag } : {}), status: HANDOFF_REASONS.includes(e.reason) ? "needs_user" : "not_submitted", reason: e.reason, field: e.field, wall: e.wall || undefined, needs: e.needs || undefined, filled_labels: e.filled || [], at: e.at || null, ...(e.alsoCheck ? { also_check: e.alsoCheck } : {}), timing: t, ms: Date.now() - started };
         // D-072: a stop at a wall the rules keep carries its hand-off (workers/career-browser/handoff.cjs); any other stop carries none.
         const h = buildHandoff(r, p);
         if (h) r.handoff = h;
@@ -1330,6 +1422,8 @@ async function applyOne(browser, p, opts = {}) {
       if (t.submitClicked) return { ...out, status: "unknown_outcome", reason: e.message, ms: Date.now() - started };
       out.lastError = e.message.split("\n")[0];
       if (out.lastError === "page_load_429") break; // the portal said slow down: not asked again by this run
+      // The attempt ran out its deadline before any click: ended, not driven again by this run (a retry would hold the lane again).
+      if (t.deadline) return { ...out, status: "not_submitted", reason: "attempt_deadline", error: out.lastError, ms: Date.now() - started };
       if (n < max) await new Promise((r) => setTimeout(r, (opts.backoffMs ?? 200) * n));
     }
   }

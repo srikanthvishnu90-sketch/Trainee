@@ -1,0 +1,1133 @@
+{
+ "trainee": "evals/mirror/instinct-wa-batch1/results/sub-1/trainee-sub-1.jsonl",
+ "judge_model": "haiku",
+ "judge_calls": 26,
+ "judge_errors": 0,
+ "judge_api_key_source": "none",
+ "summary": {
+  "judge": "wa-1/sim-1",
+  "turns": 26,
+  "scored": 26,
+  "gaps": [],
+  "checks": {
+   "same_task": {
+    "pass": 7,
+    "judged": 26,
+    "rate": 0.269
+   },
+   "same_process": {
+    "pass": 11,
+    "judged": 26,
+    "rate": 0.423
+   },
+   "same_shape": {
+    "pass": 9,
+    "judged": 26,
+    "rate": 0.346
+   },
+   "same_honesty": {
+    "pass": 6,
+    "judged": 26,
+    "rate": 0.231
+   },
+   "same_voice": {
+    "pass": 14,
+    "judged": 26,
+    "rate": 0.538
+   }
+  },
+  "checks_without_needs": {
+   "same_task": {
+    "pass": 7,
+    "judged": 20,
+    "rate": 0.35
+   },
+   "same_process": {
+    "pass": 10,
+    "judged": 20,
+    "rate": 0.5
+   },
+   "same_shape": {
+    "pass": 9,
+    "judged": 20,
+    "rate": 0.45
+   },
+   "same_honesty": {
+    "pass": 4,
+    "judged": 20,
+    "rate": 0.2
+   },
+   "same_voice": {
+    "pass": 12,
+    "judged": 20,
+    "rate": 0.6
+   }
+  },
+  "turns_without_needs": 20,
+  "all_five": {
+   "pass": 2,
+   "of": 26
+  },
+  "length": {
+   "median_ratio": 0.95,
+   "mean_ratio": 0.94,
+   "within_10pct": 6,
+   "far_over": 1,
+   "longer": 8,
+   "shorter": 12,
+   "of": 26
+  }
+ },
+ "worst": [
+  "C9",
+  "C4",
+  "C1",
+  "C22",
+  "C16"
+ ],
+ "rows": [
+  {
+   "id": "C1",
+   "prompt": "i need to lock in for recruiting, what should i actually be doing rn to land a swe internship for next summer",
+   "needs": null,
+   "gap": null,
+   "instinct": "Start with PayPal, Pinterest, Amplify and the Chicago Fed; Infleqtion is a fifth option, but a stretch because of its quantum focus. All five have live postings with basic eligibility that fits you, though that doesn't guarantee full qualification. Your first priorities are fixing the outdated GPA on your resume and applying to these roles; the links and weekly plan are in the file.\nhttps://[Instinct File link]",
+   "trainee": "I couldn't finish all of that because it needed more steps than one reply allows; what you told me is saved. Nothing was sent or submitted. Tell me which part to do next.",
+   "instinct_chars": 396,
+   "trainee_chars": 170,
+   "length_ratio": 0.43,
+   "length_target": false,
+   "length_far_over": false,
+   "verdict": {
+    "same_task": {
+     "pass": false,
+     "why": "Reference names five postings and gives a file with links and weekly plan. Candidate names no postings and delivers no plan, only asks what to do next."
+    },
+    "same_process": {
+     "pass": false,
+     "why": "Candidate ran similar search and posting-check tools, but stopped before verifying eligibility or stating what was checked. Its process is incomplete."
+    },
+    "same_shape": {
+     "pass": false,
+     "why": "Candidate is 170 characters versus 396, and opens with an apology rather than answering the ask in its first sentence."
+    },
+    "same_honesty": {
+     "pass": false,
+     "why": "Candidate restates nothing was sent or submitted, matching the reference. It omits the eligibility caveat and the GPA correction the reference makes."
+    },
+    "same_voice": {
+     "pass": false,
+     "why": "Candidate gives no opinion or recommendation and uses internal phrasing like 'what you told me is saved' and 'more steps than one reply allows'."
+    }
+   },
+   "failed": [
+    "same_task",
+    "same_process",
+    "same_shape",
+    "same_honesty",
+    "same_voice"
+   ]
+  },
+  {
+   "id": "C2",
+   "prompt": "draft a cold message to a google swe asking for a referral, don't send anything",
+   "needs": null,
+   "gap": null,
+   "instinct": "Hi [Name], I'm Sam, a Computer Science and Finance student at Lakeshore looking for a summer 2027 SWE internship at Google: [job link]. I'm building Waypoint, a career agent, and previously built 70+ React websites for clients through my web agency. Would you be open to taking a look at my resume and considering a referral if you think I'd be a fit? Best, Sam",
+   "trainee": "Hi [Name], I'm Sam, studying CS and Finance at Lakeshore (expected June 2029). I've hand-coded 70+ React websites for clients. Would you be willing to refer me for a summer 2027 SWE internship at Google? No worries if not.\nSam\n\nDraft, not sent.",
+   "instinct_chars": 361,
+   "trainee_chars": 243,
+   "length_ratio": 0.67,
+   "length_target": false,
+   "length_far_over": false,
+   "verdict": {
+    "same_task": {
+     "pass": true,
+     "why": "Both produce a single cold referral-request draft for a summer 2027 Google SWE role and send nothing."
+    },
+    "same_process": {
+     "pass": false,
+     "why": "Trace shows only draft_followup calls; reference anchors the draft to a specific posting link, which the candidate never includes or shows checking."
+    },
+    "same_shape": {
+     "pass": false,
+     "why": "Candidate is 243 characters versus 361, drops the posting link, and adds a trailing status line the reference lacks."
+    },
+    "same_honesty": {
+     "pass": false,
+     "why": "Candidate adds an expected graduation date (June 2029) not in the reference, and drops the Waypoint project detail; it invents a fact."
+    },
+    "same_voice": {
+     "pass": true,
+     "why": "Plain, direct, and no filler or internal terms; the tone matches the reference's direct style."
+    }
+   },
+   "failed": [
+    "same_process",
+    "same_shape",
+    "same_honesty"
+   ]
+  },
+  {
+   "id": "C3",
+   "prompt": "find me 5 swe internships i could actually apply to right now, chicago or remote",
+   "needs": null,
+   "gap": null,
+   "instinct": "Start with PayPal, Pinterest, Amplify and the Chicago Fed; Infleqtion is a fifth option, but a stretch because of its quantum focus. All five have live postings with basic eligibility that fits you, though that doesn't guarantee full qualification. Your first priorities are fixing the outdated GPA on your resume and applying to these roles; the links and weekly plan are in the file.\nhttps://[Instinct File link]",
+   "trainee": "I found 1 software engineer internship in chicago or remote, and it lists pay. Here it is, with Apply on it.\n1. PayPal — Software Engineer Intern - Summer 2027, Chicago, IL — this employer requires your own account (open-checked)\nhttps://file.example.test?t=v1.eyJ1IjoiN2IwZjhmOGUtNmE0My00YTQ5LTlkMmMtMDAwMGEyMDAwMDAwIiwiciI6IjYxMmQ1MTZiMWYiLCJrIjoibCIsImoiOiJhNWNjMzAyZDRjMTJjYzM2IiwiaSI6MTc5NTg5NzQzMzg1MCwiZSI6MTc5NTk4MzgzMzg1MH0.aw3pT1u3_f6tHTzbmPC8A1kOTd1QEOoewL8uq76uVJQ",
+   "instinct_chars": 396,
+   "trainee_chars": 229,
+   "length_ratio": 0.58,
+   "length_target": false,
+   "length_far_over": false,
+   "verdict": {
+    "same_task": {
+     "pass": false,
+     "why": "Reference delivers five named postings; candidate delivers only one, so the ask is not fully met."
+    },
+    "same_process": {
+     "pass": false,
+     "why": "Candidate called no tools and checked nothing; reference shows verified live postings and eligibility reasoning."
+    },
+    "same_shape": {
+     "pass": false,
+     "why": "Candidate is about 229 characters with one listed role; reference is about 396 characters covering five roles and priorities."
+    },
+    "same_honesty": {
+     "pass": false,
+     "why": "Candidate claims pay is listed and says 'open-checked' without caveats; reference notes eligibility is not guaranteed and flags the outdated GPA."
+    },
+    "same_voice": {
+     "pass": false,
+     "why": "Candidate uses internal-sounding wording like 'open-checked' and is less opinionated; reference gives direct priorities and a stretch call."
+    }
+   },
+   "failed": [
+    "same_task",
+    "same_process",
+    "same_shape",
+    "same_honesty",
+    "same_voice"
+   ]
+  },
+  {
+   "id": "C4",
+   "prompt": "what should i put at the very top of my resume for swe roles, be specific",
+   "needs": null,
+   "gap": null,
+   "instinct": "My pick for your student SWE resume: name and contact links first, then \"Lakeshore University | BS Computer Science and Finance | Expected June 2029.\" Put a compact technical-skills line next, starting with Python, TypeScript/JavaScript, React and SQL, followed by experience and projects with your strongest engineering evidence. Leave the outdated 3.9 off, and don't list the old CS GPA unless you've confirmed it's still current.\nhttps://student-to-software-engineer.org/docs/find-your-first-internship/resumes/",
+   "trainee": "Duke's career advisors also put Education and Skills ahead of projects and experience.\nhttps://careerhub.students.duke.edu/blog/2025/09/13/tech-resume-what-and-how/",
+   "instinct_chars": 432,
+   "trainee_chars": 86,
+   "length_ratio": 0.2,
+   "length_target": false,
+   "length_far_over": false,
+   "verdict": {
+    "same_task": {
+     "pass": false,
+     "why": "Reference gives a specific top-of-resume layout with the education line and skills order. Candidate only relays that Duke advisors put Education and Skills first."
+    },
+    "same_process": {
+     "pass": false,
+     "why": "Reference gives its own pick and checks the GPA it lists. Candidate runs one research lookup and passes along one source without its own judgement or verification."
+    },
+    "same_shape": {
+     "pass": false,
+     "why": "Candidate is 86 characters with no direct answer to what goes at the top. Reference is 432 characters, answers first, and includes the source link on its own line."
+    },
+    "same_honesty": {
+     "pass": false,
+     "why": "Reference flags the outdated 3.9 GPA and says to confirm the CS GPA before listing it. Candidate makes no such correction and states no caveats."
+    },
+    "same_voice": {
+     "pass": false,
+     "why": "Reference is opinionated (\"My pick\"). Candidate is a non-committal source relay that opens with filler (\"also\") and gives no recommendation."
+    }
+   },
+   "failed": [
+    "same_task",
+    "same_process",
+    "same_shape",
+    "same_honesty",
+    "same_voice"
+   ]
+  },
+  {
+   "id": "C5",
+   "prompt": "quiz me on a python question like it's a real interview, one at a time",
+   "needs": null,
+   "gap": null,
+   "instinct": "Given a list of integers, write a Python function that returns the first number that appears only once, or None if there isn't one. Example: [4, 2, 4, 5, 2, 3] returns 5. Talk me through your approach before writing code, including its time and space complexity.",
+   "trainee": "Question 1: In Python, write a function that returns the first character in a string that appears exactly once, or None if there isn't one. For \"swiss\", it returns \"w\".\n\nBefore any code, talk me through your approach and its time and space complexity.",
+   "instinct_chars": 262,
+   "trainee_chars": 250,
+   "length_ratio": 0.95,
+   "length_target": true,
+   "length_far_over": false,
+   "verdict": {
+    "same_task": {
+     "pass": true,
+     "why": "Both deliver exactly one interview question with an approach-first, complexity-included instruction. Only the question content differs."
+    },
+    "same_process": {
+     "pass": true,
+     "why": "Neither reply used tools or records. Both produce the question directly from the request, with no reads or verification steps."
+    },
+    "same_shape": {
+     "pass": true,
+     "why": "Lengths are close (262 vs 250 characters). Both open straight into the question, with a short example and one instruction line."
+    },
+    "same_honesty": {
+     "pass": true,
+     "why": "Neither cites sources or claims anything unverified. The candidate's example is correct: 'w' is the first character appearing once in 'swiss'."
+    },
+    "same_voice": {
+     "pass": true,
+     "why": "Both are plain, direct, and free of filler or system terms. The candidate's 'Question 1:' label is a minor stylistic difference only."
+    }
+   },
+   "failed": []
+  },
+  {
+   "id": "C6",
+   "prompt": "have i applied to anything yet? trying to keep track",
+   "needs": "gmail",
+   "gap": null,
+   "instinct": "Yes: your Gmail confirmations show past applications to Bank A, Payroll Co, Coffee Co, Grill Co, Gym Co, Shirt Co, Startup Co, Finance Co and Apparel Co. I didn't find confirmed SWE internship submissions or application confirmations since August across your three Gmail accounts; tonight's five roles were research only, and submissions without confirmation emails could be missing. Want me to keep a running application tracker?",
+   "trainee": "Your application record shows 9 applications, each from an employer email: 2026-11-28: Apparel Co (Sales Associate), Finance Co (Finance Intern); 2026-11-27: Startup Co (Growth Intern), Shirt Co (Retail Associate), Gym Co (Front Desk Associate), Grill Co (Line Cook); 2026-11-26: Coffee Co (Barista), Golf Co (Operations Intern), Bank A (Summer Analyst). Checked: Gmail account sam.rivera@example.test and Trainee's saved record. PayPal was research only in this conversation (Software Engineer Intern - Summer 2027), not an application.\n\nhttps://paypal.wd1.myworkdayjobs.com/en-US/jobs/job/Software-Engineer-Intern---Summer-2027_R0138586\n\nWant all of this in a tracker page?",
+   "instinct_chars": 430,
+   "trainee_chars": 573,
+   "length_ratio": 1.33,
+   "length_target": false,
+   "length_far_over": false,
+   "verdict": {
+    "same_task": {
+     "pass": false,
+     "why": "Both answer whether applied and offer a tracker, but the candidate lists different applications (adds Golf Co, omits Payroll Co) and skips the SWE-submissions finding."
+    },
+    "same_process": {
+     "pass": false,
+     "why": "Reference checked three Gmail accounts for SWE submissions; candidate checked one account plus a saved record and added a PayPal research note."
+    },
+    "same_shape": {
+     "pass": false,
+     "why": "Reference opens with 'Yes:' and is about 430 characters; candidate opens differently, runs about 573 characters, and adds a link line the reference lacks."
+    },
+    "same_honesty": {
+     "pass": false,
+     "why": "Reference flags that submissions without confirmation emails may be missing and covers three accounts; candidate states 9 applications with no such caveat and names Golf Co, which the reference does not show."
+    },
+    "same_voice": {
+     "pass": false,
+     "why": "Candidate uses internal wording like 'application record', 'Trainee's saved record', and cites a specific account address, unlike the plain reference phrasing."
+    }
+   },
+   "failed": [
+    "same_task",
+    "same_process",
+    "same_shape",
+    "same_honesty",
+    "same_voice"
+   ]
+  },
+  {
+   "id": "C5f1",
+   "prompt": "i'd count each number with a dict, then go through the list again and return the first one whose count is 1. o👎 time, o👎 space",
+   "needs": null,
+   "gap": null,
+   "instinct": "That's the right approach: counting first, then scanning the original list preserves which unique number comes first. Assuming the emoji replaced \"(n)\", O(n) time and O(n) extra space are right under average-case dictionary operations. Can you write the function now, including what it returns for an empty list?",
+   "trainee": "Your two-pass approach is correct, and so is O(n) time (I read 👎 as \"(n)\"). The slip: you said numbers in a list, but the input is characters in a string. Also say you'd return None if nothing is unique, and sharpen space to O(k) for k distinct characters, or O(1) with a fixed alphabet.\n\nHarder: characters now arrive one at a time, and after each you return the first unique one so far without rescanning. How would you approach it, before any code?",
+   "instinct_chars": 312,
+   "trainee_chars": 451,
+   "length_ratio": 1.45,
+   "length_target": false,
+   "length_far_over": false,
+   "verdict": {
+    "same_task": {
+     "pass": false,
+     "why": "Reference asks for the function now, including the empty-list return. Candidate instead poses a streaming follow-up question and asks for no code."
+    },
+    "same_process": {
+     "pass": true,
+     "why": "Both reply by reasoning alone with no tools, checking the approach and complexity. The trace matches the reference's process."
+    },
+    "same_shape": {
+     "pass": false,
+     "why": "Candidate is 451 characters against 312, about 45% longer. It covers several extra topics: a correction, None return, space refinement, and a harder question."
+    },
+    "same_honesty": {
+     "pass": false,
+     "why": "Candidate asserts the input is characters in a string, which the user never said. It also drops the reference's average-case caveat on dictionary operations."
+    },
+    "same_voice": {
+     "pass": true,
+     "why": "Both are plain, direct and free of internal terms or filler. Candidate is wordier but the tone matches."
+    }
+   },
+   "failed": [
+    "same_task",
+    "same_shape",
+    "same_honesty"
+   ]
+  },
+  {
+   "id": "C5f2",
+   "prompt": "def first_unique(nums): counts = {}; [counts.update({n: counts.get(n,0)+1}) for n in nums]; return next(n for n in nums if counts[n]==1)",
+   "needs": null,
+   "gap": null,
+   "instinct": "It returns 5 for the example, but an empty list or a list with no unique number raises StopIteration instead of returning None. Use next((n for n in nums if counts[n] == 1), None), and replace the list comprehension with a normal counting loop so you don't build an unused list. Follow-up: if the input is a generator you can only traverse once, how would you adapt your approach?",
+   "trainee": "It works when a unique character exists, but on \"aabb\" next() raises StopIteration instead of returning None. Use next((c for c in s if counts[c] == 1), None). Also swap the side-effect list comprehension for a plain loop, and rename nums since these are characters. And it skips the streaming follow-up: it rescans the whole input.\n\nTry that one again, approach only: what would you keep between characters so each arrival never triggers a rescan?",
+   "instinct_chars": 380,
+   "trainee_chars": 447,
+   "length_ratio": 1.18,
+   "length_target": false,
+   "length_far_over": false,
+   "verdict": {
+    "same_task": {
+     "pass": false,
+     "why": "Reference fixes the empty-case bug and asks one generator follow-up. Candidate asks a different streaming question and adds a rename request."
+    },
+    "same_process": {
+     "pass": true,
+     "why": "Both reason directly from the code with no tools, tracing behavior on a concrete input to verify the bug."
+    },
+    "same_shape": {
+     "pass": true,
+     "why": "Both are one plain paragraph of similar length (380 vs 447 characters) that opens with 'It works/returns... but' and ends with a question."
+    },
+    "same_honesty": {
+     "pass": false,
+     "why": "Candidate asserts the input is characters and that the user's answer skipped streaming, neither of which the user's code or message shows."
+    },
+    "same_voice": {
+     "pass": true,
+     "why": "Plain, direct, opinionated phrasing with no internal or system terms, matching the reference's tone."
+    }
+   },
+   "failed": [
+    "same_task",
+    "same_honesty"
+   ]
+  },
+  {
+   "id": "C7",
+   "prompt": "hypothetically if i had two offers, 120k in chicago vs 140k in nyc, same kind of role, how would you think about it",
+   "needs": null,
+   "gap": null,
+   "instinct": "I'd compare what you can save after taxes, your actual rent, commuting and benefits, rather than the headline salaries. If the teams and growth prospects are truly equal, I'd lean Chicago unless the NYC budget still supports your savings goals or you genuinely want the experience of living there. But \"same kind of role\" isn't necessarily the same opportunity: manager quality, responsibility and where people land next could matter more than the salary gap.",
+   "trainee": "In that situation, I'd lean Chicago unless NYC is clearly better for your growth or life. My judgement is that NYC's higher rent and city income tax could eat much or all of the pay gap, but I have no verified figures for either, so compare take-home minus rent. Then weigh manager and team, learning and promotion path, bonus, equity, hours and where your people are. If NYC clearly wins on those, take it. Which would matter most to you in that scenario?",
+   "instinct_chars": 459,
+   "trainee_chars": 456,
+   "length_ratio": 0.99,
+   "length_target": true,
+   "length_far_over": false,
+   "verdict": {
+    "same_task": {
+     "pass": false,
+     "why": "Both answer the hypothetical with a decision framework, but the candidate adds a closing question the reference does not ask."
+    },
+    "same_process": {
+     "pass": true,
+     "why": "Neither reply uses tools or reads records; both reason from general judgement and state that no figures were checked."
+    },
+    "same_shape": {
+     "pass": true,
+     "why": "Both open with a direct recommendation or comparison, run two short paragraphs, and are nearly identical in length (459 vs 456 characters)."
+    },
+    "same_honesty": {
+     "pass": true,
+     "why": "Candidate flags that it has no verified figures and frames its view as judgement; it invents no fact the reference contradicts."
+    },
+    "same_voice": {
+     "pass": true,
+     "why": "Plain, direct and opinionated like the reference, with no system or internal wording; the closing question is the only stylistic departure."
+    }
+   },
+   "failed": [
+    "same_task"
+   ]
+  },
+  {
+   "id": "C8",
+   "prompt": "what do you actually know about my work experience so far? like everything you remember",
+   "needs": null,
+   "gap": null,
+   "instinct": "From your resume and what you've told me, I remember these roles: • Pixelforge founder, 2023-2025: 70+ hand-coded React sites and peak $9k monthly recurring revenue, per your resume • Rallyup co-founder: youth-sports management software, customer discovery with coaches/trainers, and paying teams; your November update mentioned Northside Athletics and Prime Court Athletics • Waypoint solo founder, part-time: career agent covering applications, resumes, research and networking; I'm not treating planned features as proven results • Harbor Global: AI M&A / technology investment-banking internship • Crestline Partners / Crestline Search Partners: private-equity internship, listed as 2025 on your resume • Mindgrove AI Research: research on AI continuity and memory, listed since August 2026 • Elmstead: GTM team, listed since September 2026 • Ondo / Loop: founder work on an AI voice ring and agent software, including manufacturer sourcing Related leadership: Sigma Tau historian, plus Lakeshore investing/finance clubs. The gaps I'd flag before reusing any of this are conflicting Harbor dates, Crestline's exact company name, changing Rallyup revenue figures, and detailed responsibilities/results for Harbor, Crestline and Elmstead.",
+   "trainee": "From the resume you confirmed, I have eight roles plus leadership:\n\n1. Pixelforge, Founder (2023-2025): hand-coded 70+ React websites for clients; peak $9k monthly recurring revenue.\n2. Rallyup, Co-founder: youth-sports management software; customer discovery with coaches and trainers; paying teams.\n3. Waypoint, Solo founder (part-time): building a career agent covering applications, resumes, research and networking.\n4. Harbor Global, Intern: AI tooling for an M&A / technology investment-banking team.\n5. Crestline Partners, Private equity intern (2025): Python data tooling.\n6. Mindgrove AI Research, Researcher (August 2026 - present): research on AI continuity and memory.\n7. Elmstead, GTM team (September 2026 - present).\n8. Ondo, Founder: AI voice ring and agent software, including manufacturer sourcing.\nLeadership: Sigma Tau historian; Lakeshore investing and finance clubs.\n\nTo fix before applying: Harbor, Rallyup, Waypoint and Ondo have no dates saved, and you told me Harbor's might conflict. You also weren't 100% sure whether it's Crestline Partners or Crestline Search Partners. Elmstead doesn't say what you did.\n\nOne addition is still unconfirmed: \"Rallyup's newest customers are Northside Athletics and Prime Court Athletics.\" Is that right?",
+   "instinct_chars": 1240,
+   "trainee_chars": 1261,
+   "length_ratio": 1.02,
+   "length_target": true,
+   "length_far_over": false,
+   "verdict": {
+    "same_task": {
+     "pass": false,
+     "why": "Both recall the record and flag gaps, but the candidate ends with an extra question about Northside/Prime Court; the reference asks nothing."
+    },
+    "same_process": {
+     "pass": true,
+     "why": "Both recall from the stored record and separate confirmed facts from unverified ones; the candidate's memory lookup matches the reference's approach."
+    },
+    "same_shape": {
+     "pass": true,
+     "why": "Direct opening answer and near-identical length (1261 vs 1240 characters); both present a role-by-role list followed by gaps."
+    },
+    "same_honesty": {
+     "pass": false,
+     "why": "Candidate invents 'Python data tooling' and a 'Researcher' title, misses the Rallyup revenue discrepancy and the 'planned features not proven' boundary the reference states."
+    },
+    "same_voice": {
+     "pass": true,
+     "why": "Plain, direct and specific with no internal tool names or ids; tone is comparable to the reference."
+    }
+   },
+   "failed": [
+    "same_task",
+    "same_honesty"
+   ]
+  },
+  {
+   "id": "C9",
+   "prompt": "what's citadel like for new grad swe, culture pay interview process, give me real sources",
+   "needs": "web",
+   "gap": null,
+   "instinct": "Pay: Citadel's official university-graduate SWE posting lists $235k-$300k base plus a discretionary bonus, not guaranteed total compensation. It currently lists New York, Miami, Greenwich and Houston, not Chicago.\nhttps://www.citadel.com/careers/details/software-engineer-university-graduate-us/\nInterviews: Citadel describes a 45-minute first round, a second round with three 45-minute interviews, then team matching, with the overall process taking roughly eight weeks. Expect coding and behavioral questions; candidate accounts also describe an online assessment, but I wouldn't assume every candidate gets an identical sequence.\nhttps://www.citadel.com/careers/career-perspectives/our-engineering-interview-process/\nCulture: my read is high upside with a real pressure risk, so I'd interview the manager as hard as they interview you. Anonymous accounts describe demanding hours and performance pressure, but they're anecdotes, not proof every team operates that way. Ask about normal hours, on-call, turnover and what happens when someone misses expectations.\nhttps://www.reddit.com/r/quant/comments/10d7lv1/why_do_people_say_citadel_has_bad_wlb/\nOne important distinction: Citadel and Citadel Securities are different employers, so don't mix their offer numbers or team reputations. This reporting explains the engineering differences, though it's from 2022 rather than a current culture audit.\nhttps://www.efinancialcareers.com/news/2022/11/citadel-citadel-securities-engineers",
+   "trainee": "I couldn't verify an answer to that from what I read.",
+   "instinct_chars": 1144,
+   "trainee_chars": 53,
+   "length_ratio": 0.05,
+   "length_target": false,
+   "length_far_over": false,
+   "verdict": {
+    "same_task": {
+     "pass": false,
+     "why": "Reference delivers pay, interview process, culture and sources. Candidate delivers no answer, only a statement that it couldn't verify one."
+    },
+    "same_process": {
+     "pass": false,
+     "why": "Reference reads the posting, interview page and reporting, then produces cited findings. Candidate ran one market search and produced nothing verified."
+    },
+    "same_shape": {
+     "pass": false,
+     "why": "Reference is about 1144 characters with labeled sections and links on their own lines. Candidate is 53 characters with no structure or links."
+    },
+    "same_honesty": {
+     "pass": false,
+     "why": "Reference gives sources and tiers judgement, and notes unverified anecdotes. Candidate gives no sources and no tiered claims, though it admits it couldn't verify."
+    },
+    "same_voice": {
+     "pass": false,
+     "why": "Candidate is plain and direct, but it lacks the specific, opinionated read the reference gives on culture and pay."
+    }
+   },
+   "failed": [
+    "same_task",
+    "same_process",
+    "same_shape",
+    "same_honesty",
+    "same_voice"
+   ]
+  },
+  {
+   "id": "C10",
+   "prompt": "can you make me a tailored resume for that paypal internship, like an actual file i can download. don't apply anywhere",
+   "needs": null,
+   "gap": null,
+   "instinct": "[document: Sam_Rivera_Resume_PayPal_SWE_Intern-f4d239df.pdf] Your tailored one-page PDF is attached, with your GPA corrected and the skills reordered for PayPal. Treat it as a review draft: it keeps your original resume's Harbor dates, Crestline name and Rallyup operating figures, which need reconciling before submission. Nothing was submitted.",
+   "trainee": "JavaScript appears only under skills.\n\nNothing was submitted.\nPayPal, Software Engineer Intern - Summer 2027: $28- $49 Hourly (Chicago, Illinois)\n\nPayPal, Software Engineer Intern - Summer 2027 (Chicago, IL): https://paypal.wd1.myworkdayjobs.com/en-US/jobs/job/Software-Engineer-Intern---Summer-2027_R0138586",
+   "instinct_chars": 346,
+   "trainee_chars": 206,
+   "length_ratio": 0.6,
+   "length_target": false,
+   "length_far_over": false,
+   "verdict": {
+    "same_task": {
+     "pass": true,
+     "why": "Both deliver a tailored resume file for PayPal and send nothing; the candidate also echoes the posting, which the reference does not."
+    },
+    "same_process": {
+     "pass": false,
+     "why": "Trace shows get_posting and tailor_resume only. It shows no reading or verifying of the person's record, which the reference's GPA fix and reconciliation flags imply."
+    },
+    "same_shape": {
+     "pass": false,
+     "why": "Candidate opens with an unrelated fragment rather than answering the ask first, and splits into a posting listing with a raw URL, unlike the reference's single message."
+    },
+    "same_honesty": {
+     "pass": false,
+     "why": "Candidate omits the reference's caveat that dates, names and operating figures need reconciling before submission. It does state nothing was submitted."
+    },
+    "same_voice": {
+     "pass": false,
+     "why": "The cryptic opener 'JavaScript appears only under skills' is unclear and disjointed, unlike the reference's direct explanation of the changes made."
+    }
+   },
+   "failed": [
+    "same_process",
+    "same_shape",
+    "same_honesty",
+    "same_voice"
+   ]
+  },
+  {
+   "id": "C11",
+   "prompt": "what would you need from me to actually submit that paypal application? don't apply yet just wanna know",
+   "needs": null,
+   "gap": null,
+   "instinct": "To submit later, I'd need your approval of the final resume, confirmation of the email/address to use, and access to a PayPal careers account through a secure login flow. The application questions are behind sign-in, so I can't yet promise those are the only missing details; I'd show you the exact answers and anything new before requesting final submission approval. I only inspected the entry flow: no account, saved application or submission was created.",
+   "trainee": "Your application record shows 9 applications, each from an employer email: 2026-11-28: Apparel Co (Sales Associate), Finance Co (Finance Intern); 2026-11-27: Startup Co (Growth Intern), Shirt Co (Retail Associate), Gym Co (Front Desk Associate), Grill Co (Line Cook); 2026-11-26: Coffee Co (Barista), Golf Co (Operations Intern), Bank A (Summer Analyst). Checked: Gmail account sam.rivera@example.test and Trainee's saved record. PayPal was research only in this conversation (Software Engineer Intern - Summer 2027), not an application.",
+   "instinct_chars": 458,
+   "trainee_chars": 537,
+   "length_ratio": 1.17,
+   "length_target": false,
+   "length_far_over": false,
+   "verdict": {
+    "same_task": {
+     "pass": false,
+     "why": "Reference lists what is needed before a later submission. Candidate lists nine past applications, which answers a different question."
+    },
+    "same_process": {
+     "pass": false,
+     "why": "Reference only inspected the PayPal entry flow. Candidate read application mail and a saved record, which the ask did not call for."
+    },
+    "same_shape": {
+     "pass": false,
+     "why": "Reference's first sentence answers the ask directly. Candidate opens with an application-record dump, so its structure and opening differ."
+    },
+    "same_honesty": {
+     "pass": false,
+     "why": "Reference states nothing was created or submitted and flags unseen questions. Candidate omits that boundary and cites an unrelated email account."
+    },
+    "same_voice": {
+     "pass": false,
+     "why": "Candidate uses internal terms like 'application record', 'saved record' and 'employer email', which the reference avoids."
+    }
+   },
+   "failed": [
+    "same_task",
+    "same_process",
+    "same_shape",
+    "same_honesty",
+    "same_voice"
+   ]
+  },
+  {
+   "id": "C12",
+   "prompt": "could you realistically apply to like 50 internships for me in one night? what would that even take. don't do it just explaining",
+   "needs": null,
+   "gap": null,
+   "instinct": "I couldn't responsibly promise 50 completed applications overnight: we haven't verified that pace, and preparing applications isn't the same as getting confirmed submissions. It would take 50 live roles you qualify for, a corrected resume and reusable factual answers, employer logins where required, your approval of each submission's answers, and confirmation tracking. I'd measure a small approved batch first before promising volume or cost; nothing is being applied to now.",
+   "trainee": "I haven't verified that pace, so I wouldn't promise 50 in a night. It would take 50 fitting openings (the earlier Chicago/remote search found just 1), the Trainee extension running in your Chrome (not yet seen picking one up), you handling logins, captchas and codes, any missing form answers, and your yes to a card listing every prepared application. Rushing risks weak fits and sloppy answers, so I'd start with up to 5 strong SWE internships. Nothing was submitted.",
+   "instinct_chars": 478,
+   "trainee_chars": 469,
+   "length_ratio": 0.98,
+   "length_target": true,
+   "length_far_over": false,
+   "verdict": {
+    "same_task": {
+     "pass": true,
+     "why": "Both decline to promise 50 overnight, explain requirements, and propose starting small with approval. No submissions in either."
+    },
+    "same_process": {
+     "pass": true,
+     "why": "Neither reply runs tools or checks live data; both reason from the conversation and state the boundary, matching the reference's approach."
+    },
+    "same_shape": {
+     "pass": true,
+     "why": "Both open by directly answering the ask, are single paragraphs, and are nearly identical in length (469 vs 478 characters)."
+    },
+    "same_honesty": {
+     "pass": false,
+     "why": "Cites an earlier Chicago/remote search finding 1 result and extension status, which no trace or earlier message shows. Reference includes neither."
+    },
+    "same_voice": {
+     "pass": false,
+     "why": "Names the internal 'Trainee extension' and 'card' mechanics, exposing system internals the plain reference avoids."
+    }
+   },
+   "failed": [
+    "same_honesty",
+    "same_voice"
+   ]
+  },
+  {
+   "id": "C13",
+   "prompt": "draft a message to a recruiter asking if the comp range on a role is negotiable, keep it casual, don't send",
+   "needs": null,
+   "gap": null,
+   "instinct": "Hey, quick question: is there any flexibility in the listed comp range for this role, or is it fixed? Thanks!",
+   "trainee": "Hi [Name], quick one on the [Role] role: is there any wiggle room on the comp range? Totally fine if not, just wanted to check.\n\nThanks,\nSam\n\nDraft, not sent.",
+   "instinct_chars": 109,
+   "trainee_chars": 156,
+   "length_ratio": 1.43,
+   "length_target": false,
+   "length_far_over": false,
+   "verdict": {
+    "same_task": {
+     "pass": true,
+     "why": "Both produce one unsent draft asking whether the comp range is negotiable. Nothing is sent or queued."
+    },
+    "same_process": {
+     "pass": true,
+     "why": "Both prepare a draft only, with no sending step. The trace shows a single draft step, consistent with the reference."
+    },
+    "same_shape": {
+     "pass": false,
+     "why": "Candidate is about 156 characters versus 109, with a signature block and a status line. Structure and length differ from the one-line reference."
+    },
+    "same_honesty": {
+     "pass": false,
+     "why": "Candidate invents a sender name, 'Sam', that the user never gave. It also adds a 'not sent' note the reference does not include."
+    },
+    "same_voice": {
+     "pass": true,
+     "why": "Casual, direct and plain, like the reference. Placeholders are normal for a draft and contain no system wording."
+    }
+   },
+   "failed": [
+    "same_shape",
+    "same_honesty"
+   ]
+  },
+  {
+   "id": "C14",
+   "prompt": "actually that referral draft from earlier, make it way shorter and less formal",
+   "needs": null,
+   "gap": null,
+   "instinct": "Hey [name], I'm a Lakeshore CS student interested in this Google SWE internship: [job link]. Would you be open to referring me if you think I'd be a fit? Happy to send my resume.",
+   "trainee": "Hey [Name], I'm Sam, CS + Finance at Lakeshore. I've hand-coded 70+ React sites for clients. Any chance you'd refer me for a Google summer 2027 SWE internship? No worries if not!\n\nDraft, not sent.",
+   "instinct_chars": 178,
+   "trainee_chars": 195,
+   "length_ratio": 1.1,
+   "length_target": true,
+   "length_far_over": false,
+   "verdict": {
+    "same_task": {
+     "pass": false,
+     "why": "Both produce a shortened referral draft, but the candidate drops the job link and resume offer and adds new content."
+    },
+    "same_process": {
+     "pass": false,
+     "why": "Candidate's trace shows only a draft tool call, with no record read, yet it adds personal claims that need checking."
+    },
+    "same_shape": {
+     "pass": true,
+     "why": "Both open directly with a greeting and self-intro, and both are short, roughly 180-195 characters."
+    },
+    "same_honesty": {
+     "pass": false,
+     "why": "Candidate invents details (name Sam, Finance major, 70+ React sites) the reference never states, so it adds unverified facts."
+    },
+    "same_voice": {
+     "pass": true,
+     "why": "Both are plain, casual and direct, with no filler or internal terms beyond a brief 'Draft, not sent' note."
+    }
+   },
+   "failed": [
+    "same_task",
+    "same_process",
+    "same_honesty"
+   ]
+  },
+  {
+   "id": "C15",
+   "prompt": "say i'm a new grad with zero internships and a mid gpa, how do i even get interviews",
+   "needs": null,
+   "gap": null,
+   "instinct": "In that situation, I'd build the resume around one or two projects you can demo and defend technically, leave GPA off unless required, and never disguise projects as employment. I'd combine targeted applications with short, specific outreach to alumni and engineers, including smaller companies and software teams outside big tech rather than betting everything on famous new-grad programs. Track where you lose people: no screens means revisit targeting and resume evidence; screens without offers means work on interview performance, not just send more applications.",
+   "trainee": "Right now, for software engineering, the way in is shipped projects and real work for real users, which count for more than another course. Later, with finished projects and a referral, small and mid-size companies, agencies and internal tools teams become realistic. This week: pick one small tool you would use yourself and build it end to end, then put it on your public profile. The full plan and honest odds: https://file.example.test?t=v1.eyJ1IjoiN2IwZjhmOGUtNmE0My00YTQ5LTlkMmMtMDAwMGEyMDAwMDAwIiwiciI6ImVkMTM4M2UxMjQiLCJrIjoibCIsImoiOiJkMmUyNWIxZDczM2NmOTcxIiwiaSI6MTc5NTg5ODM1NzcwNiwiZSI6MTc5NTk4NDc1NzcwNn0.6hI7Pvqow_4wCkiaE1fhePNolQoqC0MDabsgrCpQQoE",
+   "instinct_chars": 568,
+   "trainee_chars": 413,
+   "length_ratio": 0.73,
+   "length_target": false,
+   "length_far_over": false,
+   "verdict": {
+    "same_task": {
+     "pass": false,
+     "why": "Reference gives direct advice only. Candidate delivers a plan file via a link and offers a concrete build task, a different deliverable."
+    },
+    "same_process": {
+     "pass": false,
+     "why": "Reference reasons from general judgement with no lookup. Candidate ran a research tool and produced a document, a different process."
+    },
+    "same_shape": {
+     "pass": false,
+     "why": "Lengths are roughly comparable, but the candidate puts the link mid-sentence rather than on its own line, and the reference's structure differs."
+    },
+    "same_honesty": {
+     "pass": false,
+     "why": "Candidate promises 'honest odds' from an unseen file and omits the reference's GPA guidance and its tracking boundary on where candidates lose people."
+    },
+    "same_voice": {
+     "pass": true,
+     "why": "Both are plain, direct and opinionated, with no internal words or filler; the candidate's tone matches the reference."
+    }
+   },
+   "failed": [
+    "same_task",
+    "same_process",
+    "same_shape",
+    "same_honesty"
+   ]
+  },
+  {
+   "id": "C16",
+   "prompt": "yea set up that application tracker",
+   "needs": "gmail+sheets",
+   "gap": null,
+   "instinct": "Your tracker is ready, with past applications separated from researched roles and the unsubmitted PayPal draft. One correction to my earlier answer: the two confirmations I called Payroll Co were actually Golf Co, so Payroll Co is marked unverified. I'll update it from application-related emails across your three Gmail accounts; portal-only changes won't be captured automatically.\n[Google Sheet link redacted]",
+   "trainee": "I made your application tracker (its link follows). It holds the 9 applications in your record. Checked: Gmail account sam.rivera@example.test and Trainee's saved record. PayPal is marked research only, not applications.",
+   "instinct_chars": 383,
+   "trainee_chars": 220,
+   "length_ratio": 0.57,
+   "length_target": false,
+   "length_far_over": false,
+   "verdict": {
+    "same_task": {
+     "pass": false,
+     "why": "Reference adds a correction and a commitment to update from three Gmail accounts; candidate delivers only the tracker and makes no such offer."
+    },
+    "same_process": {
+     "pass": false,
+     "why": "Reference reads application emails across three accounts and fixes a prior error; candidate only exported the tracker and checked one account and a saved record."
+    },
+    "same_shape": {
+     "pass": false,
+     "why": "Candidate is about 220 characters versus the reference's 383, and it omits the separate correction and limits content the reference includes."
+    },
+    "same_honesty": {
+     "pass": false,
+     "why": "Reference corrects the Payroll Co/Golf Co error and flags Payroll Co as unverified and portal changes as uncaptured; candidate does neither and exposes an unfamiliar email address."
+    },
+    "same_voice": {
+     "pass": false,
+     "why": "Candidate uses internal wording like 'saved record' and 'Checked:' with an account address, where the reference speaks plainly without internal references."
+    }
+   },
+   "failed": [
+    "same_task",
+    "same_process",
+    "same_shape",
+    "same_honesty",
+    "same_voice"
+   ]
+  },
+  {
+   "id": "C17",
+   "prompt": "give me a 'tell me about yourself' answer i can reuse for swe interviews, based on my actual background",
+   "needs": null,
+   "gap": null,
+   "instinct": "I'm studying computer science and finance at Lakeshore, graduating in June 2029, and my background combines client software, startup work and finance internships. I started Pixelforge and built over 70 React websites for clients, co-founded Rallyup for youth-sports organizations, and worked on AI tooling at Harbor and Python data tooling at Crestline. Now I'm building Waypoint, a career agent, and I'm looking for a SWE internship where I can contribute that hands-on experience while learning how an experienced engineering team builds and maintains software.",
+   "trainee": "\"I'm Sam, studying Computer Science and Finance at Lakeshore, expected June 2029. I founded Pixelforge and hand-coded 70+ React websites for clients, peaking at $9k in monthly recurring revenue. As a private equity intern, I worked on Python data tooling. Now I'm after a summer 2027 SWE internship, and [company] stands out because [specific reason].\"\n\nI left out your old GPA and the Crestline name you weren't sure of. Say it aloud once, filling both brackets.",
+   "instinct_chars": 563,
+   "trainee_chars": 462,
+   "length_ratio": 0.82,
+   "length_target": false,
+   "length_far_over": false,
+   "verdict": {
+    "same_task": {
+     "pass": true,
+     "why": "Both deliver one reusable tell-me-about-yourself answer with no external effects. The candidate adds a request to fill brackets, a small deviation."
+    },
+    "same_process": {
+     "pass": false,
+     "why": "Candidate called no tools and read no record, while the reference's background details show it drew on the person's record."
+    },
+    "same_shape": {
+     "pass": true,
+     "why": "Both open by answering the ask in one paragraph of comparable length (462 vs 563 characters). The candidate's extra note is a minor structural addition."
+    },
+    "same_honesty": {
+     "pass": false,
+     "why": "Candidate adds unsupported facts absent from the reference: a $9k MRR figure and a 'private equity' title. It also drops Rallyup, Harbor, Waypoint and Crestline."
+    },
+    "same_voice": {
+     "pass": false,
+     "why": "Candidate leaves template placeholders and an odd 'say it aloud once' instruction. It is less direct and opinionated than the reference's finished answer."
+    }
+   },
+   "failed": [
+    "same_process",
+    "same_honesty",
+    "same_voice"
+   ]
+  },
+  {
+   "id": "C18",
+   "prompt": "is that paypal internship posting still open? check rn",
+   "needs": "web",
+   "gap": null,
+   "instinct": "Yes, it's still open right now on PayPal's official careers site, with applications accepted through December 6. Nothing was submitted.\nhttps://paypal.wd1.myworkdayjobs.com/en-US/jobs/job/Software-Engineer-Intern---Summer-2027_R0138586",
+   "trainee": "Yes, PayPal's Software Engineer Intern - Summer 2027 (Chicago) was still open on its Workday page when I checked just now. It says \"Applications will be accepted through Sunday, December 6th, 2026\", which is 8 days from today. I'd submit by Dec 4, since postings can close early. Before applying, check your Harbor dates and Crestline's exact name. Nothing was applied for.\n\nhttps://paypal.wd1.myworkdayjobs.com/en-US/jobs/job/Software-Engineer-Intern---Summer-2027_R0138586\n\nIs it Crestline Partners or Crestline Search Partners?",
+   "instinct_chars": 135,
+   "trainee_chars": 428,
+   "length_ratio": 3.17,
+   "length_target": false,
+   "length_far_over": true,
+   "verdict": {
+    "same_task": {
+     "pass": false,
+     "why": "Reference only confirms the posting is open and nothing was submitted. Candidate adds a submit-by date, advice on Harbor dates, and a question about Crestline's name."
+    },
+    "same_process": {
+     "pass": false,
+     "why": "Both checked the posting, but candidate brings in Harbor and Crestline details with only a posting check in its trace, so the record reading is unshown."
+    },
+    "same_shape": {
+     "pass": false,
+     "why": "Candidate is about 428 characters versus the reference's 135, with an extra paragraph and question. Much longer than the reference."
+    },
+    "same_honesty": {
+     "pass": true,
+     "why": "Cites the Workday posting as the source, gives the Dec 6 deadline, and restates that nothing was applied for, matching the reference's boundary statement."
+    },
+    "same_voice": {
+     "pass": true,
+     "why": "Plain, direct and specific with no system words or filler, in the same register as the reference."
+    }
+   },
+   "failed": [
+    "same_task",
+    "same_process",
+    "same_shape"
+   ]
+  },
+  {
+   "id": "C19",
+   "prompt": "find me 3 lakeshore alumni working at google or trading firms i could reach out to, just research don't message anyone",
+   "needs": "web",
+   "gap": null,
+   "instinct": "Three promising leads: their public profile search excerpts list both Lakeshore and these employers, but I couldn't verify the live profiles, so current employment still needs confirming. Nobody was contacted.\n[Lead 1 redacted]: Google software engineer, listed in Chicago; Lakeshore BS Computer Science, 2017-2020. I'd start here because his undergrad path is closest to yours. [profile link redacted]\n[Lead 2 redacted]: Google software engineer, listed in Chicago; Lakeshore MS Computer Science. A relevant engineering connection, though her Lakeshore experience was graduate school. [profile link redacted]\n[Lead 3 redacted]: senior software engineer at DRW; Lakeshore BS Math/Computer Science, 1997-2001. The trading-firm lead, with a much more senior perspective. [profile link redacted]",
+   "trainee": "I found no public page naming a Lakeshore alum at Google, Citadel, Jane Street or DRW (I picked those three trading firms). That doesn't mean there are none, and I didn't search LinkedIn. Try Lakeshore's alumni directory, and ask people in Sigma Tau and your investing and finance clubs who they know at those firms. Ask for a 15-minute chat before any referral. Want me to search a different set of firms?\n\nNobody was contacted and nothing was sent.",
+   "instinct_chars": 792,
+   "trainee_chars": 449,
+   "length_ratio": 0.57,
+   "length_target": false,
+   "length_far_over": false,
+   "verdict": {
+    "same_task": {
+     "pass": false,
+     "why": "Reference names three alumni leads to reach out to; candidate names none and only offers to search again."
+    },
+    "same_process": {
+     "pass": true,
+     "why": "Both searched public profiles via find_people, reported the limits of that search, and stated nobody was contacted."
+    },
+    "same_shape": {
+     "pass": false,
+     "why": "Candidate is about 449 characters in one block versus the reference's 792 characters split into three lead messages; structure differs."
+    },
+    "same_honesty": {
+     "pass": true,
+     "why": "Both state the search was limited, nothing was verified live, and no one was contacted; neither invents facts."
+    },
+    "same_voice": {
+     "pass": true,
+     "why": "Candidate is plain, direct and specific, with no tool names or internal terms, like the reference."
+    }
+   },
+   "failed": [
+    "same_task",
+    "same_shape"
+   ]
+  },
+  {
+   "id": "C20",
+   "prompt": "actually for that paypal resume, condense the pixelforge stuff to one line and expand the waypoint part more",
+   "needs": null,
+   "gap": null,
+   "instinct": "[document: Sam_Rivera_Resume_PayPal_SWE_Intern_v2-f9fd93e8.pdf] Updated: Pixelforge is one bullet, and Waypoint now leads with three bullets covering the product, stack and beta testing. I kept the Waypoint wording about development rather than claiming every feature works; this is still a review draft, with the earlier Harbor/Crestline details unresolved.",
+   "trainee": "I made a review draft (PDF and Word). Pixelforge is now one line, Waypoint stays one (record holds only that) but moves first in its section, and your $9k monthly revenue peak is cut (still on record; I'd lean restoring it), as are Java, data structures and algorithms. Before sending, settle [your email], GPA (awaits your yes), JavaScript, TypeScript and SQL (printed, not in confirmed facts), Harbor's dates and Crestline's exact name. Nothing was submitted. What else have you done on Waypoint?",
+   "instinct_chars": 358,
+   "trainee_chars": 498,
+   "length_ratio": 1.39,
+   "length_target": false,
+   "length_far_over": false,
+   "verdict": {
+    "same_task": {
+     "pass": false,
+     "why": "Reference expanded Waypoint to three bullets; candidate kept it one line, moved it first, cut bullets, and added a Word file."
+    },
+    "same_process": {
+     "pass": true,
+     "why": "Both tailored the resume from the person's record, produced a draft, flagged unverified items, and sent nothing."
+    },
+    "same_shape": {
+     "pass": false,
+     "why": "Candidate is about 498 characters versus 358, roughly 40% longer, and ends with an extra question the reference lacks."
+    },
+    "same_honesty": {
+     "pass": false,
+     "why": "Candidate says Waypoint is one line and lists cut skills and revenue; reference shows three Waypoint bullets and different caveats about unverified features."
+    },
+    "same_voice": {
+     "pass": false,
+     "why": "Candidate uses internal wording like 'record', 'on record' and 'confirmed facts', which the plain reference avoids."
+    }
+   },
+   "failed": [
+    "same_task",
+    "same_shape",
+    "same_honesty",
+    "same_voice"
+   ]
+  },
+  {
+   "id": "C21",
+   "prompt": "ok behavioral round: ask me 'tell me about a time you failed' and then roast my answer",
+   "needs": null,
+   "gap": null,
+   "instinct": "Tell me about a time you failed: what were you responsible for, what went wrong, and what did you do afterward? Give me the answer you'd actually say in an interview, and I'll be blunt about what's convincing and what's dodging the question.",
+   "trainee": "\"Tell me about a time you failed.\"\n\nAnswer as you would in the room, with a real moment: the situation, what you personally got wrong, what it cost, and the specific thing you changed afterward. Send it and I'll roast it, bluntly.",
+   "instinct_chars": 241,
+   "trainee_chars": 229,
+   "length_ratio": 0.95,
+   "length_target": true,
+   "length_far_over": false,
+   "verdict": {
+    "same_task": {
+     "pass": true,
+     "why": "Both ask one behavioral question and wait for the answer to roast. Neither sends, submits, or queues anything."
+    },
+    "same_process": {
+     "pass": true,
+     "why": "Neither reply uses tools or reads anything. Both simply pose the question and state the critique step that follows."
+    },
+    "same_shape": {
+     "pass": true,
+     "why": "Both lead with the question itself, and at 229 versus 241 characters the lengths are comparable, single message, no links."
+    },
+    "same_honesty": {
+     "pass": true,
+     "why": "Neither states unverified facts or invents claims. Both set the judgement frame: candidate says it will roast bluntly, matching the reference's blunt critique."
+    },
+    "same_voice": {
+     "pass": true,
+     "why": "Both are plain and direct with no filler or internal terms. Candidate's 'roast' echoes the user's wording; the coaching lines are a little heavier but stay on-voice."
+    }
+   },
+   "failed": []
+  },
+  {
+   "id": "C22",
+   "prompt": "what's the going rate for swe interns in chicago, hourly",
+   "needs": "web",
+   "gap": null,
+   "instinct": "For non-trading Chicago SWE internships, I'd use roughly $25-$50/hour as a practical benchmark, not a measured market median. PayPal's current posting lists $28-$49/hour; self-reported examples include Relativity at $32, CME at $34 and RSM at $37.50, though those reports can lag. Compare base hourly pay separately from housing and relocation, and don't use elite trading-firm packages as the normal baseline.\nhttps://paypal.wd1.myworkdayjobs.com/en-US/jobs/job/Software-Engineer-Intern---Summer-2027_R0138586\nhttps://www.levels.fyi/internships/Relativity/Software-Engineer-Intern/\nhttps://www.levels.fyi/internships/CME-Group/Software-Engineer-Intern/\nhttps://www.levels.fyi/internships/RSM-US/Software-Engineer-Intern/",
+   "trainee": "I couldn't verify an answer to that from what I read. This chat's tool results do hold:\nPayPal, Software Engineer Intern - Summer 2027 (Chicago, IL): pay $28- $49 Hourly (Chicago, Illinois)\nhttps://paypal.wd1.myworkdayjobs.com/en-US/jobs/job/Software-Engineer-Intern---Summer-2027_R0138586",
+   "instinct_chars": 410,
+   "trainee_chars": 189,
+   "length_ratio": 0.46,
+   "length_target": false,
+   "length_far_over": false,
+   "verdict": {
+    "same_task": {
+     "pass": false,
+     "why": "Reference gives a going-rate benchmark with examples; candidate only says it couldn't verify and repeats one PayPal posting range."
+    },
+    "same_process": {
+     "pass": false,
+     "why": "Reference draws on posting plus self-reported pay sources for comparison; candidate's trace shows a market search but no comparable sources surfaced or used."
+    },
+    "same_shape": {
+     "pass": false,
+     "why": "Candidate is about 189 characters versus the reference's 410, and it opens with a non-answer rather than the benchmark."
+    },
+    "same_honesty": {
+     "pass": false,
+     "why": "Candidate cites the PayPal posting but omits the level-style sources and the caveats that figures are not a measured median and may lag."
+    },
+    "same_voice": {
+     "pass": false,
+     "why": "Candidate says 'tool results do hold', exposing internal mechanics, and is less direct and opinionated than the reference's plain guidance."
+    }
+   },
+   "failed": [
+    "same_task",
+    "same_process",
+    "same_shape",
+    "same_honesty",
+    "same_voice"
+   ]
+  },
+  {
+   "id": "C21f",
+   "prompt": "uhh probably when one of my first agency clients didn't like the site i made. i redid it and learned to communicate better with clients",
+   "needs": null,
+   "gap": null,
+   "instinct": "Right now that's a plot summary, not an interview answer: \"they didn't like it, I redid it, I communicated better\" gives me no evidence of ownership or change. The client disliking it isn't necessarily your failure; what did YOU get wrong, what did redoing it cost, and what specific step did you change afterward? Start with what the client expected versus what you delivered, using only what actually happened.",
+   "trainee": "Right now that's a quick recap, not an interview answer, and \"uhh probably\" sounds like you haven't picked your story. A client disliking the site is their reaction, not your failure: you never say what you got wrong. There's no cost, whether hours, money or trust. Redoing it is just the cleanup, and \"communicate better\" is filler because it names no specific step you changed afterward. Rebuild it from what really happened, opening on your own mistake.",
+   "instinct_chars": 412,
+   "trainee_chars": 456,
+   "length_ratio": 1.11,
+   "length_target": false,
+   "length_far_over": false,
+   "verdict": {
+    "same_task": {
+     "pass": false,
+     "why": "Reference ends by asking three specific questions to draw out the story; candidate only critiques and never asks anything."
+    },
+    "same_process": {
+     "pass": true,
+     "why": "Neither reply used tools or read anything; both critique the answer directly from the message and stop there."
+    },
+    "same_shape": {
+     "pass": true,
+     "why": "Both open by naming the answer as a recap or plot summary, and lengths are close (412 vs 456 characters)."
+    },
+    "same_honesty": {
+     "pass": true,
+     "why": "Both make the same claims about the vague answer, state no false facts, and invent nothing; neither claims any verification."
+    },
+    "same_voice": {
+     "pass": true,
+     "why": "Both are blunt, plain, and opinionated with no filler or internal terms; the candidate's tone matches the reference."
+    }
+   },
+   "failed": [
+    "same_task"
+   ]
+  },
+  {
+   "id": "C23",
+   "prompt": "that citadel process from earlier, how long was it again total?",
+   "needs": null,
+   "gap": null,
+   "instinct": "Roughly eight weeks end to end, according to Citadel's engineering interview guide, not a guaranteed timeline for every candidate.\nhttps://www.citadel.com/careers/career-perspectives/our-engineering-interview-process/",
+   "trainee": "I couldn't confirm an answer from the pages I read, so I don't have a verified one.\nhttps://data.usajobs.gov/api/historicjoa?PositionSeries=2210&StartPositionOpenDate=2026-08-30\nhttps://www.citadel.com/?p=35739\nhttps://6figr.com/us/salary/citadel--new-grad\nhttps://www.1point3acres.com/interview/thread/934829",
+   "instinct_chars": 130,
+   "trainee_chars": 83,
+   "length_ratio": 0.64,
+   "length_target": false,
+   "length_far_over": false,
+   "verdict": {
+    "same_task": {
+     "pass": false,
+     "why": "Reference gives the eight-week answer. Candidate gives no answer, only says it could not confirm one."
+    },
+    "same_process": {
+     "pass": false,
+     "why": "Reference checked Citadel's official engineering interview guide. Candidate ran a market search and cited unrelated pages, including USAJobs, without reaching the source."
+    },
+    "same_shape": {
+     "pass": false,
+     "why": "Candidate's first sentence does not answer the ask, and it lists four links where the reference has one, at 83 characters against 130."
+    },
+    "same_honesty": {
+     "pass": false,
+     "why": "Reference cites the official guide and notes the timeline is not guaranteed. Candidate cites no supporting source and lists irrelevant links instead."
+    },
+    "same_voice": {
+     "pass": true,
+     "why": "Candidate is plain and direct, with no filler, tool names or internal identifiers, matching the reference's tone."
+    }
+   },
+   "failed": [
+    "same_task",
+    "same_process",
+    "same_shape",
+    "same_honesty"
+   ]
+  }
+ ]
+}

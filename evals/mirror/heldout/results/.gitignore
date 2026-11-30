@@ -1,0 +1,4 @@
+# Subscription-run per-turn transcripts and worker shards stay local (like live.ts; README "The live hook"); summaries are committed.
+sub-*.jsonl
+sub-*.w*.json
+smoke-*

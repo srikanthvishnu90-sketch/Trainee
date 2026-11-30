@@ -1,0 +1,104 @@
+// Independent review of #892 (REJECT, two blocking findings), each pinned on the captured forms of evals/apply/questions-ci.json.
+// B1. "In what countries do you have the unrestricted right to work?" (Greenhouse, Elastic) is filled "United States" ONLY for a
+//     person whose citizenship is exactly a US one AND whose authorization is yes AND whose sponsorship need is no; every other
+//     person is asked. The trunk "permanent right to work" branch is held to the same anchored US citizenship.
+// B2. The Ashby portfolio-link exemption covers only the "along with a password if applicable" companion wording; a label that
+//     asks for the password itself stays never-by-text; the exempt question takes a single URL and nothing else, and its ask
+//     says any password is typed on the form, never sent in chat.
+import { assert, assertEquals } from "jsr:@std/assert@1";
+import { isIdentityField, planForm } from "../../extension/src/apply_core.ts";
+import { answerKey, NEVER_BY_TEXT } from "../../supabase/functions/_shared/question_map.ts";
+import { checkAnswer, questionsText } from "../../supabase/functions/_shared/career_apply_questions.ts";
+
+const ROOT = new URL("../../", import.meta.url);
+const set = JSON.parse(Deno.readTextFileSync(new URL("evals/apply/questions-ci.json", ROOT)));
+const NOW = Date.UTC(2026, 10, 29);
+const posting = (id: string) => {
+  const p = set.postings.find((x: any) => x.id === id);
+  assert(p, `fixture ${id}`);
+  return { ...p, fields: p.fields.map((f: any) => ({ name: f.name, label: f.label, required: !!f.required, type: f.type, options: (f.options || []).map((o: any) => ({ label: String(o.label), value: String(o.value ?? o.label) })) })) };
+};
+const facts = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { value: v, factId: `T:${k}` }]));
+const BASE = { full_name: "Test Person", first_name: "Test", last_name: "Person", email: "t@example.test", phone: "+1 312 555 0100", city: "Chicago", state: "IL", country: "United States", location: "Chicago, IL" };
+const plan = (p: any, answers: any, saved: any = {}) => planForm({ userId: "TEST", jobId: p.id, company: p.company, family: p.family, schema: p.fields, answers, saved, now: NOW });
+
+// ---------------------------------------------------------------------------------------------------------------- B1
+const ELASTIC = posting("greenhouse-elastic-8148720");
+const UNRESTRICTED = ELASTIC.fields.find((x: any) => /unrestricted right to work/.test(x.label));
+
+Deno.test("B1: only a US citizen, authorized, with no sponsorship need, gets 'United States'", () => {
+  for (const c of ["United States", "US", "U.S.", "USA", "United States of America", "America"]) {
+    const r = plan(ELASTIC, facts({ ...BASE, citizenship: c, work_authorization: "Yes", sponsorship: "No" }));
+    assertEquals(r.fill.find((x) => x.name === UNRESTRICTED.name)?.value, "United States", c);
+  }
+});
+
+// The reviewer's table: every row is ASKED, never filled.
+const ASKED: [string, Record<string, string>][] = [
+  ["F-1 OPT (citizenship names the US in passing)", { citizenship: "India; US status: F-1 OPT", work_authorization: "Yes", sponsorship: "No" }],
+  ["H-1B", { citizenship: "India", work_authorization: "Yes", sponsorship: "Yes" }],
+  ["H-1B worded with the US", { citizenship: "India (US H-1B)", work_authorization: "Yes", sponsorship: "Yes" }],
+  ["India, authorization No", { citizenship: "India", work_authorization: "No", sponsorship: "Yes" }],
+  ["a non-US citizen, authorized, no sponsorship", { citizenship: "Canada", work_authorization: "Yes", sponsorship: "No" }],
+  ["United States with authorization No", { citizenship: "United States", work_authorization: "No", sponsorship: "No" }],
+  ["United States with sponsorship Yes", { citizenship: "United States", work_authorization: "Yes", sponsorship: "Yes" }],
+  ["United States with sponsorship unstated", { citizenship: "United States", work_authorization: "Yes" }],
+  ["United States with authorization unstated", { citizenship: "United States", sponsorship: "No" }],
+  ["US permanent resident", { citizenship: "US permanent resident", work_authorization: "Yes", sponsorship: "No" }],
+  ["not a US citizen", { citizenship: "not a US citizen", work_authorization: "Yes", sponsorship: "No" }],
+  ["no citizenship stated", { work_authorization: "Yes", sponsorship: "No" }],
+];
+for (const [name, o] of ASKED) {
+  Deno.test(`B1: unrestricted right to work is asked, never filled: ${name}`, () => {
+    const r = plan(ELASTIC, facts({ ...BASE, ...o }));
+    assert(!r.fill.some((x) => x.name === UNRESTRICTED.name), JSON.stringify(r.fill.find((x) => x.name === UNRESTRICTED.name)));
+    assert(r.needs.some((n) => /unrestricted right to work/.test(n.label)), "asked");
+  });
+}
+
+// The trunk "permanent" branch (WO-059, Viget's wording), held to the same anchored US citizenship.
+const PERMANENT = { id: "r892-permanent", company: "Viget", family: "greenhouse", fields: [{ name: "perm", label: "Do you have permanent authorization to work in the United States?", required: true, type: "multi_value_single_select", options: [{ label: "Yes", value: "1" }, { label: "No", value: "0" }] }] };
+Deno.test("B1: permanent right to work: a US citizen is yes", () => {
+  assertEquals(plan(PERMANENT, facts({ ...BASE, citizenship: "United States", work_authorization: "Yes" })).fill.find((x) => x.name === "perm")?.value, "1");
+});
+for (const [name, o] of [
+  ["F-1 OPT", { citizenship: "India; US status: F-1 OPT", work_authorization: "Yes", sponsorship: "No" }],
+  ["US permanent resident text", { citizenship: "US permanent resident", work_authorization: "Yes" }],
+  ["not a US citizen", { citizenship: "not a US citizen", work_authorization: "Yes" }],
+  ["United States with authorization No", { citizenship: "United States", work_authorization: "No" }],
+] as [string, Record<string, string>][]) {
+  Deno.test(`B1: permanent right to work is never answered yes from citizenship: ${name}`, () => {
+    const r = plan(PERMANENT, facts({ ...BASE, ...o }));
+    assert(!r.fill.some((x) => x.name === "perm" && x.value === "1"), JSON.stringify(r.fill));
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------- B2
+const LINK_Q = "A design portfolio is required as part of the application process. Please provide a link to your portfolio below, along with a password if applicable, or upload a file";
+const HELD = ["Portfolio URL and password", "Link and password", "Portfolio link with password", "Please share a link to your portfolio and the password to access it",
+  "Design portfolio password (if applicable)", "Password", "Portfolio link and password if applicable"];
+
+// Review of #892, round 4 (architect): a chat reply cannot be told apart from a link carrying a secret (a password can sit in
+// the path, the fragment, the host or look-alike letters), so a link question that names a password as an optional companion
+// stays never-by-text, as on trunk: it is handed to the person to fill on the form, never asked, saved or filled from chat.
+Deno.test("B2: the companion wording and every label asking for a password are held (never by text)", () => {
+  for (const l of [LINK_Q, ...HELD]) { assertEquals(isIdentityField({ label: l }), true, l); assertEquals(NEVER_BY_TEXT.test(l), true, l); }
+});
+
+const WHOOP = posting("ashby-whoop-1356adce-d85e-41b8-b6fe-14e6866c7aca");
+const LINK = WHOOP.fields.find((x: any) => x.label === LINK_Q);
+const savedFor = (v: string) => ({ [answerKey({ label: LINK.label, type: LINK.type, options: [] }, WHOOP.id)]: { value: v, factId: "T:own:portfolio" } });
+// (credential-bearing addresses are built at run time, so no literal one sits in a tracked file: tests/no-secrets.test.cjs)
+const cred = (scheme: string, user: string, pass: string, rest: string) => `${scheme}://${user}${":"}${pass}${"@"}${rest}`;
+const ANY_ANSWER = ["https://maya.design/portfolio", "https://github.com/maya/codebase", cred("https", "maya", "Hunter22!", "maya.design"),
+  "https://maya.design/folio#password-Hunter22", "https://password-Hunter22.maya.design/folio", "https://maya.design/folio/Hunter22",
+  "https://maya.design, Hunter22!", "url / Hunter22!", "https://maya.design/?access_token=x1"];
+
+Deno.test("B2: the portfolio-with-password question is never filled, whatever answer was saved", () => {
+  for (const v of ANY_ANSWER) assert(!plan(WHOOP, facts(BASE), savedFor(v)).fill.some((x) => x.name === LINK.name), `filled: ${v}`);
+});
+Deno.test("B2: a texted answer to it is never saved, and it is never asked by text", () => {
+  const q = { id: "1", key: "label:x", kind: "fact", label: LINK_Q, type: "text", options: [] } as any;
+  for (const v of ANY_ANSWER) assertEquals(checkAnswer(q, v).ok, false, `saved: ${v}`);
+  for (const l of [LINK_Q, ...HELD]) assertEquals(questionsText([{ id: "1", key: "label:y", kind: "fact", label: l, type: "text", options: [] } as any], 1), null, l);
+});

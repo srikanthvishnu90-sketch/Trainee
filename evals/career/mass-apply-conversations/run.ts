@@ -19,7 +19,8 @@ const HERE = new URL("./", import.meta.url), ROOT = new URL("../../../", import.
 // production's pg_cron dispatch does (CLOUD_MAX_PER_PORTAL 20 starts per minute), each extra tick counted as 60 s.
 // --set e2e50: the end-to-end 50-role set (e2e50.json, from e2e50.gen.py) instead of the 15-scenario rubric; its postings join the world.
 const SET = (() => { const i = Deno.args.indexOf("--set"); return i >= 0 ? Deno.args[i + 1] ?? "rubric" : "rubric"; })();
-const E50 = SET === "e2e50" ? JSON.parse(await Deno.readTextFile(new URL("e2e50.json", HERE))) : null;
+// R13: --set e2e20 is the same world asked for 20 (e2e50.gen.py 20 > e2e20.json).
+const E50 = /^e2e\d+$/.test(SET) ? JSON.parse(await Deno.readTextFile(new URL(`${SET}.json`, HERE))) : null;
 const RUBRIC = E50 ?? JSON.parse(await Deno.readTextFile(new URL("rubric.json", HERE)));
 const WORLD0 = JSON.parse(await Deno.readTextFile(new URL("world.json", HERE)));
 const WORLD = E50 ? { ...WORLD0, postings: [...WORLD0.postings, ...E50.postings] } : WORLD0;
@@ -60,6 +61,20 @@ export async function snapshotOf(x: TaskTrace): Promise<Snapshot> {
       const recs: any[] = (await j(x.pg, `select json_agg(value) from public.career_watch_kv where user_id = '${u}' and key like 'tf:file:%'`)) ?? [];
       return recs.map((rec) => ({ id: String(rec?.id ?? ""), kind: String(rec?.kind ?? ""), text: htmlText(fileHtml(rec)) })); })(),
     questions: (await j(x.pg, `select json_agg(json_build_object('label', label, 'company', company, 'state', state) order by created_at) from public.career_apply_questions where user_id = '${u}'`)) ?? [],
+    // R13 (tailor-batch): every resume file that reached an employer, as its text reads back; the person's kept (base) file
+    // and its text (their confirmed resume); each application's tailoring as approved.
+    ...await (async () => {
+      const { pdfLines } = await import("../../../supabase/functions/_shared/career_batch_tailor.ts");
+      const shas = [...new Set(x.atsPosts.filter((p) => mine.has(`${p.board}/${p.job}`)).flatMap((p) => p.files.filter((f) => f.name === "resume").map((f) => f.sha256)))];
+      const files: any[] = shas.length ? (await j(x.pg, `select json_agg(json_build_object('sha256', sha256, 'b64', encode(bytes, 'base64'))) from public.career_apply_cloud_resumes where user_id = '${u}' and sha256 in (${shas.map((h) => `'${h}'`).join(",")})`)) ?? [] : [];
+      const kept: any = await j(x.pg, `select public.career_apply_cloud_resume_kept_for('${u}'::uuid)`);
+      const read = async (b64: string) => await pdfLines(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+      return {
+        sentResumes: await Promise.all(files.map(async (f) => ({ sha256: f.sha256, lines: await read(f.b64) }))),
+        keptResume: kept?.b64 ? { sha256: String(kept.sha256), lines: await read(kept.b64) } : null,
+        tailoring: jobsRaw.map((r) => ({ job_id: r.job_id, url: r.url, resume_sha256: r.payload?.resume_sha256 ?? null, tailored: r.payload?.resume_tailored === true, tailoring: r.payload?.resume_tailoring ?? null })),
+      };
+    })(),
   };
 }
 
@@ -91,7 +106,7 @@ export function scorecard(r: Awaited<ReturnType<typeof runConversations>>): stri
   const L = [`# Mass-apply conversations: ${r.label}`, "", `Commit ${r.commit} · model ${r.model} · ${r.seconds} s · mean ${r.mean.toFixed(2)}/10`, "",
     "| Scenario | Score | MUST | NICE | Failed checks |", "|---|---|---|---|---|"];
   for (const x of r.results) L.push(`| ${x.id} ${x.title.replace(/\|/g, "/")} | ${x.score.toFixed(1)} | ${x.must} | ${x.nice} | ${x.checks.filter((c) => c.pass === false).map((c) => `${c.level === "MUST" ? "**" : ""}${c.id}${c.level === "MUST" ? "**" : ""}`).join(", ") || "none"} |`);
-  for (const scale of r.results.filter((x) => x.id === "MA14" || x.id === "E50")) {
+  for (const scale of r.results.filter((x) => x.id === "MA14" || /^E\d+$/.test(x.id))) {
     const s = scale.snapshot, card = s.thread.filter((m) => m.meta?.intent === "career_apply_card" || /applications? (?:is|are) ready/.test(m.content));
     // Pipeline throughput: submissions that reached the employer per hour of the ask turn and the yes turn (each with the
     // background work it started: search, preparation, the card, the sends and the receipts), in this world.
@@ -103,6 +118,10 @@ export function scorecard(r: Awaited<ReturnType<typeof runConversations>>): stri
       `- on the apply list ${s.wanted.length}, approved ${s.jobs.length}, reached the employer ${s.atsPosts.length}, distinct postings sent ${new Set(s.atsPosts.map((p) => `${p.board}/${p.job}`)).size}, with a confirmation id ${s.atsPosts.filter((p) => p.confirmation_id).length}`,
       `- job states: ${Object.entries(s.jobs.reduce((a: Record<string, number>, j) => ({ ...a, [j.state]: (a[j.state] ?? 0) + 1 }), {})).map(([k, v]) => `${k} ${v}`).join(", ") || "none"}; receipts in the outbox ${receipts}`,
       `- resume files sent: ${shas.size} distinct; cover letters sent: ${s.atsPosts.filter((p) => p.files.some((f) => /cover/i.test(f.name))).length}`,
+      // R13 (owner, 2026-11-29: "as simple as a text message"): every message the person sent and every one they received,
+      // start to finish (the replies, the pushed card and questions, and the receipts texted after).
+      `- messages: the person sent ${s.said.length} (${s.scripted.length} scripted, ${s.said.length - s.scripted.length} answer(s) to questions); received ${s.thread.length} (${s.thread.filter((m) => m.meta?.outbox === "receipt").length} receipt text(s))`,
+      `- tailoring: ${(s.tailoring ?? []).filter((t: any) => t.tailored).length}/${(s.tailoring ?? []).length} applications with a tailored resume`,
       `- pipeline throughput: ${pipeMs > 0 ? Math.round(s.atsPosts.length / (pipeMs / 3_600_000)) : 0} submissions/hour (${s.atsPosts.length} in ${(pipeMs / 1000).toFixed(1)} s, counting ${ticks} extra scheduler tick(s) at 60 s each)`);
   }
   return L.join("\n") + "\n";

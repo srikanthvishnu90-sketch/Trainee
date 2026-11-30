@@ -128,6 +128,8 @@ edge_tests=(
   tests/edge/eval-support-judge.test.ts
   tests/edge/conversation-hardening.test.ts
   tests/edge/career-ingest.test.ts
+  tests/edge/career-r13-planform.test.ts
+  tests/edge/career-r13-review-892.test.ts
   tests/edge/career-ingest-scale.test.ts
   tests/edge/career-ingest-bounded.test.ts
   tests/edge/career-alerts.test.ts
@@ -148,6 +150,7 @@ edge_tests=(
   tests/edge/fact-quarantine.test.ts
   tests/edge/reply-rubric.test.ts
   tests/edge/research-reply.test.ts
+  tests/edge/r13-tailor-batch.test.ts
 )
 
 portable_test_paths() {

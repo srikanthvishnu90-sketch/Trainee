@@ -3,7 +3,7 @@
 //   POST /job/<op>            one send sandbox, for its one job (job, sources, authorize, resume, ask, finish), its token
 //   POST /prepare             FEATURE 17: the chat's kick (agent-chat kickPrepare), Authorization: Bearer CAREER_PREPARE_AHEAD_TOKEN
 //   POST /prepare-dispatch    FEATURE 17: the preparation tick (pg_cron, every minute), header x-cloud-dispatch-secret
-//   POST /prep/<op>           FEATURE 17: one preparation sandbox, for its one request (request, rpc, resume, finish), its token
+//   POST /prep/<op>           FEATURE 17: one preparation sandbox, for its one request (request, rpc, resume, tailored, finish), its token
 // Sending is off unless CLOUD_RUNNER_ENABLED=on, preparation unless CLOUD_PREPARE_ENABLED=on; the database's own switches
 // (CAREER_CLOUD_APPLY, CAREER_CLOUD_TEXT_CARDS) and every cap still decide each claim. Secrets are read by name only.
 import { dispatch, handleBridge, type ClaimedJob, type Rpc, type SandboxHost, vercelSandboxHost } from "./cloud_runner.ts";
@@ -81,6 +81,7 @@ export function createRunnerHandler(o: {
   review?: (user: string, preparedIds: string[]) => Promise<string | null>; // WO-G: review links on the pushed card
   batchFile?: (user: string, rows: any[]) => Promise<{ id: string; url: string } | null>; // D-094: a batch's File (summary card)
   describe?: (user: string, rows: any[]) => Promise<any[]>; // the role and the posting's own terms on the pushed card
+  tailored?: boolean; // R13: keep a batch posting's tailored resume once checked (cloud_prepare.ts "tailored")
 }): (req: Request) => Promise<Response> {
   const f = o.fetch ?? fetch;
   // D-037: the release flags (CLOUD_RUNNER_ENABLED, CLOUD_PREPARE_ENABLED, UPMORE_SCRIPT_SUBMIT_LIVE) are read with
@@ -152,7 +153,7 @@ export function createRunnerHandler(o: {
         if (!r.ok) throw Error(`read ${r.status}`);
         return ((await r.json()) as PrepareRequestRow[])[0] ?? null;
       };
-      const out = await handlePrepareBridge(p[1], body, { rpc, readRequest, secret, stop, now: o.now, review: o.review, batchFile: o.batchFile, describe: o.describe });
+      const out = await handlePrepareBridge(p[1], body, { rpc, readRequest, secret, stop, now: o.now, review: o.review, batchFile: o.batchFile, describe: o.describe, tailored: o.tailored });
       return json(out.status, out.body);
     }
     const m = /\/job\/([a-z]+)$/.exec(path);

@@ -19,6 +19,10 @@ const DRAFTS = [
   "All the skills you listed match: SQL as the database query language, Excel as the spreadsheet, Tableau as the dashboard tool, and your 2 years of reporting for the recurring reporting this work commonly involves [E4].",
   "All of what you told me lines up: SQL, Excel, Tableau and your 2 years of reporting match the query language, spreadsheet, dashboard tool and recurring reporting that data analyst work commonly involves [E4].",
   "All the skills you named match: data analyst work commonly involves a database query language (your SQL), a spreadsheet (Excel), a dashboard tool (Tableau) and recurring reporting (your 2 years) [E4].",
+  // (traced at 91f7a8c1b: "Excel for spreadsheets, Tableau" read "for spreadsheets, Tableau" as an employer list)
+  "All of what you listed matches what data analyst work commonly involves: SQL for database queries, Excel for spreadsheets, Tableau for dashboards, and your 2 years of reporting for the reporting side [E4].",
+  // (traced at 91f7a8c1b: "SQL is a database query language" made SQL an employer subject, carried into every later sentence)
+  "All of what you listed matches typical data analyst work: SQL is a database query language, Excel a spreadsheet, Tableau a dashboard tool, and your 2 years of reporting lines up with recurring reporting [E4].",
   // (a count of the clause's own list, and "each one": shapes from the full dev pass at b682e03fa)
   "All four of your skills match: SQL, Excel, Tableau and 2 years of reporting line up with the query language, spreadsheets, dashboard tool and recurring reporting data analyst work commonly involves [E4].",
   "Data analyst work commonly involves a query language, spreadsheets, a dashboard tool and recurring reporting, and your SQL, Excel, Tableau and 2 years of reporting cover each one [E4].",
@@ -54,4 +58,20 @@ Deno.test("R13b H022: review 3's inputs and unstated skills or figures are still
     const v = await verifyTagged(d, l, { ask: H022, judge: pairJudge().fn, said });
     ok(v.failures.length && !v.text.includes(d.replace(/\s*\[E\d+\]/, "").slice(0, 40)), `still refused: ${said[0]} => ${d} | kept: ${v.text}`);
   }
+});
+
+import { employerFrame } from "../../supabase/functions/_shared/agent/reply_pipeline.ts";
+Deno.test("R13b employerFrame: names listed before an employer are capitalised as written; lowercase words are no list", () => {
+  ok(!employerFrame("Tableau", "Excel for spreadsheets, Tableau for dashboards"));
+  for (const [w, t] of [["Stripe", "You would fit right in at Stripe."], ["zorblax", "The team at zorblax would love that"], ["Goldman", "work for Citadel, Goldman or Stripe"], ["Stripe", "interns at Google and Stripe"]]) ok(employerFrame(w, t), `${w} | ${t}`);
+});
+
+Deno.test("R13b: a skill of theirs defined in the reply is no employer subject; the sentences after it are not checked against it", async () => {
+  const l = await emptySearch();
+  const t = "SQL is a database query language that data analyst work commonly involves, and you named it [E4]. Reporting analyst and business analyst are also common starting titles [E3].";
+  const v = await verifyTagged(t, l, { ask: H022, judge: pairJudge().fn, said: STATED });
+  ok(!v.failures.some((f) => /about SQL/.test(f.reason)), JSON.stringify(v.failures));
+  // (an organisation's noun still makes it an employer, and their words never back it)
+  const w = await verifyTagged("Stripe is a great company that hires data analysts.", l, { ask: H022, judge: pairJudge().fn, said: ["I worked at Stripe for 2 years", H022] });
+  ok(w.failures.length, JSON.stringify(w));
 });

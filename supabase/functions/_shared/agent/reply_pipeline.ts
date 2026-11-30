@@ -225,7 +225,11 @@ const FRAME_AFTER = "(?:has|have|had|pays?|paid|hires?|hiring|is\\s+hiring|offer
 export function employerFrame(w: string, t: string): boolean {
   const e = w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`(?<![\\p{L}])${e}(?:['’]s(?![\\p{L}])|(?:\\s*(?:,|&|and|or)\\s*\\p{Lu}[\\p{L}&.'-]*)*\\s+(?:(?:typically|reportedly|also|really|currently|now|still|usually|often|actually|definitely)\\s+)?${FRAME_AFTER}(?![\\p{L}]))`, "u").test(t) ||
-    new RegExp(`(?<![\\p{L}])(?:at|for|joining|join|by|from)\\s+(?:\\p{Lu}[\\p{L}&.'-]*\\s*(?:,|&|and|or)\\s*)*${e}(?![\\p{L}])`, "iu").test(t);
+    // (R13b, dev H022: under the "i" flag \p{Lu} matches any letter, so "Excel for spreadsheets, Tableau for dashboards" read "for
+    // spreadsheets, Tableau" as an employer list. The names listed between the preposition and this one must be capitalised as written;
+    // the preposition and this name are still matched in any case, "at zorblax")
+    [...t.matchAll(new RegExp(`(?<![\\p{L}])(?:at|for|joining|join|by|from)\\s+((?:\\p{L}[\\p{L}&.'-]*\\s*(?:,|&|and|or)\\s*)*?)${e}(?![\\p{L}])`, "giu"))]
+      .some((m) => (m[1].match(/\p{L}[\p{L}&.'-]*/gu) ?? []).filter((x) => !/^(?:and|or)$/i.test(x)).every((x) => /^\p{Lu}/u.test(x)));
 }
 // A number of the claim is the said unit's only as a whole token: "12 years" is not in "I graduated in 2012".
 const wholeNumbersIn = (claim: string, unit: string) => (String(claim).match(/\d+(?:[.,]\d+)?/g) ?? []).every((n) => new RegExp(`(?<![\\d.,])${n.replace(/[.]/g, "\\.")}(?![\\d]|[.,]\\d)`).test(unit));
@@ -346,7 +350,7 @@ export function countFree(t: string): string {
     .replace(/(?<![\p{L}])(two|three|four|five|six|[2-6])\s+of\s+(your|the|them|these|those)(?![\p{L}])/giu, (m, n: string, w: string) => COUNT_N[n.toLowerCase()] === items ? `all ${w}` : m)
     .replace(/(?<![\p{L}])(each|every)\s+one(?=\s*(?:[.,;:!?)]|$))/giu, "$1 of them");
 }
-const GENERAL_FIELD = /(?<![\p{L}])(?:commonly|typically|usually|generally|often|in\s+general)\s+(?:involves?|uses?|includes?|calls?\s+for|relies\s+on|needs?)(?![\p{L}])/iu;
+const GENERAL_FIELD = /(?<![\p{L}])(?:(?:commonly|typically|usually|generally|often|in\s+general)\s+(?:involves?|uses?|includes?|calls?\s+for|relies\s+on|needs?)|(?:typical|common|usual|standard)\s+(?:[\p{L}-]+\s+){0,3}(?:work|tasks?|requirements?|skills?|toolkit|tools|duties))(?![\p{L}])/iu;
 const YOU_SAID = /(?<![\p{L}])you(?:['’]ve|\s+have)?\s+(?:just\s+|already\s+)?(?:listed|named|mentioned|told\s+me|gave|said|shared|described)(?![\p{L}])/giu;
 const forClaim = (us: EvidenceUnit[], text: string) => POSTING_CLAIM.test(String(text).replace(NO_POSTING, " ").replace(YOU_SAID, " ")) ? us.filter((u) => u.kind !== "suggestion" && u.kind !== "said") : us;
 const TAG_AFTER_STOP = /([.!?])(["'\u201d)\]]*)[ \t]*(\[E\d+(?:\s*,\s*E\d+)*\])/g;
@@ -545,11 +549,21 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
   // back no employer claim, are kept out of its units; their record and code's suggestions clear a word as before)
   const ownWords = ledger.units.filter((u) => u.kind === "record" || u.kind === "said" || u.kind === "suggestion");
   const usedAsName = (us: EvidenceUnit[], w: string) => us.some((u) => unitNames({ ...u, kind: "page", host: null, owner: null }, true).some((n) => nameFoundIn(w, n) || nameFoundIn(n, w)));
+  // (R13b, dev H022: "SQL is a database query language" defines a skill they named: "X is a/an <common noun>" is no employer frame
+  // for a word of their own words, record or code's suggestions, unless the noun is an organisation's, "Stripe is a company", "Acme is
+  // a great place to work"; any other frame in the sentence still makes it an employer)
+  const ownEmployerFrame = (w: string, t: string) => {
+    if (!employerFrame(w, t)) return false;
+    if (!ownWords.some((u) => nameFoundIn(w, u.text))) return true;
+    const e = w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const defines = new RegExp(`(?<![\\p{L}])${e}\\s+(?:is|are|was)\\s+(?:a|an)\\s+(?!(?:[\\p{L}-]+\\s+){0,2}(?:company|companies|firm|employer|startup|bank|fund|business|corporation|organi[sz]ation|team|place|shop|agency|lab|studio|group|brand)(?![\\p{L}]))\\p{Ll}`, "u");
+    return !defines.test(t) || employerFrame(w, t.replace(defines, " "));
+  };
   const plainOwnWord = (w: string, t: string) => {
     if (usedAsName(ownWords, w)) return false;
     const strong = ownWords.filter((u) => u.kind !== "said");
     if (strong.some((u) => nameFoundIn(w, u.text))) return true;
-    return ownWords.some((u) => u.kind === "said" && nameFoundIn(w, u.text)) && !employerFrame(w, t);
+    return ownWords.some((u) => u.kind === "said" && nameFoundIn(w, u.text)) && !ownEmployerFrame(w, t);
   };
   // (S3 r12c, dev H022 turn 1 in the probes: "… a reporting analyst, BI analyst, data analyst …" made "BI" an unknown employer, carried
   // it, and every later sentence failed "no cited unit is about BI". A word written straight before a job title's singular head
@@ -561,7 +575,7 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
   const saidBarred = (t: string) => [...bare(t).matchAll(/(?<![\p{L}])\p{Lu}[\p{L}&.'-]+/gu)].some((m) => {
     const w = m[0].replace(/['’]s$/, "");
     const opens = /^\W*$/.test(bare(t).slice(0, m.index!));
-    return w !== "I" && !SOURCE.test(w) && !jobTitleWord(w, t) && !(opens && FUNCTION_OPENER(w)) && !NOT_NAME.test(w) && employerFrame(w, t);
+    return w !== "I" && !SOURCE.test(w) && !jobTitleWord(w, t) && !(opens && FUNCTION_OPENER(w)) && !NOT_NAME.test(w) && ownEmployerFrame(w, t);
   });
   const unknownIn = (t: string): string | null => unitNames({ id: "", kind: "page", text: t, host: null }, true).find((w) => {
     if (owners.some((x) => nameFoundIn(x, w) || nameFoundIn(w, x)) || SOURCE.test(w) || plainOwnWord(w, t) || jobTitleWord(w, t)) return false;

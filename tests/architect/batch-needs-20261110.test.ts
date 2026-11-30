@@ -64,9 +64,11 @@ Deno.test("the ask order and the count sentence", () => {
 Deno.test("the question text: one question, the count in one plain sentence; an identity number is never asked", () => {
   eq(PER_TEXT, 1);
   const t = questionsText(orderAsks(ROWS.slice(1, 4), P), 3, undefined, P)!;
-  eq(t.take.length, 1);
-  assert(t.text.includes("Are you willing to relocate? (Yes / No) It's needed for 11 of your 12 applications."), t.text);
-  assert(!t.text.includes(GRAD) && !/passport/i.test(t.text), t.text);
+  // Architect amendment (D-093, owner 2026-11-16, "All at once"): the batch's two askable questions in ONE numbered message,
+  // each with its count sentence, most postings first; the passport is still never asked. Was: take 1, relocation alone, no GRAD.
+  eq(t.take.length, 2);
+  assert(t.text.includes("1. Are you willing to relocate? (Yes / No) It's needed for 11 of your 12 applications."), t.text);
+  assert(t.text.includes(`2. ${GRAD} It's needed for 7 of your 12 applications.`) && !/passport/i.test(t.text), t.text);
   const g = questionsText([ROWS[3], ROWS[1]], 2, undefined, P)!;
   assert(g.text.includes(`${GRAD} It's needed for 7 of your 12 applications.`), g.text);
   eq(g.take.map((x) => x.id), [ROWS[1].id], "the passport question is skipped, never asked");
@@ -128,7 +130,8 @@ Deno.test("turn: the count is said; an answer prepares again only the postings i
   const w = world([ROWS[1], ROWS[2]], P);
   const a = await w.turn("what do you need from me");
   eq(a.status, "shown");
-  assert(a.reply.includes("Are you willing to relocate? (Yes / No) It's needed for 11 of your 12 applications.") && !a.reply.includes(GRAD), a.reply);
+  // Architect amendment (D-093): both open questions in ONE numbered message, each with its count. Was: relocation alone, without GRAD.
+  assert(a.reply.includes("1. Are you willing to relocate? (Yes / No) It's needed for 11 of your 12 applications.") && a.reply.includes(`2. ${GRAD} It's needed for 7 of your 12 applications.`), a.reply);
   const b = await w.turn("yes");
   eq([b.status, w.answered.get(ROWS[2].id)], ["answered_next", "Yes"], b.reply);
   eq(b.jobs!.slice().sort(), P.slice(1).sort(), "the postings that answer was for");

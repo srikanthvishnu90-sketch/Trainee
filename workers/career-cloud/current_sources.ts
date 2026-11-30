@@ -4,6 +4,7 @@ import { trustedManifest, type TrustedFact } from "../../extension/src/apply_cor
 import { hashApplyPayload } from "../../supabase/functions/_shared/career_apply_store.ts";
 import { assertApprovedPayload, factsFromPayload } from "../career-browser/approve-first.ts";
 import { readEngineInput, type EngineInput } from "./engine_input.ts";
+import { derivedFullNameHolds, type SourceRow } from "../career-browser/approved_sources.ts";
 
 export interface CardCloudJob {
   id: string;
@@ -47,6 +48,10 @@ export function assertCurrentApprovedSources(payload: any, current: EngineInput)
     resume: { sha256: payload.resume_sha256 } });
   if (before.hash !== payload.manifest_hash || before.version !== live.version) deny("APPROVED_MANIFEST_CHANGED");
   for (const original of Object.values(before.byFactId)) {
+    // Architect ruling (2026-11-30, #898): the derived full name the approval used still holds when their own later full-name
+    // answer is that same text and the first and last answers it joined are unchanged (approved_sources.ts).
+    if (original.table === "answers" && original.key === "full_name" &&
+      derivedFullNameHolds(original.factId, original.value, (current.facts.text_answers ?? []) as SourceRow[])) continue;
     const now = live.byFactId[original.factId];
     if (!now || identity(now) !== identity(original)) deny("APPROVED_SOURCE_WITHDRAWN");
     // A duplicate fact id at another coordinate must not be treated as the source the person approved.

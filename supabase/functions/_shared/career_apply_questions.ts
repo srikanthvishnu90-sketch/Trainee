@@ -78,6 +78,13 @@ export const QUESTIONS_INTENT = "career_apply_questions";
 // One question per message, on every channel (owner, 2026-10-31): the next is asked after the answer, and the card is
 // built only when none is left open (career_hosted_prepare.ts prepareAfterAnswers).
 export const PER_TEXT = 1;
+// D-093: the one numbered message of a batch's questions stays ONE text on every channel. SMS and WhatsApp deliver at most
+// 1,600 characters as one message (TEXT_BUDGET), so that is the bound; questions past it follow after these are answered.
+export const TEXT_LIMIT = 1600;
+// A questions text pushed outside the chat (the scheduled push and the preparation's push) carries at most this many: the
+// database's own bound on one push (career_apply_questions_push_for and career_apply_questions_push_requested_for, migrations
+// 20261021075000 and 20261026230017: 1 to 5 ids). Raising it is a migration (owner). The rest follow after these are answered.
+export const PUSH_MAX = 5;
 export const TEXT_BUDGET = 1600; // two or more questions stay under this; one alone may go to 4,000, never cut
 const MAX_ANSWER = 2000;
 
@@ -197,6 +204,56 @@ export function splitAnswers(text: string, count: number): Map<number, string> |
   return out;
 }
 
+// Review of #898: whether one shown question can take a whole unnumbered reply (checkAnswer has passed it already).
+// - A yes or no question takes only a bare yes or no, with at most a short tail that is itself a yes/no qualifier ("nope, not
+//   needed", "yes I am"); never a sentence about something else ("No degree yet, self taught", "Never attended college").
+//   "Not yet" alone counts only where checkAnswer reads it as a no (a "yet" question).
+// - A choice question takes only one of its own choices, said whole (or its decline option).
+// - A date or number question takes only a reply of that shape; another typed field (an email, a phone) what its check passed.
+// - Free text takes a real answer only: never a hedge, never a reply led by a yes or no word, never a bare yes/no, a lone
+//   date or a lone number when that shape is another shown question's or when the label asks for a name or a place, never
+//   one of another shown question's own choices; a
+//   written answer needs a sentence's worth (5 words).
+const YN_HEAD = "(?:yes|yeah|yep|yup|ya|yea|sure|correct|absolutely|definitely|of course|affirmative|no|nope|nah|negative)";
+const YN_TAIL = "(?:i am|i'm not|i am not|i do|i don't|i do not|i will|i won't|i will not|i have|i haven't|i have not|i can|i can't|i cannot|" +
+  "not needed|not required|needed|required|thanks|thank you|please|it is|it isn't|it's not|not really|for sure|i don't need it|i do need it)";
+const YN_WHOLE = new RegExp(`^${YN_HEAD}(?:[\\s,.!-]+${YN_TAIL})?$`);
+const YN_LED = /^(?:yes|yeah|yep|yup|no|nope|nah|not|never|none)\b/;
+const DATE_ALONE = /^(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(?:\d{1,2}(?:st|nd|rd|th)?,?\s+)?\d{4}|\d{1,2}\/\d{1,2}\/\d{2,4}|\d{1,2}\/\d{4}|\d{4}-\d{2}(?:-\d{2})?|(?:spring|summer|fall|autumn|winter)\s+\d{4})$/;
+const NUMBER_ALONE = /^\$?\d[\d,]*(?:\.\d+)?\s*(?:k|%|years?|yrs?)?$/;
+const NAME_OR_PLACE = /\b(?:name|school|university|college|institution|city|town|location|address|employer|company|country|state|where)\b/i;
+const isYesNo = (q: OpenQuestion) => {
+  const type = decodeRowQuestionType(q.type)?.type ?? q.type;
+  if (q.options.length) return q.options.every((l) => yesNoOf(l) !== null);
+  return YES_NO_TYPE.test(type) || q.kind === "consent" || (q.key.startsWith("fact:") && factType(q.key.slice(5)) === "yesno");
+};
+const shapeOf = (q: OpenQuestion): "yesno" | "choice" | "date" | "number" | "typed" | "free" => {
+  if (isYesNo(q)) return "yesno";
+  if (q.options.length) return "choice";
+  const type = decodeRowQuestionType(q.type)?.type ?? q.type;
+  const fact = q.key.startsWith("fact:") ? q.key.slice(5) : mapQuestion({ label: q.label, type }).fact;
+  const ft = fact ? factType(fact) : null;
+  if (ft === "date" || /\bdate\b|\bwhen\b/i.test(q.label) && !!typedFieldProblem({ type, label: q.label, options: [] }, "zzzz")) return "date";
+  if (ft === "number" || /\b(?:how many|gpa|years of|salary|number of)\b/i.test(q.label)) return "number";
+  return typedFieldProblem({ type, label: q.label, options: [] }, "zzzz zzzz") ? "typed" : "free";
+};
+function takesWhole(q: OpenQuestion, raw: string, shownQs: OpenQuestion[]): boolean {
+  const t = plain(raw), shape = shapeOf(q);
+  if (shape === "yesno") return YN_WHOLE.test(t) || (NOT_YET_ALONE.test(t) && asksYet(q, decodeRowQuestionType(q.type)?.type ?? q.type));
+  if (shape === "choice") return q.options.some((l) => plain(l) === t) || (/^(?:prefer not to say|decline|decline to (?:answer|self-identify)|i'?d rather not say)$/.test(t) && !!matchOption(raw, q.options.map((l) => ({ label: l, value: l }))));
+  // A date or number question takes only a reply of that shape (its type check alone may pass any text on a plain input).
+  if (shape === "date") return DATE_ALONE.test(t) || /^(?:in |around |by )?(?:\d{1,2}\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?,?\s+\d{4}$/.test(t);
+  if (shape === "number") return NUMBER_ALONE.test(t) || /^\d+(?:\.\d+)?\s+(?:years?|months?|weeks?)$/.test(t);
+  if (shape !== "free") return true;
+  if (HEDGE.test(t) || YN_LED.test(t)) return false;
+  const otherQs = shownQs.filter((x) => x.id !== q.id), others = otherQs.map(shapeOf);
+  // One of another shown question's own choices, said whole, is that question's shape ("Bachelor's" beside "Highest degree").
+  if (otherQs.some((x) => x.options.some((l) => plain(l) === t))) return false;
+  if (DATE_ALONE.test(t) && (others.includes("date") || NAME_OR_PLACE.test(q.label))) return false;
+  if (NUMBER_ALONE.test(t) && (others.includes("number") || NAME_OR_PLACE.test(q.label))) return false;
+  return q.kind !== "essay" || t.split(" ").filter(Boolean).length >= 5;
+}
+const HEDGE = /^(?:maybe|perhaps|idk|i don'?t know|not sure|unsure|dunno|hmm+|ok(?:ay)?|sure|probably|possibly|kind of|sort of|depends|it depends)$/;
 // A text that is talk, not an answer, when only one question is shown: a question back, or a request.
 const TALK = /\?\s*$|^(show|stop|cancel|help|what|how|why|when|where|who|can you|could you|would you|will you|set|find|search|remind|apply|send|list|pause|start|thanks|thank you|ok|okay|hi|hello|hey)\b/i;
 
@@ -226,10 +283,29 @@ const offerDraft = (q: OpenQuestion) =>
 // Batch needs (2026-11-10): the question's line ends with one plain sentence saying how many applications it is needed for
 // ("It's needed for 7 of your 12 applications."); `batch` is the batch's postings, when known.
 export function questionsText(
-  qs: OpenQuestion[], total: number, notes?: (q: OpenQuestion, n: number) => string | null, batch?: string[] | null,
+  qs: OpenQuestion[], total: number, notes?: (q: OpenQuestion, n: number) => string | null, batch?: string[] | null, max = Infinity,
 ): { take: OpenQuestion[]; text: string } | null {
   const ask = qs.filter((q) => !NEVER_BY_TEXT.test(q.label));
   if (!ask.length) return null;
+  // D-093 (owner, 2026-11-16, "All at once"): more than one question open across a batch: ONE numbered message with every
+  // one (each once, with how many applications it holds), answered in one reply, each answer reused on every application
+  // that asks it. One question alone keeps E3 below. As many as fit one SMS/WhatsApp text (TEXT_LIMIT, 1,600); the rest follow, said so.
+  if (ask.length > 1) {
+    const head = `${ask.length} questions only you can answer are holding up your applications. Answer them all in one message, one line each, starting with its number; each answer is reused on every application that asks it.`;
+    const foot = `Reply like:\n1 <your answer>\n2 <your answer>`;
+    const take: OpenQuestion[] = [], lines: string[] = [];
+    for (const [i, q] of ask.entries()) {
+      const needed = neededSentence(q, batch);
+      const note = notes?.(q, i + 1) ?? (offerDraft(q) ? `   For a written answer, say "draft ${i + 1}" and I'll draft it from your confirmed facts for you to check first.` : "");
+      const l = [`${line(q, i + 1)}${needed ? ` ${needed}` : ""}`, note].filter(Boolean).join("\n");
+      if (take.length >= max || (take.length && [head, ...lines, l, foot].join("\n").length > TEXT_LIMIT)) break;
+      take.push(q); lines.push(l);
+    }
+    const more = ask.length - take.length;
+    // Review of #898: a first question too long to share one text with any other is asked alone, in the lone-question form
+    // below (never "1 questions").
+    if (take.length > 1) return { take, text: [head.replace(`${ask.length} questions`, `${take.length} questions`), ...lines, ...(more ? [`${more} more ${more === 1 ? "comes" : "come"} after you answer these.`] : []), foot].join("\n") };
+  }
   const take = ask.slice(0, PER_TEXT), q = take[0];
   // An identity-number question is never asked by text, so it is not counted among the ones asked.
   const all = Math.max(total - (qs.length - ask.length), 1), rest = all - 1;
@@ -350,6 +426,45 @@ export async function questionsTurn(
     return await draftTurn(o, shown, cmd);
   }
   if (shown.ids.length === 1 && TALK.test(o.message.trim())) return null;
+  // Architect ruling on D-093 (b): several questions shown and a reply with no numbers. It is taken for the one shown
+  // question it fits; several or none: one short line asks which number; never dropped. Talk is not an answer.
+  let fitted: Map<number, string> | null = null;
+  if (shown.ids.length > 1 && !/^\s*\d{1,2}\s*[.):-]?\s+\S/.test(o.message) && !/^\s*skip\s+\d{1,2}\s*$/i.test(o.message)) {
+    if (TALK.test(o.message.trim())) return null;
+    if ((await o.store.lastAssistantIntent(o.threadId)) !== QUESTIONS_INTENT) return null;
+    if (Date.parse(shown.at) < o.now - 24 * 3600000) {
+      return { reply: `Those questions are more than a day old, so nothing was saved. Say "what do you need from me" to see them again.`, status: "expired" };
+    }
+    const byIdNow = new Map((await o.store.get(o.userId, shown.ids)).map((q) => [q.id, q]));
+    const live = shown.ids.map((id, i) => ({ n: i + 1, q: byIdNow.get(id) })).filter((x): x is { n: number; q: OpenQuestion } => !!x.q && (!x.q.answer || !!x.q.misfit) && !NEVER_BY_TEXT.test(x.q.label));
+    // A yes or no question is checked on the reply's own yes or no word ("nope, not needed" is "nope").
+    const head = new RegExp(`^${YN_HEAD}`).exec(plain(o.message))?.[0];
+    const checks = live.map((x) => { const v = isYesNo(x.q) && head && YN_WHOLE.test(plain(o.message)) ? head : o.message; return { ...x, v, c: checkAnswer(x.q, v) }; });
+    // Review of #898: only an unambiguous single fit is saved; there is no priority between kinds of question. Which shown
+    // questions can take the whole reply (takesWhole); more than one, or none, asks which number.
+    const ok = checks.filter((x) => x.c.ok && takesWhole(x.q, o.message, live.map((y) => y.q)));
+    const pick = ok.length === 1 ? ok[0] : null;
+    if (pick) fitted = new Map([[pick.n, pick.v.trim()]]);
+    else if (/^(?:skip|skip it|skip this|skip that|pass|next)$/.test(plain(o.message))) {
+      // Ruling (a): a bare "skip" with several shown names no question; it asks which, by its number.
+      return { reply: `Which one should I leave for later? Say "skip 1"${live.length > 1 ? ` to "skip ${live[live.length - 1].n}"` : ""}; nothing was saved.`, status: "partial" };
+    } else if (checks.length && checks.every((x) => !x.c.ok && (x.c as { skip?: boolean }).skip)) {
+      return { reply: `Left for later; nothing was saved, and they stay open. Answer by number when you're ready, or say "skip ${live[0].n}" to set one aside.`, status: "partial" };
+    } else {
+      // Their words are never echoed back (they may hold a number or password that is never kept); a refusal says why.
+      const could = ok.map((x) => x.n), never = checks.find((x) => !x.c.ok && /never keeps/.test((x.c as { why: string }).why));
+      return { reply: `Nothing was saved${never ? `: that ${(never.c as { why: string }).why}` : ""}. Which question is it for? Reply with its number and your answer, like "${could[0] ?? live[0]?.n ?? 1} <your answer>".`, status: "partial" };
+    }
+  }
+  // "skip 2": that one is set aside and comes back after the others; the rest are shown again, numbered afresh.
+  const skipN = /^\s*skip\s+(\d{1,2})\s*$/i.exec(o.message);
+  if (skipN && shown.ids.length > 1 && (await o.store.lastAssistantIntent(o.threadId)) === QUESTIONS_INTENT) {
+    const n = Number(skipN[1]);
+    if (n < 1 || n > shown.ids.length) return { reply: `I asked ${shown.ids.length} questions, so there's no ${n}. Say "skip 1" to "skip ${shown.ids.length}".`, status: "partial" };
+    const skipped = [...new Set([...(shown.skipped ?? []), shown.ids[n - 1]])];
+    const next = await present(o, skipped);
+    return { reply: next ? `Left ${n} for later; I'll ask it again after the others.\n\nNext: ${next}` : "Left for later.", status: "answered_next" };
+  }
   // One question is shown at a time: "1 x 2 y" answers several at once, and only the first is this question's. Nothing is
   // saved from it (part of another answer could land here); the one question is asked again.
   if (shown.ids.length === 1 && /^\s*1\s*[.):-]?\s+\S[\s\S]*?(^|[\s,;])2\s*[.):-]?\s+\S/m.test(o.message) &&
@@ -359,7 +474,7 @@ export async function questionsTurn(
       return { reply: `I'm asking one question at a time, so nothing was saved. Just your answer to this one:\n${line(one, 1).replace(/^1\. /, "")}`, status: "partial" };
     }
   }
-  const parts = splitAnswers(o.message, shown.ids.length);
+  const parts = fitted ?? splitAnswers(o.message, shown.ids.length);
   if (!parts) return null;
   if ((await o.store.lastAssistantIntent(o.threadId)) !== QUESTIONS_INTENT) return null;
   if (Date.parse(shown.at) < o.now - 24 * 3600000) {
@@ -367,10 +482,28 @@ export async function questionsTurn(
   }
   const byId = new Map((await o.store.get(o.userId, shown.ids)).map((q) => [q.id, q]));
   const saved: string[] = [], open: string[] = [], jobs = new Set<string>(), savedQs: OpenQuestion[] = [];
+  let usedDraft = false;
   for (const [n, raw] of [...parts.entries()].sort((a, b) => a[0] - b[0])) {
     const q = byId.get(shown.ids[n - 1]);
     if (!q) { open.push(`${n}: that question is gone (the application was removed).`); continue; }
     if (NEVER_BY_TEXT.test(q.label)) { open.push(`${n}: type that one on the form yourself; Upmore never keeps it.`); continue; }
+    // A numbered line that is itself a draft command ("2 use", "2 use 2"): the offered draft for THAT question is used, as
+    // "use 2" alone would; a command naming another number, or another command, is never saved as the answer's text.
+    const dc = parseDraftCommand(raw);
+    if (dc) {
+      const d = shown.drafts?.[q.id];
+      if (dc.act !== "use" || (dc.n !== null && dc.n !== n)) { open.push(`${n}: say "${dc.act} ${n}" on its own line.`); continue; }
+      if (!d) { open.push(`${n}: there's no draft for ${n} to use; reply "${n}" and your answer.`); continue; }
+      if (Date.parse(d.at) < o.now - 24 * 3600000) { open.push(`${n}: that draft is more than a day old, so it wasn't saved.`); continue; }
+      const cd = checkAnswer(q, d.text);
+      if (!cd.ok) { open.push(`${n}: the draft ${cd.why}.`); continue; }
+      await o.store.answer(o.userId, q.id, cd.value);
+      saved.push(`${n}. ${said(q, cd.value)}`);
+      (q.job_ids ?? []).forEach((j) => jobs.add(String(j)));
+      savedQs.push(q); usedDraft = true;
+      delete shown.drafts![q.id];
+      continue;
+    }
     const c = checkAnswer(q, raw);
     // One at a time: "skip" moves on to the next open question; this one is asked again after the others.
     if (!c.ok && c.skip && shown.ids.length === 1) {
@@ -392,11 +525,11 @@ export async function questionsTurn(
   if (saved.length && !open.length && left > 0) {
     const next = await present(o, (shown.skipped ?? []).filter((id) => !shown!.ids.includes(id)));
     if (next) {
-      return { reply: [...savedHead(saved.map((x, i) => ({ q: savedQs[i], text: x.replace(/^\d+\. /, "") }))), "", `Next: ${next}`].join("\n"), status: "answered_next", jobs: [...jobs] };
+      return { reply: [...savedHead(saved.map((x, i) => ({ q: savedQs[i], text: x.replace(/^\d+\. /, "") })), { drafted: usedDraft }), "", `Next: ${next}`].join("\n"), status: "answered_next", jobs: [...jobs] };
     }
   }
   const reply = [
-    ...(saved.length ? savedHead(saved.map((x, i) => ({ q: savedQs[i], text: x }))) : ["Nothing was saved."]),
+    ...(saved.length ? savedHead(saved.map((x, i) => ({ q: savedQs[i], text: x })), { drafted: usedDraft }) : ["Nothing was saved."]),
     ...(open.length ? ["Still open:", ...open] : []),
     saved.length ? "They go on the forms the next time you prepare applications on your computer." : "",
     left > 0 && !open.length ? `${left} more question${left === 1 ? "" : "s"} waiting; say "what do you need from me" for ${left === 1 ? "it" : "them"}.` : "",
@@ -522,7 +655,9 @@ async function draftTurn(
     await o.store.setShown(o.userId, { ...shown, drafts });
     const still = (await o.store.get(o.userId, shown.ids)).filter((x) => !x.answer || x.misfit).length;
     // One at a time: the draft saved, the next open question is asked in the same reply.
-    if (!still && shown.ids.length === 1 && (await o.store.countOpen(o.userId)) > 0) {
+    // Architect ruling on D-093 (a): numbers always point at the most recent numbered list shown. After "use N" saves one of
+    // several, the questions still open are shown again, numbered afresh, so the next "use 1" or "2 yes" means that list.
+    if ((!still && shown.ids.length === 1 || shown.ids.length > 1) && (await o.store.countOpen(o.userId)) > 0) {
       const next = await present(o, (shown.skipped ?? []).filter((x) => !shown.ids.includes(x)));
       if (next) return { reply: [...savedHead([{ q, text: said(q, c.value) }], { drafted: true }), "", `Next: ${next}`].join("\n"), status: "answered_next", jobs: (q.job_ids ?? []).map(String) };
     }

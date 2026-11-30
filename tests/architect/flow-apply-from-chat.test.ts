@@ -14,6 +14,7 @@
 // Everything but the employer page (127.0.0.1) and the person's tap (an RPC as the person) is the product's own code.
 // Fail-first on b7291b6a: the chat ask is the router's named_role_apply explanation (worker not connected), nothing is
 // queued, and prepareAhead draws no candidate (career_apply_prepare_candidates reads alerts only).
+import { numberedQuestions } from "../helpers/one_question.ts";
 import assertNode from "node:assert/strict";
 import { pgBinDir, startPg } from "../flow/pg.ts";
 import { engineRunner, ownQueue, runApproved } from "../../workers/career-browser/approve-first.ts";
@@ -166,11 +167,16 @@ Deno.test({
 
       // One question at a time (coordinator review of #360): "what do you need from me" shows the first open question;
       // "skip" moves on to the next; the one shown is answered with the whole message, or "use 1" for its offered draft.
+      // Architect amendment (D-093, owner 2026-11-16, and ruling (a)): several open questions are shown in ONE numbered message,
+      // so the one wanted is found there by its number ("skip N" sets others aside only when it is not shown at all), and its
+      // offer is used with "use N". Was: one question per message, a bare "skip" to the next, always "use 1".
+      const numbered = (reply: string, label: string, company?: string) =>
+        numberedQuestions(reply).find(([, l]) => l.includes(label) && (!company || l.includes(company)))?.[0] ?? null;
       const untilShown = async (label: string, company?: string) => {
         let s = await say("what do you need from me");
         assertEquals(s.resultStatus, "shown", s.reply);
         for (let i = 0; i < 12 && !(s.reply.includes(label) && (!company || s.reply.includes(company))); i++) {
-          s = await say("skip");
+          s = await say(numberedQuestions(s.reply).length ? "skip 1" : "skip");
           assertEquals(s.resultStatus, "answered_next", s.reply);
         }
         assert(s.reply.includes(label) && (!company || s.reply.includes(company)), `${label}${company ? ` for ${company}` : ""} is asked: ${s.reply}`);
@@ -179,8 +185,9 @@ Deno.test({
       const useAll = async (labels: string[]) => {
         const texts: string[] = [];
         for (const label of labels) {
-          texts.push(await untilShown(label));
-          const used = await say("use 1");
+          const shown = await untilShown(label);
+          texts.push(shown);
+          const used = await say(`use ${numbered(shown, label) ?? 1}`);
           assert(/Saved, as drafted/.test(used.reply), `${label}: ${used.reply}`);
         }
         return texts.join("\n");
@@ -217,8 +224,9 @@ Deno.test({
       const SIBLING_WHY = "TEST Sibling ships weekly and I want to learn that pace.";
       await t.step("their words: phone, sponsorship and work authorization used by them; the first employer's essay typed for it alone", async () => {
         await useAll(["Phone", SPONSOR, AUTH]);
-        await untilShown(WHY, COMPANY);
-        const saved = await say(FIRST_WHY);
+        const shownWhy = await untilShown(WHY, COMPANY);
+        const nWhy = numbered(shownWhy, WHY, COMPANY);
+        const saved = await say(nWhy ? `${nWhy} ${FIRST_WHY}` : FIRST_WHY);
         assert(/kept word for word/.test(saved.reply), saved.reply);
         const left = await openKeys();
         assertEquals(left.length, 1, `the sibling's essay stays open: ${left.join(",")}`);
@@ -242,8 +250,9 @@ Deno.test({
 
       let preparedId2 = "";
       await t.step("the sibling's own essay, typed for it; then it is ready with that text and nothing of the first's", async () => {
-        await untilShown(WHY, SIBLING);
-        const saved = await say(SIBLING_WHY);
+        const shownWhy = await untilShown(WHY, SIBLING);
+        const nWhy = numbered(shownWhy, WHY, SIBLING);
+        const saved = await say(nWhy ? `${nWhy} ${SIBLING_WHY}` : SIBLING_WHY);
         assert(/kept word for word/.test(saved.reply), saved.reply);
         const done = await prepareAhead(deps);
         assertEquals(outcomes(done), [[JOB2, "ready"]], JSON.stringify(done));

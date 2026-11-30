@@ -6052,9 +6052,9 @@ const CareerRouter = (() => {
         const otherBasis = /\bmonth|\/\s*mo\b|\bweek|\bday\b/i.test(String(pick.pay || ""));
         const askHourly = /\b(?:hourly|an hour|per hour|by the hour|hour)\b/.test(t), askYearly = /\b(?:a year|per year|annual(?:ly)?|yearly|salary)\b/.test(t);
         const money = (n) => `$${Math.round(n).toLocaleString("en-US")}`;
-        const conv = !nums.length || otherBasis ? null : askHourly && !hourlyPay ? ` That is a yearly figure; at 2,080 work hours a year it comes to about ${nums.map((n) => money(n / 2080)).join(" to ")} an hour.`
+        const conv = !nums.length || otherBasis ? null : askHourly && !hourlyPay ? ` ${/\byear|\/\s*yr\b|\bannual|\bsalary|\bpa\b/i.test(String(pick.pay)) ? "That is yearly" : "The posting doesn't say per what; a figure that size is usually yearly"}, and at 2,080 work hours a year it comes to about ${nums.map((n) => money(n / 2080)).join(" to ")} an hour.`
           : askYearly && hourlyPay ? ` That is an hourly rate; at 2,080 work hours a year it comes to about ${nums.map((n) => money(n * 2080)).join(" to ")} a year.` : "";
-        const head = !stored ? `${name}: I don't have its pay on record.` : pick.pay ? `${name} pays ${pick.pay}${hourlyPay || otherBasis ? "" : " a year"}, as the posting lists it.` : `${name}: the posting doesn't list pay.`;
+        const head = !stored ? `${name}: I don't have its pay on record.` : pick.pay ? `${name} pays ${pick.pay}, as the posting lists it.` : `${name}: the posting doesn't list pay.`;
         return done(head, [conv ? conv.trim() : null, pick.url ? `The posting: ${pick.url}` : null, !stored ? "The link has the full posting." : null].filter(Boolean), next);
       }
       // (the composer keeps one sentence per fact, so the posting's own words go one sentence each, in order, up to four)

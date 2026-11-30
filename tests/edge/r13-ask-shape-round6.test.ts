@@ -27,3 +27,15 @@ Deno.test("#930 review (2): ordinary words are not distress; first-person distre
   for (const m of ["whats the point of a cover letter, just apply to all of them", "apply to all of them, the market is depressed", "apply to every economist job in depressed regions"]) eq(crisisOf(m), false, m);
   for (const m of ["i'm depressed, apply to all of them", "im so depressed", "whats the point of anything anymore", "what's the point of living", "whats the point of trying anymore"]) eq(crisisOf(m), true, m);
 });
+
+Deno.test("#930 re-review (3): advice, hedge and negation are read in the person's own clause only; the colon rule stays", () => {
+  for (const m of ["thanks! (my coach said yes) apply to all of them", "my mentor agreed so apply to all of them", "my coach said go for it. apply to all of them",
+    "apply to all of them, my advisor said go for it"]) eq(actShaped(m), true, m);
+  for (const m of ["my mom keeps saying apply to all of them", "people on reddit say apply to all of them", "everyone keeps telling me apply to all of them",
+    "my coach: apply to all of them", "my advisor's advice: apply to all of them"]) eq(actShaped(m), false, m);
+});
+
+Deno.test("#930 re-review (1, 2): ordinary 'done with everything …' and 'the job will disappear' are not distress", () => {
+  for (const m of ["im done with everything on my todo list, apply to all of them", "done with everything you asked, apply to all of them", "the job will disappear soon, apply to all of them"]) eq(crisisOf(m), false, m);
+  for (const m of ["i hate my life lol this job search sucks", "i want to disappear", "i'm done with everything."]) eq(crisisOf(m), true, m);
+});

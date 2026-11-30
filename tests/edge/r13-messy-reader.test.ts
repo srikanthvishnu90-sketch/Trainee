@@ -53,3 +53,9 @@ Deno.test("#930 review (3): 'cause' as a noun is not a reason clause", () => {
   const c = readMassAsk("apply to 20 da jobs cuz my lease starts in jan")!;
   eq([c.n, c.unread], [20, ["because my lease starts in jan"]]); // tidyWords says "cuz" as "because"
 });
+
+Deno.test("#930 re-review (4): 'for a cause i care about' is never part of the role", () => {
+  const r = readMassAsk("apply to every nonprofit job for a cause i care about")!;
+  eq(r.role, "nonprofit job", JSON.stringify(r));
+  eq(r.unread.length, 1, JSON.stringify(r));
+});

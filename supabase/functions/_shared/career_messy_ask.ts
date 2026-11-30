@@ -176,7 +176,7 @@ export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}
   if (/\bmore\b.*\b(?:like|similar)\b|\blike\s+(?:those|these|them|the\s+last)\b/.test(body)) return null;
   // Round 6 (B5): a reason given with the ask ("bc my lease starts in jan") is never the role or a place: unread, said apart.
   // "cause" / "cuz" only as a conjunction, never the noun ("the cause is close to me").
-  const why = /\s*,?\s*(?:\b(?:bc|b\/c|because|since)\b|(?<!\b(?:the|a|this|that|my|your|our|their|good|great)\s)\b(?:cause|cuz|coz)\b(?!\s+(?:is|was|of|for|i\s+care)\b)).*$/.exec(body);
+  const why = /\s*,?\s*(?:\bfor\s+(?:a|the|my)\s+(?:cause|mission|purpose|reason)\b|\b(?:bc|b\/c|because|since)\b|(?<!\b(?:the|a|this|that|my|your|our|their|good|great)\s)\b(?:cause|cuz|coz)\b(?!\s+(?:is|was|of|for|i\s+care)\b)).*$/.exec(body);
   const reason = why ? why[0].replace(/^[\s,]+/, "") : null;
   if (why) body = body.slice(0, why.index);
   // Other asks run into it: kept to name, never read as the role.

@@ -115,3 +115,20 @@ Deno.test("SLOP-5b-8 a completed claim in any clause is flagged; another clause'
   for (const r of [...DENIALS, "Your application isn't submitted yet."]) eq(unbackedClaims(r, []), [], `not a claim: ${r}`);
 });
 Deno.test("SLOP-5b-9 a labelled filter or format applied is no claim", () => eq(claimed("Remote filter: applied."), false));
+
+// Round 4 of #940: "after you said yes" is past, not pending; a filler opener ("No worries", "Never fear") is no negation; a dated
+// "Status: submitted on Nov 3." is the records' status, backed by a records read.
+const R4_CLAIMS = [
+  "I submitted it after you said yes.", "I applied to all 5 once you approved.", "When you said yes I submitted your application.",
+  "I submitted it as soon as you approved.", "Your application went through after you approved it.", "Don't worry I applied to all 5.",
+  "No worries I applied to Lakefront.", "No problem I submitted it.", "Never fear I applied.", "Nothing else to do now I applied.",
+  "I applied - no need to do anything.", "I applied; nothing else is needed.", "I submitted every one of them.", "I submitted the lot.",
+  "Your application, which went through, is done.",
+];
+Deno.test("SLOP-5b-10 past approvals, filler openers and bare deeds are claims; a dated labelled status with a read is backed", () => {
+  for (const r of R4_CLAIMS) ok(claimed(r), `claim: ${r}`);
+  for (const r of R4_CLAIMS) ok(claimed(r, READ), `claim with a records read: ${r}`);
+  eq(claimed("Status: submitted on Nov 3.", READ), false, "dated label status, read");
+  ok(claimed("Status: submitted on Nov 3."), "dated label status, no read");
+  for (const r of ["If you approve, your application is sent.", "Once you approve the card, I'll apply.", "When you say yes, your application goes in."]) eq(claimed(r), false, `pending: ${r}`);
+});

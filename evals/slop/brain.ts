@@ -1,9 +1,13 @@
 // The brain for the slop battery: evals/career/run.ts makeBrain, copied line for line (run.ts is the release's measured eval and
-// is not edited), with four marked additions so the File work the owner asked to see can happen as it does in production:
+// is not edited), with five marked additions so the File work the owner asked to see can happen as it does in production:
 //   1. files: agent-chat passes a File service on every channel (handler-career.ts, D-061 G11), run.ts's harness passes none, so
 //      create_file was never offered there. Here: createFileService over memoryFileStore, links minted on a placeholder host.
 //   2. the File links a turn made are appended to the reply, as the handler sends them after the answer (turnFileLinks).
 //   3. the end state lists the Files made (state.account.files).
+//   5. research: agent-chat passes `market` (research_market, research_company) while CAREER_RESEARCH_REPLY is on (D-047), with
+//      Claude's web search added while web research is on (D-060); run.ts passes none, so the battery's research asks had no
+//      sources. Here: the deps handler-career.ts builds, over research_web.ts's in-memory web for the battery's fictional
+//      employers (gen.ts POSTINGS). Only the page fetch and the web-search call are fixtures; no reply is touched.
 // Everything else (the staged decision, the tool policy, the router fallback, the search step, the stores) is run.ts's code.
 import { type BrainName, type ModelFn, searchStep } from "../career/harness.ts";
 import { brainSupportJudge, BRAIN_TURN_MS, type EvalItem, type Trace } from "../career/run.ts";
@@ -32,6 +36,15 @@ export async function makeSlopBrain(o: { name: BrainName; model: ModelFn | null;
   const host = CareerHost.createCareerHost({ CareerAccess: core.CareerAccess, CareerOnboarding: core.CareerOnboarding, CareerRouter: core.CareerRouter, CareerDoorstep: core.CareerDoorstep, CareerReply: core.CareerReply, CareerContainment: core.CareerContainment });
   const usesModel = o.name === "agent" || o.name === "staged";
   if (usesModel && !o.model) throw new Error(`the ${o.name} brain needs a model`);
+  // SLOP ADDITION 5: production's research deps (handler-career.ts `market:`), over the fixture web (research_web.ts). The web is
+  // the battery's whole fictional world (gen.ts POSTINGS): research items seed no job board, and an employer's own pages are on
+  // the web whatever the person's board holds.
+  const RW = await import("./research_web.ts");
+  const WEB_POSTINGS = (await import("./gen.ts")).POSTINGS;
+  const { researchReplyOn, researchBriefOn } = await import("../../supabase/functions/_shared/research_reply.ts");
+  const { claudeWebProvider, memoryWebCache, webResearchOn, withWebSearch } = await import("../../supabase/functions/_shared/research_web.ts");
+  const { freeResearchFor, freeReader } = await import("../../supabase/functions/_shared/research_free_sources.ts");
+  const { RESEARCH_DRAFT_MAX_TOKENS } = await import("../../supabase/functions/_shared/agent/research/draft_json.ts");
   const T0 = Date.UTC(2026, 9, 19, 15);
   const supportJudge = brainSupportJudge(o.env, o.model);
   // SLOP ADDITION 4: `seen` receives each reply as it is made, so a turn that fails or times out later still leaves the earlier
@@ -53,6 +66,16 @@ export async function makeSlopBrain(o: { name: BrainName; model: ModelFn | null;
     }));
     await board.putMany(seeded as any);
     let now = T0;
+    // SLOP ADDITION 5 (per item; the handler builds it per turn): search, read, draft, publish, judge.
+    const webCache = memoryWebCache(), web = RW.fixtureWeb([...WEB_POSTINGS, ...arr(item?.world?.postings).filter((p: any) => !WEB_POSTINGS.some((w) => w.url === p.url))]);
+    const market = (userId: string) => researchReplyOn(o.env) && o.model ? {
+      ...freeResearchFor(o.env, web.fetch, () => now),
+      read: freeReader({ fetch: web.fetch, resolver: RW.fixtureResolver, now: () => now }),
+      ...(webResearchOn(o.env) ? { search: withWebSearch(claudeWebProvider({ search: web.search, now: () => now, cache: webCache }), freeResearchFor(o.env, web.fetch, () => now).search), layout: "messages" as const } : {}),
+      draft: async (p: any) => { const r = await o.model!({ system: p.system, messages: p.messages.map((m: any) => ({ role: m.role, content: [{ type: "text", text: m.content }] })), max_tokens: RESEARCH_DRAFT_MAX_TOKENS }); return (r.content ?? []).filter((b: any) => b?.type === "text").map((b: any) => b.text).join(""); },
+      publish: researchBriefOn(o.env) && files ? async (data: unknown) => { const r = await files.create(userId, "research_brief", data); return r.ok && r.url ? { url: r.url } : null; } : null,
+      judge: supportJudge,
+    } : null;
     const replies: string[] = [], trace: Trace = [];
     const turnFn = async (a: any) => {
       const ctx: any = host.createTurnCtx({ userId: a.userId, threadId: a.userId, now, snapshot: a.stores.snapshot ?? null });
@@ -83,6 +106,7 @@ export async function makeSlopBrain(o: { name: BrainName; model: ModelFn | null;
           outreach: { store: outreach, model } as any,
           supportJudge,  // D-098: as production (market.judge there)
           ...(files ? { files } : {}),  // SLOP ADDITION 1
+          market: market(a.userId),  // SLOP ADDITION 5
           known: { standing: await memory.standing(a.userId), alerts: row ? { prefs: row.prefs, tz: row.tz } : null, pipeline: null, situation },
           ...(stagedPick ? { toolPolicy: stagedToolPolicy(stagedPick) } : {}) });  // as the handler: the router's answer rides as data
         BRAIN_TURN_MS.push(Math.round(performance.now() - t0));

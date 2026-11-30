@@ -241,8 +241,11 @@ Deno.test({
           const say = async (m: string) => { await pg.sql(`delete from public.agent_rate_limits`); return await chat.say(m); };
           if (i === 1) {
             // A stale yes: the card was shown more than 10 minutes ago (D-031), so the yes approves nothing.
+            // Architect amendment (D-109, owner 2026-11-29 "Yes, up to 24 hours if unchanged"): the chat's card yes is bound to
+            // the card by its id, so its window is a day while nothing on it changed; the stale card is 24 hours and a minute
+            // old (was 11 minutes, which D-109 now approves on an unchanged card). The yes still approves nothing.
             await say("show my applications");
-            await pg.sql(`update public.career_apply_cards set shown_at = now() - interval '11 minutes' where user_id = '${p.id}' and state = 'open'`);
+            await pg.sql(`update public.career_apply_cards set shown_at = now() - interval '24 hours 1 minute' where user_id = '${p.id}' and state = 'open'`);
             approvals.staleTried++;
             await say("yes");
             if ((await jobs(p.id)).length === 0) approvals.staleRefused++;

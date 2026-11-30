@@ -92,17 +92,18 @@ Deno.test("SLOP-6/2: the sourced lines lead, each with its source; a thin brief 
   assertNode.ok(!/analyst role/.test(assumed), assumed);
 });
 
-Deno.test("SLOP-6/3: a posting's pay field is read with the sentence before it, so a sourced pay line can stand", () => {
+Deno.test("SLOP-6/3: a posting's pay field is read with the posting's title line, so a sourced pay line can stand", () => {
   const page = { url: "https://jobs.lakefront-analytics.example/careers/data-analyst-intern", title: "Data Analyst Intern at Lakefront Analytics",
     text: "Data Analyst Intern at Lakefront Analytics\nLakefront Analytics is hiring a Data Analyst Intern in Chicago, IL.\nPay: $28/hr.\nSummer 2027 internship, onsite in Chicago 4 days a week." };
   const idx = indexPages([page], abbreviated, [], { ask: "what do data analysts make in chicago" });
   const unit = idx.pages[0].sentences.find((u) => /\$28/.test(u.text))!;
-  assertNode.equal(unit.text, "Lakefront Analytics is hiring a Data Analyst Intern in Chicago, IL. Pay: $28/hr.");
+  // (review of #939: the posting's own title line, never the sentence before the field)
+  assertNode.equal(unit.text, "Data Analyst Intern at Lakefront Analytics: Pay: $28/hr.");
   assertNode.ok(unit.quotable, "the pay unit can be quoted");
-  const f = findSupport("Lakefront Analytics lists a Chicago data analyst intern role at $28 per hour.", idx);
+  const f = findSupport("Lakefront Analytics lists a data analyst intern role at $28 per hour.", idx);
   assertNode.ok(f && /\$28/.test(f.sentence), "a drafted pay line finds its unit");
   // A figure the page does not give still finds nothing; a field with no figure is left alone.
-  assertNode.equal(findSupport("Lakefront Analytics lists a Chicago data analyst intern role at $35 per hour.", idx), null);
+  assertNode.equal(findSupport("Lakefront Analytics lists a data analyst intern role at $35 per hour.", idx), null);
   const none = indexPages([{ ...page, text: "Lakefront Analytics is hiring a Data Analyst Intern in Chicago, IL.\nPay: not listed." }], abbreviated, []);
   assertNode.ok(!none.pages[0].sentences.some((u) => /Pay: not listed/.test(u.text) && /hiring/.test(u.text)));
 });
@@ -119,4 +120,76 @@ Deno.test("SLOP-6/3: a research reply opens with what research found, not with a
   // Without a research answer, the search report is the answer and stays first; a reply of status lines alone is unchanged.
   assertNode.equal(researchFirst("I searched for analyst roles and found 0 postings. Nothing was sent.", { found: false }), "I searched for analyst roles and found 0 postings. Nothing was sent.");
   assertNode.equal(researchFirst("Nothing was sent.", { found: true }), "Nothing was sent.");
+});
+
+// ---------------------------------------------------------------------------------------------- review of #939 (fb1d40142)
+const LAKE = { url: "https://jobs.lakefront-analytics.example/careers/data-analyst-intern", title: "Data Analyst Intern at Lakefront Analytics" };
+Deno.test("SLOP-6 review 1 (D-007, D-024): a pay field is read with the posting's own title line only, never with the sentence before it", () => {
+  const page = { ...LAKE, text: "Data Analyst Intern at Lakefront Analytics\nLakefront Analytics is hiring a Data Analyst Intern in Chicago, IL.\nThe team also hires Senior Data Analysts in New York.\nPay: $28/hr." };
+  const idx = indexPages([page], abbreviated, [], { ask: "what do data analysts make" });
+  const units = idx.pages[0].sentences.map((u) => u.text);
+  assertNode.ok(!units.some((t) => /Senior Data Analysts/.test(t) && /\$28/.test(t)), units.join(" | "));
+  const pay = idx.pages[0].sentences.find((u) => /\$28/.test(u.text))!;
+  assertNode.equal(pay.text, "Data Analyst Intern at Lakefront Analytics: Pay: $28/hr.");
+  assertNode.ok(pay.quotable);
+  assertNode.equal(findSupport("Senior Data Analysts in New York earn $28 per hour.", idx), null);
+  // No title line on the page: the field is not joined to anything.
+  const bare = indexPages([{ ...page, text: "Lakefront Analytics is hiring a Data Analyst Intern in Chicago, IL.\nThe team also hires Senior Data Analysts in New York.\nPay: $28/hr." }], abbreviated, []);
+  assertNode.ok(!bare.pages[0].sentences.some((u) => /\$28/.test(u.text) && u.text !== "Pay: $28/hr."), bare.pages[0].sentences.map((u) => u.text).join(" | "));
+});
+
+Deno.test("SLOP-6 review 1: a \"Pay range\" heading over a figure is read as the posting's pay field", () => {
+  const page = { url: "https://careers.northlinehealth.example/jobs/data-analyst-remote", title: "Data Analyst at Northline Health",
+    text: "Data Analyst at Northline Health\nNorthline Health is hiring a Data Analyst in Remote (US).\nPay range\n$85,000 - $95,000\nFully remote within the US." };
+  const idx = indexPages([page], abbreviated, [], { ask: "what do remote data analysts make" });
+  const pay = idx.pages[0].sentences.find((u) => /\$85,000/.test(u.text))!;
+  assertNode.equal(pay.text, "Data Analyst at Northline Health: Pay range: $85,000 - $95,000");
+  assertNode.ok(pay.quotable);
+  assertNode.ok(findSupport("Northline Health's Data Analyst role pays $85,000 to $95,000.", idx), "a drafted pay line naming the posting finds it");
+});
+
+Deno.test("SLOP-6 review 2: a role the person never typed (the tool's input) is no role", async () => {
+  const said = "tell me about brightwater bank before my interview";
+  const r: any = await researchCompany({ company: "Brightwater Bank", role: "Financial Analyst", question: said, said, plan, deps: deps(ASSUMING), now: NOW, facts: [] });
+  assertNode.equal(r.role, null, "the model's role is not the person's");
+  assertNode.equal(r.frame ?? null, null, "so a reading that assumes it is dropped");
+  assertNode.equal(r.ask, "role");
+  const named: any = await researchCompany({ company: "Brightwater Bank", role: "Financial Analyst", question: said, said: `${said}, it's for the financial analyst job`, plan, deps: deps(ASSUMING), now: NOW, facts: [] });
+  assertNode.equal(named.role, "Financial Analyst");
+});
+
+Deno.test("SLOP-6 review 3: every way of stating the person's level, plans, fit or experience is caught when they gave none", () => {
+  const none = { role: null, interview: false };
+  for (const s of [
+    "As a new grad, you'll want to lead with your SQL project.",
+    "You'd start on the finance team building forecasts.",
+    "You will work on dashboards for clinic managers.",
+    "Since you're entry level, focus on Excel.",
+    "As an intern there you'd use SQL from week one.",
+    "Expect them to ask about your Tableau experience.",
+    "You're a strong fit for their analytics team.",
+    "Prep for the take-home since you have a final round next week.",
+  ]) assertNode.equal(assumesPerson(s, none), true, s);
+  for (const s of ["The internship program runs every summer.", "Brightwater Bank serves small businesses in New Jersey.", "Its analytics team builds reports for clinic managers."])
+    assertNode.equal(assumesPerson(s, none), false, s);
+});
+
+Deno.test("SLOP-6 review 4: with no role named, the chat note never asks what someone in the role would work on", async () => {
+  const said = "research brightwater bank for me";
+  const r: any = await researchCompany({ company: "Brightwater Bank", role: null, question: said, said, plan, deps: deps(ASSUMING), now: NOW, facts: [] });
+  assertNode.ok(!/in this role/.test(r.note), r.note);
+});
+
+Deno.test("SLOP-6 review 5: a negated interview is none; a sourced rewording stands; researchFirst keeps clarifications and moves nothing without an answer", async () => {
+  assertNode.equal(saidInterview("I don't have an interview yet"), false);
+  assertNode.equal(saidInterview("no interview scheduled, just curious"), false);
+  assertNode.equal(saidInterview("I have a final round next week"), true);
+  const said = "research brightwater bank for me";
+  const r: any = await researchCompany({ company: "Brightwater Bank", role: null, question: said, said, plan, deps: deps(ASSUMING), now: NOW, facts: [] });
+  // A model sentence the judge finds on the page stands though it is not a kept line word for word.
+  const reworded = "The bank's finance team prepares its budgets, forecasts and monthly performance reports.";
+  const out = await enforceCompanyReplySupported(`${reworded} [1]`, r, { judge: async (cs) => cs.map(() => "yes"), ask: said });
+  assertNode.ok(out.includes("finance team prepares"), out);
+  assertNode.equal(researchFirst("Did you mean Brightwater Bank in New Jersey? It serves small businesses [1].", { found: true }), "Did you mean Brightwater Bank in New Jersey? It serves small businesses [1].");
+  assertNode.equal(researchFirst("Nothing was sent or applied to. I couldn't verify a pay figure.", { found: false }), "Nothing was sent or applied to. I couldn't verify a pay figure.");
 });

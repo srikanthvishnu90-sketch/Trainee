@@ -121,6 +121,7 @@ edge_tests=(
   tests/edge/slop-unheld-skill.test.ts
   tests/edge/slop-search-correction.test.ts
   tests/edge/slop-review-915.test.ts
+  tests/edge/slop-rereview-915.test.ts
   tests/edge/s3-r12-fixes.test.ts
   tests/edge/s3-r12c-h022.test.ts
   tests/edge/s3-r12c-h013.test.ts

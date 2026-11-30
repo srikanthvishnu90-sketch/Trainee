@@ -1892,13 +1892,13 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       // SLOP-1 (D-024; file_claim_guard.ts): a reply on code's path that names a File as made stands only when a File was made this
       // turn and its link is in the reply; otherwise the claim is rewritten and the reply says no File was made. (The brain's replies
       // are held to their tool calls in agent/loop.ts.)
-      // Review of #915: the same check runs again on the final text, after the reply writer (below). A document that rides the turn
-      // itself (a tailored resume's PDF) is what was made, so its reply is not held to a File link.
+      // Review of #915: the same check runs again on the final text, after the reply writer (below). Re-review: a document that rides
+      // the turn (a tailored resume's PDF) backs only the sentence that describes it; every other File claim is still checked.
       const fileClaimCheck = () => {
         if (out.handler === "agent") return;
         const r = (out as any).result;
-        if (turnDocuments.length || (Array.isArray(r?.documents) && r.documents.length) || r?.artifact?.pdf) return;
-        const g = guardFileClaim(out as any, madeFileLinks);
+        const documentDelivered = !!(turnDocuments.length || (Array.isArray(r?.documents) && r.documents.length) || r?.artifact?.pdf);
+        const g = guardFileClaim(out as any, madeFileLinks, { documentDelivered });
         if (g.rewritten) { out = g.out as typeof out; agentMeta = { ...(agentMeta || {}), file_claim_rewritten: g.claims.map((c) => c.slice(0, 120)).slice(0, 3) }; }
       };
       fileClaimCheck();

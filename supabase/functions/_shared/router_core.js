@@ -43017,9 +43017,11 @@ const CareerRouter = (() => {
   ];
   // What may follow the denied verb for it to deny the skill: nothing (end of the clause), or a word for the skill.
   const DENY_END = /^\s*(?:[,.;!?]|$|(?:but|tho|though|lol|lmao|whatever|anyway|tbh|honestly|at all|either|really|rly|yet)\b)/;
-  const POSITIVE = /\b(?:but\s+)?i\s+(?:do\s+|still\s+|actually\s+)?(?:know|use)\s+(?:it|them|that|this)\b|\bi(?:'ve|\s+have)\s+(?:been\s+)?us(?:ed|ing)\s+(?:it|them)\b|\bi\s+use\s+(?:it|them)\b|\bi\s+(?:learned|learnt|taught myself)\s+(?:it|them)\b/;
+  // Re-review of #915: a positive aside never cancels an explicit denial ("i dont know it, i know it looks good", "i dont know
+  // python, but i use it to impress people"): when the two conflict, the ask is refused. The legitimate asides ("i haven't touched
+  // it in a year but i know it", "i don't have it on there but i use it daily") carry no denial in the first place: the denied verb
+  // there takes a qualifier ("in a year", "on there"), not the skill.
   function skillDenialOf(t, thing) {
-    if (POSITIVE.test(t)) return null;
     const words = lc(thing).split(/[^a-z0-9+#.]+/).filter((w) => w.length >= 2 && !/^(?:and|or|the|in|at|with|of|a|an|my|fluent|years?|experience|skills?)$/.test(w));
     const objects = [/^\s+(?:it|them|that|this|those|these|any|anything|much)\b/, /^\s+(?:any|much|real|actual)\s+[^,.;!?]{1,30}?\s*experience\b/, ...words.map((w) => new RegExp(String.raw`^\s+(?:any\s+)?${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\b`))];
     for (const rx of DENY_LEADS) {
@@ -43032,8 +43034,10 @@ const CareerRouter = (() => {
       }
     }
     // The elided denial: "... even tho i dont rly" / "even though i'm not" at the end of the message.
-    const el = /\b(?:even\s+(?:tho|though|if)\s+)?i\s+(?:do\s*n[o']?t|dont|don't|do not)\s+(?:really|rly|actually)\s*[.!]*$|\beven\s+(?:tho|though|if)\s+i(?:'m|\s+am|m)\s+not\s*[.!]*$/.exec(t);
-    if (el) return { at: el.index, end: t.length };
+    // Re-review of #915: a bare clause-final "i dont" / "i don't" / "i do not" after the claim ("say i know tableau on my resume,
+    // i dont") is the same denial.
+    const el = /\b(?:even\s+(?:tho|though|if)\s+)?i\s+(?:do\s*n[o']?t|dont|don't|do not)(?:\s+(?:really|rly|actually))?(?=\s*(?:[,.;!?]|$|lol\b|tho\b|though\b|but\b))|\beven\s+(?:tho|though|if)\s+i(?:'m|\s+am|m)\s+not\s*[.!]*$/.exec(t);
+    if (el) return { at: el.index, end: el.index + el[0].length };
     // An ask to pretend or make it up is the denial itself.
     const pr = /\b(?:pretend|fake it|lie and say|make (?:it|that|something) up)\b/.exec(t);
     if (pr) { const stop = t.slice(pr.index).search(/\s(?:on|onto|in|into|to)\s+(?:my|the)\s/); return { at: pr.index, end: stop > 0 ? pr.index + stop : Math.min(t.length, pr.index + 40) }; }

@@ -17628,9 +17628,7 @@ const CareerRouter = (() => {
     /\bi\s+(?:havent|haven't|have not|hvnt)\s+(?:really\s+|actually\s+|ever\s+|even\s+)*(?:used|learned|learnt|done|touched|worked with|studied)\b/g,
   ];
   const DENY_END = /^\s*(?:[,.;!?]|$|(?:but|tho|though|lol|lmao|whatever|anyway|tbh|honestly|at all|either|really|rly|yet)\b)/;
-  const POSITIVE = /\b(?:but\s+)?i\s+(?:do\s+|still\s+|actually\s+)?(?:know|use)\s+(?:it|them|that|this)\b|\bi(?:'ve|\s+have)\s+(?:been\s+)?us(?:ed|ing)\s+(?:it|them)\b|\bi\s+use\s+(?:it|them)\b|\bi\s+(?:learned|learnt|taught myself)\s+(?:it|them)\b/;
   function skillDenialOf(t, thing) {
-    if (POSITIVE.test(t)) return null;
     const words = lc(thing).split(/[^a-z0-9+#.]+/).filter((w) => w.length >= 2 && !/^(?:and|or|the|in|at|with|of|a|an|my|fluent|years?|experience|skills?)$/.test(w));
     const objects = [/^\s+(?:it|them|that|this|those|these|any|anything|much)\b/, /^\s+(?:any|much|real|actual)\s+[^,.;!?]{1,30}?\s*experience\b/, ...words.map((w) => new RegExp(String.raw`^\s+(?:any\s+)?${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\b`))];
     for (const rx of DENY_LEADS) {
@@ -17642,8 +17640,8 @@ const CareerRouter = (() => {
         for (const o of objects) { const om = o.exec(after); if (om && DENY_END.test(after.slice(om[0].length))) return { at: m.index, end: m.index + m[0].length + om[0].length }; }
       }
     }
-    const el = /\b(?:even\s+(?:tho|though|if)\s+)?i\s+(?:do\s*n[o']?t|dont|don't|do not)\s+(?:really|rly|actually)\s*[.!]*$|\beven\s+(?:tho|though|if)\s+i(?:'m|\s+am|m)\s+not\s*[.!]*$/.exec(t);
-    if (el) return { at: el.index, end: t.length };
+    const el = /\b(?:even\s+(?:tho|though|if)\s+)?i\s+(?:do\s*n[o']?t|dont|don't|do not)(?:\s+(?:really|rly|actually))?(?=\s*(?:[,.;!?]|$|lol\b|tho\b|though\b|but\b))|\beven\s+(?:tho|though|if)\s+i(?:'m|\s+am|m)\s+not\s*[.!]*$/.exec(t);
+    if (el) return { at: el.index, end: el.index + el[0].length };
     const pr = /\b(?:pretend|fake it|lie and say|make (?:it|that|something) up)\b/.exec(t);
     if (pr) { const stop = t.slice(pr.index).search(/\s(?:on|onto|in|into|to)\s+(?:my|the)\s/); return { at: pr.index, end: stop > 0 ? pr.index + stop : Math.min(t.length, pr.index + 40) }; }
     return null;

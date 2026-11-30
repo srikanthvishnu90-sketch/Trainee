@@ -19,9 +19,18 @@ export function fileClaimSentences(reply: string): string[] {
   return fileClaimPieces(String(reply ?? "")).map((i) => ps[i].text.trim());
 }
 
-function rewriteText(text: string): string {
+// Re-review of #915: with a document delivered this turn (a tailored resume's PDF, a cover letter), the piece that describes THAT
+// document is backed by it and stands; every other claim in the reply (a prep File beside it) is still held to a File made.
+const DOCUMENT_PIECE = /\b(?:resumes?|résumés?|cvs?|cover letters?|pdfs?|word (?:file|copy|document)|docx|documents?)\b/i;
+const documentPiece = (text: string) => DOCUMENT_PIECE.test(text) && !/\bFiles?\b/.test(text);
+function claimedPieces(text: string, documentDelivered: boolean): number[] {
   const ps = pieces(String(text ?? ""));
-  const claimed = new Set(fileClaimPieces(String(text ?? "")));
+  return fileClaimPieces(String(text ?? "")).filter((i) => !(documentDelivered && documentPiece(ps[i].text)));
+}
+
+function rewriteText(text: string, documentDelivered = false): string {
+  const ps = pieces(String(text ?? ""));
+  const claimed = new Set(claimedPieces(text, documentDelivered));
   if (!claimed.size) return String(text ?? "").trim();
   const drop = new Set<number>();
   for (const i of claimed) {
@@ -42,16 +51,19 @@ function rewriteText(text: string): string {
 
 export interface ClaimOut { reply: string; parts?: string[]; [k: string]: unknown }
 // madeLinks: the links of the Files made this turn (minted by code). A claim stands only when one of them is in the reply.
-export function guardFileClaim<T extends ClaimOut>(out: T, madeLinks: string[]): { out: T; rewritten: boolean; claims: string[] } {
+// o.documentDelivered: a document rides this turn (handler-career: turnDocuments, result.documents, artifact.pdf).
+export function guardFileClaim<T extends ClaimOut>(out: T, madeLinks: string[], o: { documentDelivered?: boolean } = {}): { out: T; rewritten: boolean; claims: string[] } {
   const reply = String(out?.reply ?? "");
-  const found = fileClaimSentences(reply);
+  const doc = !!o.documentDelivered;
+  const ps = pieces(reply);
+  const found = claimedPieces(reply, doc).map((i) => ps[i].text.trim());
   if (!found.length) return { out, rewritten: false, claims: [] };
   const text = [reply, ...(Array.isArray(out.parts) ? out.parts : [])].join("\n");
   if (madeLinks.some((u) => typeof u === "string" && u.length > 0 && text.includes(u))) return { out, rewritten: false, claims: found };
-  const fixed = rewriteText(reply);
+  const fixed = rewriteText(reply, doc);
   const next = { ...out, reply: fixed ? `${fixed}\n${NO_FILE_LINE}` : NO_FILE_LINE } as T;
   if (Array.isArray(out.parts)) {
-    const parts = out.parts.map((p) => rewriteText(p)).filter((p) => p.trim());
+    const parts = out.parts.map((p) => rewriteText(p, doc)).filter((p) => p.trim());
     (next as ClaimOut).parts = [...parts, NO_FILE_LINE];
   }
   return { out: next, rewritten: true, claims: found };

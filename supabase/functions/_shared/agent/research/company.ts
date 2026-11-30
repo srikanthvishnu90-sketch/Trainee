@@ -197,8 +197,8 @@ const ROLE_REF = /(?<![\p{L}])(?:the|this|that|their)\s+(?:[\p{L}-]+\s+){0,2}(?:
 const DIRECT = [
   // (review 4 of #939: any "you'll / you'd / you will / you would" + a verb is life at the company, "you'll be in a cost-cutting
   // unit", "you'd earn $28/hr there"; only the tip verbs, where to look, are not: "You'll find their 10-K on the SEC site")
-  // (review 5: could, might, may and "can expect to" too; a tip is a tip verb, alone or after want to / need to / have to / should)
-  /(?<![\p{L}])you(?:['’]ll|['’]d|\s+will|\s+would|\s+could|\s+might|\s+may|\s+can\s+expect\s+to)\s+(?!(?:likely\s+|probably\s+|also\s+|then\s+|first\s+)?(?:(?:want|need|have)\s+to\s+|should\s+)?(?:find|check|look|see|search|read|visit|apply\s+through)(?![\p{L}]))\p{L}/iu,
+  // (review 6: can and should too) (review 5: could, might, may and "can expect to" too; a tip is a tip verb, alone or after want to / need to / have to / should)
+  /(?<![\p{L}])you(?:['’]ll|['’]d|\s+will|\s+would|\s+could|\s+might|\s+may|\s+can\s+expect\s+to|\s+can|\s+should)\s+(?!(?:likely\s+|probably\s+|also\s+|then\s+|first\s+)?(?:(?:want|need|have)\s+to\s+|should\s+)?(?:find|check|look|see|search|read|visit|apply\s+through)(?![\p{L}]))\p{L}/iu,
   /(?<![\p{L}])as\s+an?\s+(?:[\p{L}-]+\s+){0,2}?(?:new\s+grad|grad|graduate|intern|student|junior|senior|entry[- ]level\p{L}*|hire|candidate|applicant|analyst|engineer|developer|associate)(?![\p{L}])/iu,
   /(?<![\p{L}])(?:since|because|as|now\s+that|given\s+that)\s+you(?:['’]re|['’]ve|\s+are|\s+have|\s+had|\s+got)(?![\p{L}])/iu,
   /(?<![\p{L}])you(?:['’]re|\s+are)\s+(?:a|an|the|entry|junior|senior|new|early|strong|well|good|great|qualified|ready|likely|interviewing|applying|joining|working|hired|starting|moving|aiming|targeting)(?![\p{L}])/iu,

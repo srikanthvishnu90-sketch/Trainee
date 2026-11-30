@@ -14,6 +14,7 @@
 // is named in the restatement.
 
 import { US_CITIES } from "./posting_place.ts";
+import { CareerIntel, CareerSafety } from "./router_core.career.js";
 
 // ------------------------------------------------------------------------------------------------ tidy: texting to words
 // Texting spellings of the words a mass-apply ask is read by. Only these, and single slips of the long words below.
@@ -158,12 +159,36 @@ export interface MassRead {
 const NUM_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, fifteen: 15, twenty: 20,
   thirty: 30, forty: 40, fifty: 50, hundred: 100, "a hundred": 100 };
 const ROLE_NOUN = /\b(?:jobs?|roles?|positions?|postings?|openings?|gigs?|spots?|opportunities|opps|listings?|internships?|ones)\b/;
-const TITLE_SKIP = /^(?:senior|sr|junior|jr|entry[- ]level|lead|principal|staff|manager|management|director|contract|contractor|contracts|part[- ]time|temp|temporary|unpaid|internships?|interns?|managerial|exec|executive)$/;
+// Round 4 of #901: ONE table of title families. `typed` reads what the person wrote ("sr", "jr.", "interns"); `key` is what the
+// restatement says ("skipping senior titles"); `title` is what the filter leaves out, on letter boundaries over the posting's
+// title ("Sr. Data Analyst", "Data Analyst Intern"). The reading keeps the key only, so what is said and what is left out
+// cannot drift apart.
+export const TITLE_FAMILIES: { key: string; typed: RegExp; title: RegExp }[] = [
+  { key: "senior", typed: /^(?:senior|sr\.?|snr)$/, title: /(?<![a-z])(?:senior|sr|snr)(?![a-z])/i },
+  { key: "junior", typed: /^(?:junior|jr\.?)$/, title: /(?<![a-z])(?:junior|jr)(?![a-z])/i },
+  { key: "entry-level", typed: /^entry[- ]?level$/, title: /(?<![a-z])entry[- ]?level(?![a-z])/i },
+  { key: "intern", typed: /^(?:interns?|internships?)$/, title: /(?<![a-z])(?:interns?|internships?)(?![a-z])/i },
+  { key: "lead", typed: /^leads?$/, title: /(?<![a-z])lead(?![a-z])/i },
+  { key: "principal", typed: /^principal$/, title: /(?<![a-z])principal(?![a-z])/i },
+  { key: "staff", typed: /^staff$/, title: /(?<![a-z])staff(?![a-z])/i },
+  { key: "manager", typed: /^(?:managers?|management|managerial|mgr)$/, title: /(?<![a-z])(?:managers?|management|mgr)(?![a-z])/i },
+  { key: "director", typed: /^directors?$/, title: /(?<![a-z])directors?(?![a-z])/i },
+  { key: "contract", typed: /^(?:contracts?|contractors?)$/, title: /(?<![a-z])(?:contract|contractor)(?![a-z])/i },
+  { key: "part-time", typed: /^part[- ]?time$/, title: /(?<![a-z])part[- ]?time(?![a-z])/i },
+  { key: "temporary", typed: /^(?:temp|temporary)$/, title: /(?<![a-z])(?:temp|temporary)(?![a-z])/i },
+  { key: "unpaid", typed: /^unpaid$/, title: /(?<![a-z])unpaid(?![a-z])/i },
+  { key: "executive", typed: /^(?:exec|executive)$/, title: /(?<![a-z])(?:exec|executive)(?![a-z])/i },
+];
+export const titleFamilyOf = (typed: string): string | null => TITLE_FAMILIES.find((f) => f.typed.test(String(typed ?? "").trim().toLowerCase()))?.key ?? null;
+// Whether a posting's title carries any of these families (the keys a reading holds).
+export function titleInFamilies(title: string, keys: string[]): boolean {
+  return TITLE_FAMILIES.some((f) => keys.includes(f.key) && f.title.test(String(title ?? "")));
+}
 // A size or kind of employer the postings can't show: never a filter, asked (review of #901).
 const KIND_SKIP = /^(?:big|small|large|huge|tiny|famous|unknown|startups?|start ups?|big tech|faang|maang|banks?|big banks|the big banks|agencies|staffing(?: agencies)?|recruiting firms|recruiters|crypto|defense|government|gov|consulting(?: firms)?|nonprofits?|non profits?|small companies|big companies|large companies|mlms?|f500|fortune 500)$/;
 const APPLIED_SKIP = /^(?:(?:the\s+)?(?:ones?|jobs?|roles?|places?|companies|those|any)?\s*(?:that\s+)?(?:i'?ve|i\s+have|i|we)?\s*(?:already\s+)?(?:applied(?:\s+(?:to|for|at))?|sent(?:\s+to)?)(?:\s+(?:before|already|yet))?|(?:already\s+)?applied(?:\s+ones?)?|dupes|duplicates|repeats|ones?\s+i\s+did)$/;
 // A limit word and what follows it, to the next comma, "but", a positive clause or the end.
-const EXCL_HEAD = /(?:^|,\s*|\s)(?:but\s+|and\s+)?(?:not\s+(?:at|in|from|for)\s+|not\s+|no\s+(?:more\s+)?|nothing\s+(?:at|from|in)\s+|none\s+(?:at|from|in)\s+|skip(?:ping)?\s+(?:(?:the\s+)?(?:ones?|jobs?|roles?|anything)\s+(?:at|from|in)\s+)?|except(?:\s+for)?\s+(?:(?:the\s+)?(?:ones?|jobs?|roles?|anything)\s+(?:at|from|in)\s+)?|excluding\s+|exclude\s+|without\s+|avoid(?:ing)?\s+|minus\s+|besides\s+|other\s+than\s+|ignore\s+|leave\s+out\s+|(?:do\s+not|don't)\s+(?:include|do|apply\s+(?:to|at)|want|send\s+(?:to|any\s+to))\s+(?:(?:the\s+)?(?:ones?|anything|jobs?|roles?)\s+(?:at|from|in)\s+)?|not\s+interested\s+in\s+)/;
+const EXCL_HEAD = /(?:^|,\s*|\s)(?:but\s+|and\s+)?(?:not\s+(?:at|in|from|for)\s+|not\s+|no\s+(?:more\s+)?|nothing\s+(?:at|from|in)\s+|none\s+(?:at|from|in)\s+|skip(?:ping)?\s+(?:(?:the\s+)?(?:ones?|jobs?|roles?|anything)\s+(?:at|from|in)\s+)?|except(?:\s+for)?\s+(?:(?:the\s+)?(?:ones?|jobs?|roles?|anything)\s+(?:at|from|in)\s+)?|excluding\s+|exclude\s+|without\s+|avoid(?:ing)?\s+|minus\s+|besides\s+|other\s+than\s+|apart\s+from\s+|ignore\s+|leave\s+out\s+|(?:do\s+not|don't)\s+(?:include|do|apply\s+(?:to|at)|want|send\s+(?:to|any\s+to))\s+(?:(?:the\s+)?(?:ones?|anything|jobs?|roles?)\s+(?:at|from|in)\s+)?|not\s+interested\s+in\s+)/;
 const CLAUSE_END = /\s*(?:,|\band\s+(?=skip|no\b|not\b|except|exclude|avoid|without)|\bbut\b|\bthat\b(?!'s)|\bwhich\b|\bwith\b|\bin\s+(?=\S)|\bnear\b|\baround\b|$)/;
 const NEVER_NAME = new Set(["the", "a", "an", "it", "them", "those", "these", "one", "ones", "way", "matter", "problem", "worries", "rush", "cap", "lie", "more", "pressure", "cover", "letter", "letters", "cover letters"]);
 const OTHER_ASK = /\s*(?:,\s*)?\b(?:and\s+then|then|and\s+also|also|plus|after\s+that|and)\s+(?=(?:tailor|write|draft|make|send\s+(?:me|a|an|my)\b|message|email|text|dm|reach\s+out|research|tell|remind|track|set\s+up|update|fix|show|give|prep|prepare|look\s+up|check|find\s+(?:me\s+)?(?:recruiters|people|contacts|alumni)|keep|deploy|move)\b)/;
@@ -209,6 +234,20 @@ export function applyClauseOf(message: string): string {
   const parts = tidyWords(message).split(/\s*(?:[,;.!?]+|\band\s+then\b|\bthen\b|\band\b)\s*/).filter(Boolean);
   return parts.find((x) => APPLY_WORD.test(x)) ?? message;
 }
+// Round 4 of #901: a message with crisis words is never read as an apply ask and never said back. The core's two crisis screens
+// decide, as agent-chat/crisis.ts reads them (the handler answers such a turn with the core's own reply), and the forms people
+// type that the screens miss ("i wanna die", "kms").
+const CRISIS_WORDS = /\b(?:wann?a\s+die|want\s+to\s+die|kms|kill\s+my\s*self|end\s+my\s+life|end\s+it\s+all|unalive|suicid\w*|self[- ]?harm|hurt\s+my\s*self|(?:don'?t|do\s+not)\s+want\s+to\s+(?:live|be\s+alive|be\s+here\s+anymore)|better\s+off\s+dead|no\s+reason\s+to\s+live)\b/;
+export function crisisOf(message: string): boolean {
+  const text = String(message ?? "").replace(/[‘’ʼ]/g, "'");
+  if (CRISIS_WORDS.test(tidyWords(text)) || CRISIS_WORDS.test(text.toLowerCase())) return true;
+  try { const r = (CareerIntel as any)?.respondToRequest?.(text); if (r && r.action === "support" && /\b988\b/.test(String(r.text ?? ""))) return true; } catch { /* the other screen decides */ }
+  try { const d = (CareerSafety as any)?.distressResponse?.({ text, profileFacts: [] }); if (d && d.crisis === true) return true; } catch { /* not a crisis by code's rule */ }
+  return false;
+}
+const LIMIT_IN_PLACE = /\b(?:apart|except|without|leave|but|no|not|skip|minus|besides|other\s+than|ignore|avoid|excluding|exclude|ones?|stuff)\b/;
+// What a send verb is sent TO: a person is outreach (the networking or draft turn's), never an application (round 4 of #901).
+const PEOPLE = /\b(?:recruiters?|recruiting\s+team|hiring\s+(?:managers?|team)|managers?|people|persons?|contacts?|alumni|alumnae|alums?|founders?|ceos?|hr|talent\s+(?:team|acquisition)|connections?|(?:my\s+)?network|referrers?|someone|anyone|everyone|folks|friends?|mentors?)\b/;
 const BOUNDARY = /\b(?:don'?t|do\s+not|dont)\s+(?:do|actually|really)\b|\bjust\s+(?:explain\w*|asking|curious|wondering|thinking)\b|\brealistically\b|\bwhat\s+would\s+(?:that|it|this)\b|\bin\s+theory\b|\bhypothetical\w*\b/;
 // Round 3 of #901 (architect ruling 1): a cancel or a pause anywhere in the message is a boundary; nothing is queued.
 //   CANCEL: the ask is withdrawn: "..., nvm", "nah", "forget it", "cancel", "scratch that", "jk", "actually don't".
@@ -234,8 +273,11 @@ export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}
   if (!raw.trim() || raw.length > 2000 || /https?:\/\//i.test(raw)) return null;
   // A question with more after it ("could u apply to 75 internships in one night? what would that even take"), or the person
   // setting a boundary ("don't do it", "just explaining", "realistically"), is a question to answer, never an ask to act (G6).
-  if (/\?\s*\S/.test(raw.trim()) || BOUNDARY.test(tidyWords(raw))) return null;
-  let t = tidyWords(raw);
+  if (/\?\s*\S/.test(raw.trim()) || BOUNDARY.test(tidyWords(raw)) || crisisOf(raw)) return null;
+  // Round 4 of #901: the other ways an exclusion is typed, said the way the reader reads them: "(no amazon)" is ", no amazon";
+  // "w/out" and "w/o" are "without"; "excpt" is "except"; "leave amazon out" is "leave out amazon".
+  let t = tidyWords(raw).replace(/\(\s*/g, ", ").replace(/\s*\)/g, " ").replace(/\bwith\s+out\b|\bw\/o(?:ut)?\b/g, "without")
+    .replace(/\b(?:excpt|exept|excep)\b/g, "except").replace(/\bleave\s+((?:the\s+)?[a-z0-9&.' -]{1,40}?)\s+out\b/g, "leave out $1").replace(/\s+/g, " ").trim();
   // Lead and trail filler, and "can you" / "i want you to" as the ask itself.
   for (let i = 0; i < 4; i++) {
     const b = t;
@@ -258,6 +300,8 @@ export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}
     // "apply button broken, apply to 20 ...": the apply that takes "to" / "for" is the ask; "apply" as a noun is not.
     const v = /\b(?:mass\s+)?(?:apply|applying)(?:\s+me|\s+for\s+me)?\s+(?:to|for)\s+(.+)$/.exec(t) ?? /\b(?:mass\s+)?(?:apply|applying)(?:\s+me)?(?:\s+(?:to|for|at))?\s+(.+)$|\b(?:send|shoot|fire|submit)\s+(?:out\s+)?(?:my\s+)?(?:apps|applications|resumes?)\s+(?:out\s+)?(?:to|for|at)\s+(.+)$/.exec(t);
     if (!v) return null;
+    // "send my resume to every recruiter in chicago": sent to people, so outreach, never an apply ask (round 4 of #901).
+    if (v[2] && PEOPLE.test(v[2]) && !/\b(?:jobs?|roles?|positions?|postings?|openings?|internships?|listings?)\b/.test(v[2])) return null;
     const before = t.slice(0, v.index);
     if (/\b(?:don'?t|do\s+not|never|not|no)\s*$/.test(before)) return null;
     body = v[1] ?? v[2];
@@ -313,7 +357,7 @@ export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}
       if (APPLIED_SKIP.test(x0) || APPLIED_SKIP.test(x)) skipApplied = true;
       else if (/^(?:onsite|on site|in office|in person|in-person|hybrid)$/.test(x)) skipPlaces.push(x);
       else if (pl) skipPlaces.push(pl.key);
-      else if (TITLE_SKIP.test(x)) skipTitles.push(x.replace(/^sr$/, "senior").replace(/^part time$/, "part-time"));
+      else if (titleFamilyOf(x)) skipTitles.push(titleFamilyOf(x)!);
       else if (KIND_SKIP.test(x)) kinds.push(x.replace(/^the\s+/, ""));
       else if (VAGUE.test(x)) unread.push(`${h[0].trim()} ${x0}`.replace(/\s+/g, " "));
       // A name: an employer only once the turn finds it among the postings, exactly or by a slip (messyManyTurn); else asked.
@@ -355,6 +399,8 @@ export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}
     parts.forEach((p, i) => {
       const k = known(p);
       if (k) places.push(k);
+      // A first place that holds a limit word ("chicago apart from the weird stuff") is a clause it can't read, never a place.
+      else if (i === 0 && LIMIT_IN_PLACE.test(p)) unreadPlace.push(p);
       else if (i === 0 && /^[a-z][a-z .'-]{1,30}$/.test(p) && !ROLE_NOUN.test(p)) places.push({ key: p, name: title(p) });
       else if (i > 0 && !/^(?:asap|pls|please|rn|now|thx|thanks|ty|lol|fr|tho|though|today|tmrw|tomorrow)$/.test(p)) unreadPlace.push(p);
     });
@@ -402,7 +448,7 @@ export function exclusionsOf(r: MassRead): string[] {
   if (r.kinds.length) out.push(and(r.kinds));
   return out;
 }
-export function restateOf(r: MassRead, o: { listSize?: number } = {}): string {
+export function restateOf(r: MassRead, o: { listSize?: number; factsAs?: string } = {}): string {
   const exc = exclusionsOf(r);
   let head: string;
   if (r.list) head = `${r.n ? `the first ${r.n} of` : "every role on"} the list I showed${o.listSize ? ` (${o.listSize})` : ""}`;
@@ -415,8 +461,9 @@ export function restateOf(r: MassRead, o: { listSize?: number } = {}): string {
     head = `${r.n ? (r.n === 1 ? "the top" : String(r.n)) : "every"} ${remote && !named.length ? "remote " : ""}${role}${where}`;
   }
   const one = r.n === null || r.n === 1;
-  const limits = [r.sponsor ? `that ${one ? "sponsors" : "sponsor"} visas` : "", r.qualify ? `that ${one ? "matches" : "match"} your confirmed facts` : ""].filter(Boolean).join(" and ");
-  return `${head}${limits ? ` ${limits}` : ""}${exc.length ? `, skipping ${and(exc)}` : ""}${r.unread.length ? `, ${and(r.unread.map((u) => `"${u}"`))}` : ""}`;
+  const limits = [r.sponsor ? `that ${one ? "sponsors" : "sponsor"} visas` : "", r.qualify ? `that ${one ? "matches" : "match"} ${o.factsAs ?? "your confirmed facts"}` : ""].filter(Boolean).join(" and ");
+  // A clause it can't read is never part of the reading (round 4 of #901): the reply says it apart, in one line.
+  return `${head}${limits ? ` ${limits}` : ""}${exc.length ? `, skipping ${and(exc)}` : ""}`;
 }
 
 // ------------------------------------------------------------------------------------------------ named roles, typed messy

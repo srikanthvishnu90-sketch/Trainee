@@ -21,7 +21,7 @@ import { sameCompany, type TrackedApp } from "./career_mail.ts";
 import { fitOf, scoringProfileFor } from "./career_search.ts";
 import { refusesSponsorship, sameEmployerName } from "./posting_constraints.ts";
 import { US_CITIES } from "./posting_place.ts";
-import { actShaped, applyClauseOf, applyMention, cancelOf, pauseOf, statementShaped, employerDistance, exclusionsOf, hedgeOf, type MassRead, namedCanon, nearEmployer, readMassAsk, restateOf, tidyWords } from "./career_messy_ask.ts";
+import { actShaped, applyClauseOf, applyMention, crisisOf, titleInFamilies, cancelOf, pauseOf, statementShaped, employerDistance, exclusionsOf, hedgeOf, type MassRead, namedCanon, nearEmployer, readMassAsk, restateOf, tidyWords } from "./career_messy_ask.ts";
 // FEATURE 1 (2026-10-25): positions in the list, the listed postings checked on file, no resume on file, the server
 // prepare asked for the rows queued, and the coverage line (career_apply_from_chat.ts).
 import { contentOf, type GateResult, gateSummary } from "./career_apply_gate.ts";
@@ -581,6 +581,8 @@ export async function applyTurn(o: ApplyChatDeps): Promise<ApplyChatResult | nul
   // Round 3 of #901 (ruling 1): a cancel anywhere ("..., nvm", "nah", "forget it", "scratch that") holds off; a pause ("hold on",
   // "lmk first") shows the matches with an offer. Nothing is queued either way. A "just explaining" boundary is the brain's.
   const said0 = o.typed ?? o.message;
+  // Round 4 of #901: crisis words are the handler's crisis turn (agent-chat/crisis.ts), never an apply ask.
+  if (crisisOf(said0) || crisisOf(o.message)) return null;
   if (applyMention(said0) && cancelOf(said0)) return { reply: "OK, holding off: nothing queued.", status: "none", intent: APPLY_QUEUE_INTENT, queued: [], refused: [] };
   const shapeOf = (t: string) => careerAskCanon(t) ?? t;
   const notAnAct = (t: string) => applyMention(shapeOf(t)) && !actShaped(shapeOf(t));
@@ -847,6 +849,18 @@ export function messyAskFor(o: { message: string; shortlist?: ShortlistEntry[] |
   // The clean reader takes it whole: only a messy spelling of it is said back (the same search either way).
   return plainOf(tidyWords(o.message)) !== plainOf(o.message) ? r : null;
 }
+// The facts a turn reads, split: confirmed (the profile's, confirmed) and stated in chat or still a draft (not confirmed).
+const factText = (f: any) => String(f?.text ?? f?.value ?? f?.label ?? "").trim();
+function splitFacts(facts: any[]): { confirmed: string[]; stated: string[] } {
+  const ok = (f: any) => f && !f.stated && !f.needs_confirmation && f.status !== "draft";
+  return { confirmed: (facts ?? []).filter(ok).map(factText).filter(Boolean), stated: (facts ?? []).filter((f) => f && !ok(f)).map(factText).filter(Boolean) };
+}
+// How the chat names the facts a fit was read against: "your confirmed facts" only when no fact in play is unconfirmed.
+export function factsWordOf(facts: any[]): string {
+  const { confirmed, stated } = splitFacts(facts);
+  if (!stated.length) return "your confirmed facts";
+  return confirmed.length ? "your facts (some you told me are not confirmed yet)" : "what you told me (not confirmed yet)";
+}
 const samePostingUrl = (a: string, b: string) => lower(a).replace(/[?#].*$/, "").replace(/\/+$/, "") === lower(b).replace(/[?#].*$/, "").replace(/\/+$/, "");
 const requirementsOf = (p: any): string => {
   const d = String(p?.description ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
@@ -860,8 +874,11 @@ function shownList(es: ShortlistEntry[], max = 8, extra?: (e: ShortlistEntry) =>
 // beside the person's confirmed facts, says it was not checked against every requirement, and offers nothing that prepares or
 // sends (the stored F-05 answers no post). Built by code from the postings on file and the confirmed facts only (D-007).
 export function fitFileView(title: string, rows: { e: ShortlistEntry; p: any }[], facts: any[], now: number): Record<string, unknown> {
-  const confirmed = (facts ?? []).filter((f) => f && !f.needs_confirmation && f.status !== "draft").map((f) => String(f.text ?? f.value ?? f.label ?? "").trim()).filter(Boolean).slice(0, 4);
-  const mine = confirmed.length ? `Your confirmed facts: ${confirmed.join("; ")}.` : "None of your facts are confirmed yet.";
+  // D-007 (round 4 of #901): the chat's facts hold what the person stated in chat (chatScreenFacts marks them `stated`), shown
+  // apart from the confirmed ones and never called confirmed.
+  const { confirmed: c, stated: st } = splitFacts(facts);
+  const confirmed = c.slice(0, 4), stated = st.slice(0, 4);
+  const mine = `${confirmed.length ? `Your confirmed facts: ${confirmed.join("; ")}.` : "None of your facts are confirmed yet."}${stated.length ? ` You said (not confirmed): ${stated.join("; ")}.` : ""}`;
   return {
     token: "", title, review: null, updatedAt: new Date(now).toISOString(), sourcesChecked: "Postings on file", back: null, readOnly: true,
     rows: rows.map(({ e, p }, i) => ({
@@ -883,7 +900,9 @@ export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<App
   const r: MassRead = r0.list && r0.n && r0.n >= threadList.length ? { ...r0, n: null } : r0;
   const fromList = threadList.length > 0;
   // `said` is redrawn once the employers to skip are found among the postings (review of #901: "skipping Amazon (you wrote amzon)").
-  let said = `I read that as: ${restateOf(r, { listSize: fromList && r.list ? threadList.length : undefined })}.`;
+  // D-007 (round 4 of #901): "confirmed" only when every fact read is; a stated fact is said as not confirmed.
+  const factsAs = factsWordOf(o.facts ?? []);
+  let said = `I read that as: ${restateOf(r, { listSize: fromList && r.list ? threadList.length : undefined, factsAs })}.`;
   if (r.list && !fromList) return { reply: `${said} There's no list of postings in this thread yet, so nothing was queued. Say "find <role> jobs in <place>" and I'll list them.`, status: "no_list", intent, queued: [], refused: [] };
   const raw = new Map<string, any>();
   const recOf = async (e: ShortlistEntry) => {
@@ -956,12 +975,13 @@ export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<App
     hitCos.set(n, real);
   }
   r.skipEmployers = typedNames.filter((n) => hitCos.has(n)).map((n) => { const real = hitCos.get(n)!; return lower(real) === lower(n) || nearEmployer(n, real) === "same" ? real : `${real} (you wrote ${lower(n)})`; });
-  said = `I read that as: ${restateOf(r, { listSize: fromList && r.list ? threadList.length : undefined })}.`;
+  said = `I read that as: ${restateOf(r, { listSize: fromList && r.list ? threadList.length : undefined, factsAs })}.`;
   // Every exclusion read, applied and named with what it left out.
   const named = new Set<string>(typedNames.filter((n) => hitCos.has(n)));
   const skipCos = typedNames.filter((n) => hitCos.has(n)).map((n) => hitCos.get(n)!);
   if (skipCos.length) await leave("you said to skip", (e) => skipCos.some((c) => sameEmployerName(e.company, c) || nearEmployer(c, e.company) === "same"))();
-  if (r.skipTitles.length) await leave(`${r.skipTitles.join(" or ")} in the title`, (e) => r.skipTitles.some((w) => new RegExp(`\\b${w.replace(/[-\s]/g, "[-\\s]?")}`, "i").test(String(e.title ?? ""))))();
+  // Round 4 of #901: the families the restatement names, left out by the same table (career_messy_ask.ts TITLE_FAMILIES).
+  if (r.skipTitles.length) await leave(`${r.skipTitles.join(" or ")} in the title`, (e) => titleInFamilies(String(e.title ?? ""), r.skipTitles))();
   if (r.skipPlaces.length) await leave(`in places you said to skip`, (e) => r.skipPlaces.some((p) => placeOk(e, p)))();
   if (r.skipApplied) {
     let apps: TrackedApp[];
@@ -1005,12 +1025,16 @@ export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<App
     const fileTitle = `Fit check: ${restateOf({ ...r, qualify: false })}`.slice(0, 80);
     const file = o.roleFile ? await o.roleFile(fileTitle, fitFileView(fileTitle, shown.map((e) => ({ e, p: raw.get(String(e.id ?? "")) })), o.facts ?? [], o.now)).catch(() => null) : null;
     const lead = !sp ? `None of your facts are confirmed yet, so I can't tell which of the ${cands.length} match them; here they are with what each posting asks for` :
-      fit.length ? `${fit.length} of the ${cands.length} match your confirmed facts on what the postings list (I haven't checked every requirement against you)` :
-      `None of the ${cands.length} is a clear match for your confirmed facts; here they are with what each posting asks for`;
+      fit.length ? `${fit.length} of the ${cands.length} match ${factsAs} on what the postings list (I haven't checked every requirement against you)` :
+      `None of the ${cands.length} is a clear match for ${factsAs}; here they are with what each posting asks for`;
     const pick = shown.slice(0, 3).map((e) => `the ${e.title} role at ${e.company}`).join(" and ");
     return { reply: `${said} ${found} ${leftOut ? `${leftOut} ` : ""}${lead}: ${shownList(shown, 8, req)}.${file ? `\n${file}\n` : " "}Nothing is queued on a fit ask. Say "apply to ${pick}" for the ones you want, or "${plain}" for all ${cands.length}.`, status: "none", intent, queued: [], refused: [] };
   }
   // A limit the postings can't show: search and show, at most one question, nothing queued.
+  // Round 4 of #901: a clause it can't read, and nothing else in question: one short line, nothing queued.
+  if (r.unread.length && !r.kinds.length) {
+    return { reply: `${said} I can't read ${r.unread.map((u) => `"${u}"`).join(" or ")} as a filter yet, so I haven't queued anything. Say "${plain}" to queue the ${cands.length} I found without it.`, status: "none", intent, queued: [], refused: [] };
+  }
   if (r.kinds.length || r.unread.length) {
     const unread = r.unread.map((u) => `I can't read "${u}" as a filter yet`).join("; ");
     const kinds = r.kinds.length ? `${unread ? "; and " : ""}I can't tell ${r.kinds.join(" or ")} apart from the postings` : "";

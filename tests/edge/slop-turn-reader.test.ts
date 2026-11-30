@@ -10,7 +10,7 @@ import * as core from "../../supabase/functions/_shared/router_core.career.js";
 import { CareerHost } from "../../supabase/functions/_shared/career_host.js";
 import { searchTextOf } from "../../supabase/functions/_shared/posting_constraints.ts";
 import { multiAsk } from "../../supabase/functions/_shared/ask_language.ts";
-import { multiAskNote, replyKind } from "../../supabase/functions/_shared/agent/turn_notes.ts";
+import { asksMissing, multiAskNote, replyKind } from "../../supabase/functions/_shared/agent/turn_notes.ts";
 import { plannerTurn } from "../../supabase/functions/agent-chat/career_planner.ts";
 import { makeBrain } from "../../evals/career/run.ts";
 
@@ -142,4 +142,12 @@ Deno.test("SLOP-B1j a follow-up draft asked with other asks follows the answer t
   ok(reply.includes(MARK), `the answer to the other asks is kept: ${reply}`);
   ok(/following up on my application at Northline/.test(reply) && /Draft for Northline, not sent\./.test(reply), `the draft follows it, as checked: ${reply}`);
   ok(reply.indexOf(MARK) < reply.indexOf("Hi [Name]"), "answer first, then the draft");
+});
+Deno.test("SLOP-B1k the process check names each ask of several that a reply leaves unanswered (S0002: only the search was answered)", () => {
+  const asks = R.asks(COMPOUND[2][0]), searched = [{ name: "search_jobs", ok: true }];
+  const onlySearch = "Two remote data roles: Northline Health, Data Analyst. https://careers.northlinehealth.example/jobs/data-analyst-remote";
+  eq(asksMissing(onlySearch, searched, asks), ["whats a good answer for tell me about yourself", "is 75k a good salary for that"]);
+  const all = `${onlySearch}\nFor "tell me about yourself", lead with your current focus. Whether $75k is a good salary depends on the city; Northline's range is above it.`;
+  eq(asksMissing(all, searched, asks), []);
+  eq(asksMissing(all, [], asks), ["find me remote data jobs"], "a search ask needs the search to have run");
 });

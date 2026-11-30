@@ -244,6 +244,23 @@ export function multiAskNote(message?: string): string {
   };
   return `${head} The asks, in order: ${asks.map((a, i) => `${i + 1}. ${a.kind}: "${a.text.slice(0, 160)}"${slots(a)}`).join("; ")}. Do every one you can in this reply; an ask you cannot do here gets one short line naming it and why. A draft you make with draft_followup is shown after your answer by code: do not repeat it, answer the other asks.`;
 }
+// SLOP-B1: which of the asks code read (CareerTurnReader.asks) a draft reply leaves unanswered, by what each kind of ask needs: a
+// search ran and its result is said, a draft or a watch tool ran, and a question's own words are answered (one of its content words
+// is in the reply). The process check (career_brain.ts) asks the model once to add each missing one.
+const ASK_STOP = new Set("what whats what's should would could which where when about good answer tell next first that this with from have your yours their there then them they make give some".split(" "));
+export function asksMissing(reply: string, calls: { name: string; ok: boolean }[], asks: { kind: string; text: string }[]): string[] {
+  const r = lc(reply), ran = (re: RegExp) => calls.some((c) => c.ok && re.test(c.name));
+  const covered = (a: { kind: string; text: string }) => {
+    if (a.kind === "search") return ran(/^search_jobs$/) && (/https?:\/\//.test(reply) || /\b(?:no|none|found|postings?|roles?|listed|openings?)\b/.test(r));
+    if (a.kind === "draft") return ran(/^draft_/) || /\bdraft\b/.test(r);
+    if (a.kind === "watch") return ran(/watch|alert/) || /\b(?:watch|alert)/.test(r);
+    if (a.kind === "remind") return ran(/remind/) || /\bremind/.test(r);
+    if (a.kind === "apply") return ran(/apply|queue/) || /\bappl(?:y|ied|ication)/.test(r);
+    const words = (lc(a.text).match(/[a-z0-9]{4,}/g) ?? []).filter((w) => !ASK_STOP.has(w));
+    return !words.length || words.some((w) => r.includes(w.slice(0, Math.max(4, w.length - 2))));
+  };
+  return asks.filter((a) => !covered(a)).map((a) => a.text.slice(0, 120));
+}
 // D-064 (G13, Instinct C1 + C3): a message the person sent while their previous turn was still running.
 export function whileWorkingNote(previous: string): string {
   return "THIS MESSAGE ARRIVED WHILE YOU WERE STILL WORKING ON THEIR PREVIOUS ONE (code read it from the turn order): " + JSON.stringify(String(previous ?? "").slice(0, 400)) + ". " +

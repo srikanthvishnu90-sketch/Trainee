@@ -198,6 +198,13 @@ export function statementShaped(message: string): boolean {
   const t = tidyWords(message).replace(/^[^a-z0-9]+/, "").replace(ACT_LEAD, "");
   return APPLY_WORD.test(t) && STATEMENT_LEAD.test(t);
 }
+// The clause of a message that holds its first apply word, cut at a comma, a semicolon, an end mark or "and"/"then". A compound
+// message the planner splits ("I need visa sponsorship, remember that, and apply to the X role at Stripe") is a statement only
+// when its apply clause is one: a first-person fact in another clause is that clause's, never a hedge on the apply step.
+export function applyClauseOf(message: string): string {
+  const parts = tidyWords(message).split(/\s*(?:[,;.!?]+|\band\s+then\b|\bthen\b|\band\b)\s*/).filter(Boolean);
+  return parts.find((x) => APPLY_WORD.test(x)) ?? message;
+}
 const BOUNDARY = /\b(?:don'?t|do\s+not|dont)\s+(?:do|actually|really)\b|\bjust\s+(?:explain\w*|asking|curious|wondering|thinking)\b|\brealistically\b|\bwhat\s+would\s+(?:that|it|this)\b|\bin\s+theory\b|\bhypothetical\w*\b/;
 // Round 3 of #901 (architect ruling 1): a cancel or a pause anywhere in the message is a boundary; nothing is queued.
 //   CANCEL: the ask is withdrawn: "..., nvm", "nah", "forget it", "cancel", "scratch that", "jk", "actually don't".

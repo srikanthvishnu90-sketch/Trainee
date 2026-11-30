@@ -21,7 +21,7 @@ import { sameCompany, type TrackedApp } from "./career_mail.ts";
 import { fitOf, scoringProfileFor } from "./career_search.ts";
 import { refusesSponsorship, sameEmployerName } from "./posting_constraints.ts";
 import { US_CITIES } from "./posting_place.ts";
-import { actShaped, applyMention, cancelOf, pauseOf, statementShaped, employerDistance, exclusionsOf, hedgeOf, type MassRead, namedCanon, nearEmployer, readMassAsk, restateOf, tidyWords } from "./career_messy_ask.ts";
+import { actShaped, applyClauseOf, applyMention, cancelOf, pauseOf, statementShaped, employerDistance, exclusionsOf, hedgeOf, type MassRead, namedCanon, nearEmployer, readMassAsk, restateOf, tidyWords } from "./career_messy_ask.ts";
 // FEATURE 1 (2026-10-25): positions in the list, the listed postings checked on file, no resume on file, the server
 // prepare asked for the rows queued, and the coverage line (career_apply_from_chat.ts).
 import { contentOf, type GateResult, gateSummary } from "./career_apply_gate.ts";
@@ -585,8 +585,9 @@ export async function applyTurn(o: ApplyChatDeps): Promise<ApplyChatResult | nul
   const shapeOf = (t: string) => careerAskCanon(t) ?? t;
   const notAnAct = (t: string) => applyMention(shapeOf(t)) && !actShaped(shapeOf(t));
   // What was typed (the planner's apply step is handed it) is held to the same rule by its first words only: a compound task
-  // that opens with another verb ("tailor my resume for X and apply") is the planner's, not a hedge.
-  if (hedgeOf(o.message) || (o.typed && hedgeOf(o.typed)) || pauseOf(said0) || notAnAct(o.message) || (o.typed && statementShaped(shapeOf(o.typed)))) {
+  // that opens with another verb ("tailor my resume for X and apply") is the planner's, not a hedge; and only its apply clause
+  // is read for a statement ("I need visa sponsorship, remember that, and apply to ..." acts: the "I need" is the fact's).
+  if (hedgeOf(o.message) || (o.typed && hedgeOf(o.typed)) || pauseOf(said0) || notAnAct(o.message) || (o.typed && statementShaped(applyClauseOf(shapeOf(o.typed))))) {
     const r = messyAskFor({ message: o.typed ?? o.message, shortlist: o.shortlist });
     return r?.hedge ? await messyManyTurn(o, r) : null;
   }
@@ -791,6 +792,8 @@ const placeOk = (e: { location?: string | null; title?: string | null }, place: 
 const compound = (r: MassRead) => r.sponsor || r.qualify || r.skipApplied || r.places.length > 1 || r.unread.length > 0 || r.kinds.length > 0 ||
   r.skipEmployers.length > 0 || r.skipTitles.length > 0 || r.skipPlaces.length > 0 || r.also.length > 0;
 // Whether the message, read plainly, is not already in the words the clean reader takes (a typo, a short form, no punctuation).
+// The router's batch ask with a spelled count (router_core parseApplyAsk's grammar; a digit count is applyManyAsk's).
+const ROUTER_BATCH_ASK = /^apply (?:to|for) (?:twenty five|twentyfive|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty) .+? (?:roles|jobs|positions|openings)$/;
 const plainOf = (s: string) => String(s ?? "").toLowerCase().replace(/[’`]/g, "'").replace(/[^a-z0-9' ]+/g, " ").replace(/\s+/g, " ").trim();
 export function messyAskFor(o: { message: string; shortlist?: ShortlistEntry[] | null }): MassRead | null {
   const threadList = (o.shortlist ?? []).filter((e) => e && (e.url || e.id));
@@ -802,6 +805,10 @@ export function messyAskFor(o: { message: string; shortlist?: ShortlistEntry[] |
   if (r.hedge) return r;
   const clean = applyManyAsk(o.message) as any;
   const typedPlain = plainOf(tidyWords(o.message)) === plainOf(o.message);
+  // A count spelled out in a plainly typed ask that nothing else limits ("apply to fifteen software engineering intern roles")
+  // stays the router's batch delegation (career_batch_apply, parseApplyAsk; D-092's route note): the clean reader here does not
+  // take it, and this reader would only say it back and add nothing to it.
+  if (!clean && typedPlain && !r.list && !compound(r) && ROUTER_BATCH_ASK.test(plainOf(o.message))) return null;
   // #890's list reader takes a plainly typed ask on the thread's list itself (its filter, "except the ones at <employer>", the
   // list's numbers); this turn takes the messy spelling of it, and a count with a tail #890 can't read ("the top 3 of them
   // except google").

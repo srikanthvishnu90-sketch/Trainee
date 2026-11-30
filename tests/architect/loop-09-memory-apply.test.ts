@@ -35,7 +35,7 @@ import { hashApplyPayload } from "../../supabase/functions/_shared/career_apply_
 import { questionFieldType } from "../../supabase/functions/_shared/career_apply.ts";
 import { rowQuestionLabel, rowQuestionType } from "../../supabase/functions/_shared/row_answer.ts";
 import { reviewOf } from "../../supabase/functions/_shared/application_review.ts";
-import { questionLine } from "../helpers/one_question.ts";
+import { numberedQuestions, questionLine } from "../helpers/one_question.ts";
 import { entryCorrectionFacts, freshStatedFacts, monthYear, reopenedLine } from "../../supabase/functions/_shared/career_stated_answers.ts";
 import { answerKey } from "../../supabase/functions/_shared/question_map.ts";
 import { type LoopCase, reportLoop } from "./helpers/loop_report.ts";
@@ -276,6 +276,24 @@ Deno.test({
           const asked = new Set<QK>(), given: Partial<Record<QK, string>> = {};
           for (let round = 0; round < 3 && out.some((o) => o.outcome === "asked"); round++) {
             let r = await say("what do you need from me");
+            // Architect amendment (D-093, owner 2026-11-16, "All at once"): several open questions come in ONE numbered message
+            // and are answered in one reply, each by its number; one with no planned answer is a fault and is left open. A lone
+            // question is still answered as it comes (below). Was: one question per message only.
+            const many = numberedQuestions(r.reply);
+            if (many.length) {
+              const lines: string[] = [];
+              for (const [num, line] of many) {
+                const k = keyOfLine(line), ans = k ? sess.answers[k] : undefined, other = /\bFor (TEST Employer \w+)\./.exec(line)?.[1];
+                if (!k || ans === undefined || (other && other !== form.company)) { fault(`s${s + 1}: asked something with no answer planned: ${line}`); continue; }
+                asked.add(k); given[k] = ans; lines.push(`${num} ${ans}`);
+              }
+              if (lines.length) {
+                r = await say(lines.join("\n"));
+                if (!/Saved/.test(r.reply)) fault(`s${s + 1}: the answers (${lines.join(" / ")}) were not saved: ${r.reply.slice(0, 200)}`);
+              }
+              out = await prepare(uid, form.job_id);
+              continue;
+            }
             for (let n = 0; n < 20 && r.resultStatus !== null && /only you can answer/.test(r.reply); n++) {
               const line = questionLine(r.reply), k = keyOfLine(line);
               const ans = k ? sess.answers[k] : undefined;

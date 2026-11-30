@@ -75,6 +75,10 @@ export class Ledger {
       // (the posting's own places, so layer A reads "Chicago, IL" there as a place, never as an owner)
       const places = [p?.location, ...String(p?.pay ?? "").split(/;\s*/).map((x: string) => /^([^:]+):/.exec(x)?.[1])].filter((x): x is string => typeof x === "string" && /,/.test(x)).map((x) => x.trim());
       if (typeof p?.pay === "string" && p.pay.trim()) for (const part of p.pay.split(/;\s*/)) ids.push(this.add("chat", `${who}${p?.location ? ` (${p.location})` : ""}: pay ${part.trim()}`, { url, source: name, places, owner: company, named, posting: true, dated }));
+      // (R13, WA-1 C1: "PayPal is a reach: 38 against a neutral bar of 60 … though Python and React matched" restated code's own fit
+      // read of the posting, which no unit held. A posting's fit, as the tool returned it, is a unit of that posting's employer)
+      const fit = fitLine(p);
+      if (fit) ids.push(this.add("chat", `${who}: ${fit}`, { url, source: name, owner: company, named, dated }));
       const dl = [p?.deadline, p?.closes, p?.close_date].find((x) => typeof x === "string" && x.trim());
       const st = typeof p?.state === "string" ? p.state : null;
       if (st || dl) ids.push(this.add("chat", `${who}: the posting is ${st ?? "listed"}${dl ? `; it closes ${dl}` : ""}.`, { url, source: name, owner: company, named, posting: true, dated }));
@@ -160,6 +164,19 @@ export function titleYearsCurrent(title: string, now: number): boolean {
     return Date.UTC(y, mo, d, 23, 59, 59) >= now;
   });
 }
+// A posting's fit as code computed it (router_core fitScore: score, bucket, bar, reasons, matched and missing skills), in one sentence
+// (layer A reads a unit sentence by sentence, so its parts stay together); null
+// when the tool gave none.
+function fitLine(p: any): string | null {
+  const f = p?.fit && typeof p.fit === "object" ? p.fit : {};
+  const score = typeof f.score === "number" ? f.score : typeof p?.fit === "number" ? p.fit : typeof p?.fit_score === "number" ? p.fit_score : null;
+  if (score === null) return null;
+  const words = (xs: unknown) => (Array.isArray(xs) ? xs : []).map((x: any) => typeof x === "string" ? x : typeof x?.skill === "string" ? x.skill : typeof x?.name === "string" ? x.name : "").map((x: string) => x.trim()).filter(Boolean);
+  const bar = typeof f.bar === "number" ? f.bar : typeof p?.bar === "number" ? p.bar : null, bucket = [f.bucket, f.tier, p?.bucket, p?.tier].find((x) => typeof x === "string" && x.trim());
+  const matched = words(f.matched_skills ?? p?.matched_skills), missing = words(f.missing_skills ?? p?.missing_skills ?? f.gaps ?? p?.gaps), reasons = words(f.reasons ?? p?.reasons).slice(0, 4);
+  return [`fit score ${score}${bar !== null ? ` against a bar of ${bar}` : ""}${bucket ? ` (${bucket})` : ""}`, matched.length ? `matched skills: ${matched.join(", ")}` : "",
+    missing.length ? `not shown on the record: ${missing.join(", ")}` : "", ...reasons].filter(Boolean).join(", ").replace(/\s+/g, " ").slice(0, 600) + ".";
+}
 const hostOf = (u: unknown) => { try { return typeof u === "string" ? new URL(u).hostname : null; } catch { return null; } };
 // Review of PR #871 (B1): the person's own words are evidence only for what they said about themselves. A message that carries
 // someone else's text or facts is read as none of theirs: a long message (a paste), a quoted block, a job post or a posting, what a
@@ -170,6 +187,25 @@ const PASTED = /```|^\s*>|["“][^"”\n]{40,}["”]|\bjob\s+(?:post(?:ing)?|des
 const FIRST_PERSON = /(?<![\p{L}'’])(?:i|i'm|i’m|i've|i’ve|i'd|i’d|im|ive|my|me|mine|myself)(?![\p{L}'’])/iu;
 const DENIES = /(?<![\p{L}])(?:not|no|never|none|nor|neither|don['’]?t|doesn['’]?t|didn['’]?t|haven['’]?t|hasn['’]?t|hadn['’]?t|can['’]?t|cannot|couldn['’]?t|won['’]?t|wouldn['’]?t|isn['’]?t|aren['’]?t|wasn['’]?t|weren['’]?t|lack|lacking|without|yet\s+to)(?![\p{L}])/iu;
 const OWN_CLAUSE_SPLIT = /\s*;\s*|,?\s+(?:but|though|although|however|except)\s+|,?\s+(?:and|so)\s+(?=(?:i|i'm|i’m|i've|i’ve|i'd|im|ive|my)(?![\p{L}]))/iu;
+// R13 (H022 review 3): a clause is theirs only when they are its subject and it states what they know, have or did. "Sam knows Tableau
+// and I know SQL" credits SQL alone; "Sam on my team knows Tableau, I know SQL" the same ("my team" is someone else); "I hate Tableau",
+// "I'm wondering whether to learn Tableau" and "if I learned Python I could switch fields" credit nothing: a feeling, a plan, a wish
+// or a condition states no fact of theirs. An allowlist of the shapes that state one: "I" with a verb of knowing, having or doing, or
+// "my" with a noun of their own record ("my GPA is 3.9", "my background is in reporting").
+const OWN_COMMA_SPLICE = /,\s+(?=(?:i|i'm|i’m|i've|i’ve|i'd|i’d|im|ive)\s)/iu;
+const OWN_LEAD = String.raw`^(?:(?:and|so|also|plus|but|well|yeah|yes|ok|okay|honestly|basically|actually|currently|right now|now)[,]?\s+)*`;
+const OWN_ADV = String.raw`(?:(?:also|already|really|just|mostly|mainly|actually|currently|still|even|personally|definitely|basically|recently|previously|once|both|all)\s+)*`;
+const OWN_VERB = String.raw`(?:know|knew|use|used|have|had|did|do|done|worked|work|built|build|ran|run|led|lead|managed|manage|studied|study|completed|finished|interned|intern|graduated|majored|minored|major|minor|speak|spoke|write|wrote|code|coded|program|programmed|got|earned|hold|held|own|founded|co-founded|started|created|designed|developed|analyzed|analysed|automated|taught|tutored|volunteered|spent|made|shipped|launched|handled|owned|joined|served|maintained|wrote|trained|certified|passed|won|received|ship|handle|maintain|teach|tutor|volunteer|create|design|develop|analyze|analyse|automate|launch|support|supported|report|reported|presented|present|research|researched|tested|test)`;
+const OWN_HAVE_PP = String.raw`(?:'ve|’ve|\s+have|\s+had|'d|’d)\s+${OWN_ADV}(?:been|done|worked|built|run|led|managed|studied|completed|finished|interned|used|known|had|got|gotten|earned|held|founded|started|created|designed|developed|analyzed|analysed|automated|taught|tutored|volunteered|spent|made|shipped|launched|handled|owned|joined|served|maintained|written|trained|passed|won|received|supported|reported|presented|researched|tested|taken)`;
+// (after "I'm" / "I am" / "I was": what they are, never a feeling, a wish or a plan: "I'm wondering", "I'm thinking of", "I'm learning")
+const OWN_BE_NOT = String.raw`(?:wondering|thinking|considering|planning|hoping|trying|looking|interested|curious|unsure|not|debating|deciding|torn|going|gonna|about|learning|starting|tempted|keen|eager|excited|nervous|worried|scared|afraid|confused|lost|stuck|struggling|overwhelmed|hoping|open|willing|down|game|happy|sad|tired|bored|sick|kinda|kind|sort|sorta|maybe|probably|possibly|supposed|meant|told|asked|applying|aiming|targeting|hunting|searching|seeking|dreaming|wishing|wanting|waiting)`;
+const OWN_BE = String.raw`(?:'m|’m|\s+am|\s+was|m)\s+(?!${OWN_BE_NOT}(?![\p{L}]))`;
+const OWN_CAN = String.raw`\s+can\s+(?:${OWN_VERB})`;
+const OWN_I = new RegExp(String.raw`${OWN_LEAD}(?:i|im|ive)(?:${OWN_BE}|(?:${OWN_HAVE_PP}|${OWN_CAN}|\s+${OWN_ADV}${OWN_VERB}(?:s|ed)?)(?![\p{L}]))`, "iu");
+const OWN_MY = new RegExp(String.raw`${OWN_LEAD}my\s+(?:(?:main|core|top|strongest|current|last|previous|first|only|own|day|real)\s+)*(?:skills?|experience|background|degree|major|minor|gpa|school|university|college|job|role|title|internship|internships|work|stack|strengths?|languages?|certifications?|certificates?|projects?|focus|specialty|specialities|specialties|name|email|phone|city|education|training|tools|expertise|history|resume|portfolio|classes|courses|coursework|thesis|research|startup|company|business)\s+(?:is|are|was|were|includes?|included|covers?|covered|spans?|has|had)(?![\p{L}])`, "iu");
+// (a condition, a wish, a question of whether, or a modal anywhere in the clause makes it no statement of fact: "if I learned Python …")
+const OWN_HYPOTHETICAL = /(?<![\p{L}])(?:if|whether|unless|would|could|might|should|wish|maybe|perhaps|someday|hypothetically|supposedly|want\s+to|wanna|plan\s+to|planning|hope\s+to|hoping|going\s+to|gonna|thinking\s+(?:of|about)|considering|wondering|about\s+to|need\s+to\s+learn|have\s+to\s+learn|should\s+learn|(?:hate|hated|dislike|disliked|despise|can['’]?t\s+stand|avoid|avoided|love|loved|like|liked|enjoy|enjoyed|prefer|preferred)\s)(?![\p{L}])/iu;
+export const firstPersonFact = (c: string) => !OWN_HYPOTHETICAL.test(c) && (OWN_I.test(c) || OWN_MY.test(c));
 export function ownStatements(messages: string[]): string[] {
   const out: string[] = [];
   for (const m of messages) {
@@ -178,7 +214,7 @@ export function ownStatements(messages: string[]): string[] {
     for (const x of t.split("\n").flatMap((y) => splitSentences(y))) {
       // (a question states nothing about them)
       if (!FIRST_PERSON.test(x) || /\?\s*["'”’)]*\s*$/.test(x)) continue;
-      for (const c of x.split(OWN_CLAUSE_SPLIT).map((y) => y.trim())) if (c.length > 8 && !DENIES.test(c) && !out.includes(c)) out.push(c);
+      for (const c of x.split(OWN_CLAUSE_SPLIT).flatMap((y) => y.split(OWN_COMMA_SPLICE)).map((y) => y.trim())) if (c.length > 8 && !DENIES.test(c) && firstPersonFact(c) && !out.includes(c)) out.push(c);
     }
   }
   return out;
@@ -189,7 +225,11 @@ const FRAME_AFTER = "(?:has|have|had|pays?|paid|hires?|hiring|is\\s+hiring|offer
 export function employerFrame(w: string, t: string): boolean {
   const e = w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`(?<![\\p{L}])${e}(?:['’]s(?![\\p{L}])|(?:\\s*(?:,|&|and|or)\\s*\\p{Lu}[\\p{L}&.'-]*)*\\s+(?:(?:typically|reportedly|also|really|currently|now|still|usually|often|actually|definitely)\\s+)?${FRAME_AFTER}(?![\\p{L}]))`, "u").test(t) ||
-    new RegExp(`(?<![\\p{L}])(?:at|for|joining|join|by|from)\\s+(?:\\p{Lu}[\\p{L}&.'-]*\\s*(?:,|&|and|or)\\s*)*${e}(?![\\p{L}])`, "iu").test(t);
+    // (R13b, dev H022: under the "i" flag \p{Lu} matches any letter, so "Excel for spreadsheets, Tableau for dashboards" read "for
+    // spreadsheets, Tableau" as an employer list. The names listed between the preposition and this one must be capitalised as written;
+    // the preposition and this name are still matched in any case, "at zorblax")
+    [...t.matchAll(new RegExp(`(?<![\\p{L}])(?:at|for|joining|join|by|from)\\s+((?:\\p{L}[\\p{L}&.'-]*\\s*(?:,|&|and|or)\\s*)*?)${e}(?![\\p{L}])`, "giu"))]
+      .some((m) => (m[1].match(/\p{L}[\p{L}&.'-]*/gu) ?? []).filter((x) => !/^(?:and|or)$/i.test(x)).every((x) => /^\p{Lu}/u.test(x)));
 }
 // A number of the claim is the said unit's only as a whole token: "12 years" is not in "I graduated in 2012".
 const wholeNumbersIn = (claim: string, unit: string) => (String(claim).match(/\d+(?:[.,]\d+)?/g) ?? []).every((n) => new RegExp(`(?<![\\d.,])${n.replace(/[.]/g, "\\.")}(?![\\d]|[.,]\\d)`).test(unit));
@@ -271,6 +311,19 @@ const FUNCTION_OPENER = (w: string) => { const x = w.replace(/['’]s$/, ""); re
 const INDEFINITE = /^(?:nothing|nobody|none|noone|no-one|neither|either|everything|everyone|everybody|something|someone|somebody|anything|anyone|anybody|nowhere|everywhere|somewhere|anywhere)$/i;
 // (round 9: an imperative opener, never a quantifier, an auxiliary or a discourse word: "Apply early" is advice; "Most interns…",
 // "Also, interns…" are not)
+// R13 (dev H022: "Is that right?" after the facts it saved, asked to the judge as a claim and dropped): a bare confirmation question
+// states nothing; only these words, nothing else in the sentence.
+const CONFIRM_Q = /^(?:(?:is|does|did|was)\s+(?:that|this|it|all\s+(?:of\s+)?that)\s+(?:still\s+)?(?:sound\s+|look\s+|seem\s+)?(?:right|correct|accurate|ok|okay|good)|(?:sound|look)s?\s+(?:right|good|ok|okay)|right|correct|ok|okay|did\s+i\s+get\s+(?:that|it|this)\s+right|have\s+i\s+got\s+(?:that|it|this)\s+right)\s*\?$/iu;
+const PURPOSE_LEAD = /^to\s+[\p{L}' -]{2,60},\s+(?=\p{L})/iu;
+const LIST_LEAD = /^(?:(?:next|then|first|second|third|after\s+that|finally|also|and|last)[,:]?\s+)+/iu;
+export const instructionShape = (t: string) => {
+  const b = bare(t).trim(), x = b.replace(LIST_LEAD, "").trim(), w = /^[\p{L}']+/u.exec(x)?.[0] ?? "";
+  // (an outline item of a resume or an answer, "Next, Education: …", "Languages: Python", "Experience, starting with …": a section
+  // label leading what goes there)
+  return DIRECTIVE.test(w) || ADVICE_FRAME.test(x) || (x !== b && /^[\p{L}][\p{L} /&-]{1,30}:\s/u.test(x)) || OUTLINE_LABEL.test(x);
+};
+const OUTLINE_LABEL = /^(?:education|experience|skills|technical\s+skills|languages|frameworks|tools|projects|contact|header|summary|certifications|awards|leadership|activities|coursework)(?:\s*:\s|,\s+(?:starting|beginning|leading)\s+with\s)/iu;
+const ADVICE_FRAME = /^(?:i['’]d|i\s+would|i['’]d\s+(?:suggest|recommend)(?:\s+you)?|i\s+(?:suggest|recommend)(?:\s+you)?|my\s+(?:advice|suggestion|recommendation)(?:\s+is)?\s*(?::|to)?|if\s+i\s+were\s+you,?\s+i['’]d)\s+(?=\p{L})/iu;
 const DIRECTIVE = /^(?:apply|send|ask|check|look|focus|use|keep|try|start|let|let's|remember|please|aim|pick|choose|avoid|skip|write|mention|lead|tailor|follow|reach|prepare|practice|practise|review|read|bring|save|plan|consider|add|make|say|tell|put|show|list|drop|cut|open|be|do|don't|never|always)$/i;
 export function missingSpecifics(clause: string, units: EvidenceUnit[], strict = false): string[] {
   const all = units.map((u) => u.text).join(" \n ").toLowerCase(), h = hardParts(clause);
@@ -286,7 +339,23 @@ export function missingSpecifics(clause: string, units: EvidenceUnit[], strict =
 const POSTING_CLAIM = /\b(?:openings?|postings?|posted|vacanc(?:y|ies)|hiring|hires|listings?|listed|job ads?|positions? (?:open|available)|(?:is|are) open|apply (?:to|for|at)|apply you|now accepting|(?:send|submit) (?:your|my|the) (?:resume|application)s? to|available (?:near|in|around|now|right now)|(?:jobs?|roles?|positions?|work)\s+(?:\w+\s+){0,4}?(?:near|around|close to)\s+(?:you|your|me|here)|(?:near|around) (?:you|your|me)\b[^.?!]{0,40}\b(?:jobs?|roles?)|in your (?:city|area|town))\b/i;
 // (a posting denied, "not postings", "no openings", claims none)
 const NO_POSTING = /\b(?:not|no|never|nor|zero|0)\s+(?:an?\s+|any\s+)?(?:[\p{L}-]+\s+){0,2}?(?:openings?|postings?|listings?|vacanc(?:y|ies))\b/giu;
-const forClaim = (us: EvidenceUnit[], text: string) => POSTING_CLAIM.test(String(text).replace(NO_POSTING, " ")) ? us.filter((u) => u.kind !== "suggestion" && u.kind !== "said") : us;
+// (R13b, dev H022: "All the skills you listed match: …" is no posting claim; what the person listed, named or told is their own words)
+// (R13b: a count of the clause's own items, "all four", "both", "the three", "four of your skills", and a pronoun "each one" at the
+// clause's end, count nothing beyond the list the clause names; a count that differs from that list stays, and is checked)
+const COUNT_N: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6 };
+export function countFree(t: string): string {
+  const items = (hardParts(t.replace(/(?<![\p{L}])(?:all|both|the|each\s+of\s+(?:the|your)|every)\s+(?:two|three|four|five|six|[2-6])(?![\p{L}\p{N}])|(?<![\p{L}])(?:two|three|four|five|six|[2-6])\s+of\s+(?:your|the|them|these|those)(?![\p{L}])/giu, " ")).names.length) +
+    (t.match(/(?<![\p{L}\p{N}])\d+\s+years?(?![\p{L}])/giu) ?? []).length;
+  return t.replace(/(?<![\p{L}])(all|both|the|each\s+of\s+(?:the|your)|every)\s+(two|three|four|five|six|[2-6])(?![\p{L}\p{N}])/giu, (m, _a: string, n: string) => COUNT_N[n.toLowerCase()] === items ? "all" : m)
+    .replace(/(?<![\p{L}])(two|three|four|five|six|[2-6])\s+of\s+(your|the|them|these|those)(?![\p{L}])/giu, (m, n: string, w: string) => COUNT_N[n.toLowerCase()] === items ? `all ${w}` : m)
+    .replace(/(?<![\p{L}])(each|every)\s+one(?=\s*(?:[.,;:!?)]|$))/giu, "$1 of them");
+}
+// (a third party in a mapping sentence; "its" there is the field's, "relates to its recurring reporting", since the mapping names no
+// employer, role, posting or team at all)
+const MAP_THIRD = /(?<![\p{L}])(?:their|theirs|his|her|they|them|team|teams|company|companies|firm|firms|employer|employers|department|org|organization|recruiters?|managers?|hiring|posting|postings|opening|openings|listing|listings)(?![\p{L}])/iu;
+const GENERAL_FIELD = /(?<![\p{L}])(?:(?:commonly|typically|usually|generally|often|in\s+general)\s+(?:involves?|uses?|includes?|calls?\s+for|relies\s+on|needs?)|(?:typical|common|usual|standard)\s+(?:[\p{L}-]+\s+){0,3}(?:work|tasks?|requirements?|skills?|toolkit|tools|duties))(?![\p{L}])/iu;
+const YOU_SAID = /(?<![\p{L}])you(?:['’]ve|\s+have)?\s+(?:just\s+|already\s+)?(?:listed|named|mentioned|told\s+me|gave|said|shared|described)(?![\p{L}])/giu;
+const forClaim = (us: EvidenceUnit[], text: string) => POSTING_CLAIM.test(String(text).replace(NO_POSTING, " ").replace(YOU_SAID, " ")) ? us.filter((u) => u.kind !== "suggestion" && u.kind !== "said") : us;
 const TAG_AFTER_STOP = /([.!?])(["'\u201d)\]]*)[ \t]*(\[E\d+(?:\s*,\s*E\d+)*\])/g;
 // "those four", "these 3", "the two": a count referring back to items
 const COUNT_REF = /\b(those|these|the)\s+(two|three|four|five|six|seven|eight|nine|ten|[2-9]|10)\b/i;
@@ -377,6 +446,11 @@ const HIRE_DEFINITE = /(?<![\p{L}])hired\s+(?:within|by|in\s+\d|at|on)(?![\p{L}]
 const HIRE_WHEN = /(?<![\p{L}])(?:within|by|in\s+(?:\d+|a|an|one|two|three|four|five|six|a\s+few|few)\s+(?:days?|weeks?|months?|years?)|(?:next|this)\s+(?:week|month|year|quarter|spring|summer|fall|autumn|winter)|soon|right\s+away|immediately|today|tomorrow|for\s+sure|guaranteed|definitely|certainly|surely|will)(?![\p{L}])/iu;
 // (each alternative is a fixed phrase; whitespace runs are single \s+ between literal words, so no input makes it backtrack)
 const OUTCOME_THEM = /(?<![\p{L}])(?:you(?:['’]ve|\s+have|\s+had)?\s+(?:already\s+|just\s+)?(?:applied|submitted|interviewed)|got\s+(?:the|that|this)\s+(?:job|offer|role|position)|heard\s+back|reached\s+out|finalist|final\s+round|next\s+round|moving\s+(?:on\s+)?to\s+the\s+(?:next|final)|shortlisted|short-listed|selected|in\s+the\s+running|already\s+in|called\s+you|emailed\s+you|contacted\s+you|wrote\s+(?:to\s+)?you|got\s+back\s+to\s+you|offered\s+you|you\s+got\s+in)(?![\p{L}])/iu;
+// R13 (deferred from review 4 of #884): an outcome inside a clause about a time still to come, "Once you've applied, I can track it for
+// you.", "When you've heard back, tell me", "If you get the offer, …", states no outcome; it is read without that clause. A past
+// "when/after you applied" and a causal "since you've applied" still state one, and the rest of the sentence is read as before.
+const NOT_YET = /(?<![\p{L}])(?:once|when|whenever|after|as\s+soon\s+as|if|until|till|before)\s+you(?:(?:['’]ve|\s+have)\s+(?:already\s+|just\s+)?(?:applied|submitted|interviewed|heard\s+back|been\s+(?:shortlisted|selected|offered)|got(?:ten)?\s+(?:the|an?|that|this)\s+\p{L}+)|\s+(?:apply|submit|interview|hear\s+back|get\s+(?:the|an?|that|this)\s+\p{L}+|are\s+(?:shortlisted|selected|offered\s+\p{L}+)))(?:\s+(?:to|at|for|from)\s+[\p{L}\p{N}&'’ .-]{1,40}?)?(?=\s*[,;]|\s+(?:i|i['’]ll|i\s+can|we|tell|let|send|text|ping)(?![\p{L}]))/giu;
+const notYet = (t: string) => t.replace(NOT_YET, " ");
 const hireStatus = (t: string) => HIRE.test(t) && (HIRE_DEFINITE.test(t) || HIRE.test(t.replace(HIRE_MODAL, " ")) || HIRE_WHEN.test(t));
 export function saidSubject(clause: string): boolean {
   const t = stripTags(String(clause ?? "")).replace(/\*+/g, "").trim();
@@ -478,11 +552,21 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
   // back no employer claim, are kept out of its units; their record and code's suggestions clear a word as before)
   const ownWords = ledger.units.filter((u) => u.kind === "record" || u.kind === "said" || u.kind === "suggestion");
   const usedAsName = (us: EvidenceUnit[], w: string) => us.some((u) => unitNames({ ...u, kind: "page", host: null, owner: null }, true).some((n) => nameFoundIn(w, n) || nameFoundIn(n, w)));
+  // (R13b, dev H022: "SQL is a database query language" defines a skill they named: "X is a/an <common noun>" is no employer frame
+  // for a word of their own words, record or code's suggestions, unless the noun is an organisation's, "Stripe is a company", "Acme is
+  // a great place to work"; any other frame in the sentence still makes it an employer)
+  const ownEmployerFrame = (w: string, t: string) => {
+    if (!employerFrame(w, t)) return false;
+    if (!ownWords.some((u) => nameFoundIn(w, u.text))) return true;
+    const e = w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const defines = new RegExp(`(?<![\\p{L}])${e}\\s+(?:is|are|was)\\s+(?:a|an)\\s+(?!(?:[\\p{L}-]+\\s+){0,2}(?:company|companies|firm|employer|startup|bank|fund|business|corporation|organi[sz]ation|team|place|shop|agency|lab|studio|group|brand)(?![\\p{L}]))\\p{Ll}`, "u");
+    return !defines.test(t) || employerFrame(w, t.replace(defines, " "));
+  };
   const plainOwnWord = (w: string, t: string) => {
     if (usedAsName(ownWords, w)) return false;
     const strong = ownWords.filter((u) => u.kind !== "said");
     if (strong.some((u) => nameFoundIn(w, u.text))) return true;
-    return ownWords.some((u) => u.kind === "said" && nameFoundIn(w, u.text)) && !employerFrame(w, t);
+    return ownWords.some((u) => u.kind === "said" && nameFoundIn(w, u.text)) && !ownEmployerFrame(w, t);
   };
   // (S3 r12c, dev H022 turn 1 in the probes: "… a reporting analyst, BI analyst, data analyst …" made "BI" an unknown employer, carried
   // it, and every later sentence failed "no cited unit is about BI". A word written straight before a job title's singular head
@@ -494,7 +578,7 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
   const saidBarred = (t: string) => [...bare(t).matchAll(/(?<![\p{L}])\p{Lu}[\p{L}&.'-]+/gu)].some((m) => {
     const w = m[0].replace(/['’]s$/, "");
     const opens = /^\W*$/.test(bare(t).slice(0, m.index!));
-    return w !== "I" && !SOURCE.test(w) && !jobTitleWord(w, t) && !(opens && FUNCTION_OPENER(w)) && !NOT_NAME.test(w) && employerFrame(w, t);
+    return w !== "I" && !SOURCE.test(w) && !jobTitleWord(w, t) && !(opens && FUNCTION_OPENER(w)) && !NOT_NAME.test(w) && ownEmployerFrame(w, t);
   });
   const unknownIn = (t: string): string | null => unitNames({ id: "", kind: "page", text: t, host: null }, true).find((w) => {
     if (owners.some((x) => nameFoundIn(x, w) || nameFoundIn(w, x)) || SOURCE.test(w) || plainOwnWord(w, t) || jobTitleWord(w, t)) return false;
@@ -521,11 +605,29 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
   const known = [allowed, ...postingOwners, ...ledger.units.filter((u) => u.kind === "absent").map((u) => u.text)].join("\n");
   // (advice only: an imperative, "Keep it short", "Mention the team"; a statement in the third person with no figure or name, "Its
   // analysts sit on the credit desk", is a claim about the world and is checked)
-  const plain = (t: string) => {
+  const plain0 = (t: string) => {
     const b = t.trim(), w = /^[\p{L}']+/u.exec(b)?.[0] ?? "";
     return DIRECTIVE.test(w) && plainTalk(`${w.toLowerCase()}${b.slice(w.length)}`, allowed);
   };
-  const free = (t: string) => plain(t) || ownAction(t, known);
+  // (R13, WA-1 C9/C15/C23, SUPPORT-DROPS f4: advice in the first person, "I'd keep practicing Python out loud", "I would start with
+  // the PayPal posting", "My advice: lead with Pixelforge", is the imperative it frames; it relaxes only what evidence it needs, and
+  // the judge still reads every fact inside it, as for any advice)
+  // (R13, dev H022: "To watch for openings, say \"watch data analyst roles in [your city]\"." is the imperative after its purpose)
+  const plain = (t: string) => plain0(t) || ((m) => !!m && plain0(t.trim().slice(m[0].length).replace(/^\p{Ll}/u, (c) => c.toUpperCase())))(PURPOSE_LEAD.exec(t.trim())) || ((m) => !!m && plain0(t.trim().slice(m[0].length).replace(/^\p{Ll}/u, (c) => c.toUpperCase())))(ADVICE_FRAME.exec(t.trim()));
+  // (R13: an offer after a clause about a time still to come, "Once you've applied, I can track it for you.", is the offer it is; the
+  // judge still reads the whole sentence)
+  // (R13, WA-1 C11, SUPPORT-DROPS f3: a question to the person that is not plain, "Can you legally work in the U.S. without
+  // sponsorship, as the PayPal posting requires?", was put to the judge as a claim of fact, which a question never is, so every needed
+  // question carrying a fact dropped. It is judged as advice is: yes only when every fact inside it is in the turn's evidence)
+  const asksThem = (t: string) => /\?\s*["'”’)]*\s*$/.test(t) && /(?<![\p{L}'’])(?:you|your)(?![\p{L}])/iu.test(t) && !/[$€£]|\d/.test(t) &&
+    !COUNT_REF.test(t) && !POSTING_CLAIM.test(t.replace(NO_POSTING, " ")) && !UNREAD.test(t) && ((h) => !h.numbers.length && !h.quant.length && !h.years.length)(hardParts(t)) &&
+    // (review of #891, blocking 2, D-024: a question carries no application status or outcome of theirs, "Since you already applied to
+    // Stripe, want me to follow up?", "Did you hear back from Stripe after your interview?", "Can you confirm you accepted the Stripe
+    // offer?": status is code's alone, so such a question never takes this route; and every name it gives is in this turn's units or
+    // their own words, layer A's name check, so "Since Stripe rejected you, …" never stands on the judge alone)
+    !OUTCOME_THEM.test(notYet(t)) && !hireStatus(t) && !SAID_STATUS.test(t) && !/(?<![\p{L}])(?:rejected|accepted|hired|ghosted|heard\s+back|turned\s+(?:you\s+)?down|passed\s+on\s+you|follow(?:ing)?[\s-]+up)(?![\p{L}])/iu.test(t) &&
+    !unknownIn(t) && !missingSpecifics(t, ledger.units, true).some((m) => !/\d/.test(m) && !nameFoundIn(m, allowed));
+  const free = (t: string) => plain(t) || ownAction(t, known) || asksThem(t) || ((u) => u !== t.trim() && /\p{L}/u.test(u) && (plain(u) || ownAction(u, known)))(notYet(t).replace(/^[\s,;]+/, "").trim());
   // S3 r12e (dev H022, s3sub 52e2025c9 p3): the person's own words are units of the check only (withSaid), never of the drafting
   // ledger, so the draft can never cite them. A sentence the draft tagged with what it could cite ("… your 2 years of reporting is the
   // closest experience to it. [E2]", the empty search's count line) was checked against that unit alone: their words were never
@@ -540,6 +642,20 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
   // (review of a339b806a, B3: a field knowledge example or class word credited to them must be in the words of theirs a clause rests on)
   const theirWords = ledger.units.filter((u) => u.kind === "said" || u.kind === "record").map((u) => u.text).join("\n");
   const usesSaid = (t: string, u: EvidenceUnit) => ledger.units.filter((x) => x.uses).every((x) => !usesTermsUnsaid(t, x.text, u.text).length);
+  // R13b (S3 sitting on 2ce1481ed, dev H022 on almost every pass; D-100 amended): a clause that maps the person's OWN stated skills
+  // to what a field commonly involves, worded with the field as its grammatical subject ("All the skills you named match: data
+  // analyst work commonly involves a database query language (your SQL), a spreadsheet (Excel) …"), was never a D-100 pair: the
+  // pair read only a clause whose subject is "you", so every such mapping dropped and the empty-search floor answered instead. Such a
+  // clause is judged as the pair too, against their words and the field-knowledge unit together, only when it is about them, carries
+  // no pay, status, outcome, posting, employer or Trainee claim, and every name and figure in it is in one unit of their own words
+  // or confirmed record (ownStatements: first person, never someone else's skill, a wish or a plan; figures as whole numbers). The
+  // rest of D-100 stands: a field-knowledge term credited to them must be in their words, and the judge must say yes to both halves.
+  const ownUnits = ledger.units.filter((u) => u.kind === "said" || u.kind === "record");
+  // (its field half is general knowledge, as the unit words it, "commonly involves": never a role's, a posting's or a team's
+  // requirement, "The role requires SQL, which you know", "Your SQL fits their reporting team", "their team needs you")
+  const mapsOwn = (t: string, whole = t) => aboutThem(whole) && GENERAL_FIELD.test(whole) && !MAP_THIRD.test(whole) && !SAID_EMBEDDED_ROLE.test(whole) && !SAID_TRAINEE.test(t) && !SAID_MONEY.test(t) && !SAID_STATUS.test(t) && !hireStatus(t) && !OUTCOME_THEM.test(t) &&
+    !NOT_PAIR.test(t) && !POSTING_CLAIM.test(t.replace(NO_POSTING, " ").replace(YOU_SAID, " ")) && !saidBarred(t) && !mentioned(t).length && !unknownIn(t) &&
+    ((x) => ownUnits.some((u) => wholeNumbersIn(x, u.text) && (hardParts(x).names.length > 0 || hardParts(x).numbers.length > 0) && !missingSpecifics(x, [u], true).some((m) => /\d/.test(m) || !jobTitleWord(m, x))))(countFree(t));
   lines.forEach((l, a) => l.forEach((x, b) => {
     if (/^\s*(?:https?:\/\/\S+\s*)*$/.test(x)) return;
     const { ids, text } = tagsOf(x);
@@ -549,8 +665,8 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
     if (/\p{L}/u.test(text) && !own.has(text) && aboutThem(text) && hireStatus(text) && !/\?\s*["'”’)]*\s*$/.test(text)) { fail(a, b, text, "it states a hiring outcome for the person, which nothing this turn holds"); return carryPast(text); }
     // (S3 r12i, review of ad294137c: an outcome said of them in other words, "you heard back", "you got the job", "you're a finalist",
     // "you're moving to the final round", "they reached out to you", "you applied"; strictly additive: it only ever refuses a sentence)
-    if (/\p{L}/u.test(text) && !own.has(text) && aboutThem(text) && OUTCOME_THEM.test(text) && !/\?\s*["'”’)]*\s*$/.test(text)) { fail(a, b, text, "it states an outcome for the person, which nothing this turn holds"); return carryPast(text); }
-    if (!/\p{L}/u.test(text) || own.has(text) || noClaim(text) || personQuestion(text, allowed) || countedQuestion(text)) return carryPast(text);
+    if (/\p{L}/u.test(text) && !own.has(text) && aboutThem(text) && OUTCOME_THEM.test(notYet(text)) && !/\?\s*["'”’)]*\s*$/.test(text)) { fail(a, b, text, "it states an outcome for the person, which nothing this turn holds"); return carryPast(text); }
+    if (!/\p{L}/u.test(text) || own.has(text) || noClaim(text) || personQuestion(text, allowed) || countedQuestion(text) || CONFIRM_Q.test(text.trim())) return carryPast(text);
     if (rec(text) === true) return carryPast(text);
     // The record's verdict comes before the plain-sentence rule: a sentence about the record that the record contradicts fails.
     if (rec(text) === false) { failures.push({ sentence: text, reason: "it is not what the person's record holds" }); bad.add(`${a}:${b}`); return; }
@@ -601,7 +717,7 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
       // (round 12: an unknown subject rests only on a unit that names it as its employer; a carried subject never rests on a posting
       // record whose employer code cannot tell, which is some other employer's posting)
       // (S3 r12c: the person's own words back only a clause about them, never one about an employer)
-      const allowedUnits = forClaim(units, c).filter(notUsesFor(c)).filter((u) => !(subject && !ownSubj && !u.owner && u.source === "an earlier reply in this chat") && !(u.kind === "said" && (subject || saidBarred(c) || saidBarred(text) || !saidSubject(c) || !usesSaid(c, u))) &&
+      const allowedUnits = forClaim(units, c).filter(notUsesFor(c)).filter((u) => !(subject && !ownSubj && !u.owner && u.source === "an earlier reply in this chat") && !(u.kind === "said" && (subject || saidBarred(c) || saidBarred(text) || !(saidSubject(c) || mapsOwn(c, text)) || !usesSaid(c, u))) &&
         (unknownSubject(subject) ? namesAsEmployer(u, subject!) :
           mine(u, subject) || (!!subject && !ownSubj && !u.owner && !u.posting && (anyNamed.get(u.id) ?? []).length === 0)));
       if (!allowedUnits.length) return fail(a, b, text, subject ? `no cited unit is about ${subject}` : "it names no employer, and every unit that could hold it is one employer's", subject);
@@ -614,6 +730,12 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
   const indexOf = (us: EvidenceUnit[]) => indexPages(us.map((u) => ({ text: u.posting ? u.text.replace(/; it closes /, " and closes ") : u.text, title: u.kind === "page" ? `Page${u.host ? ` (${u.host})` : ""}` : u.kind === "chat" ? "This chat's tool result" : u.kind === "suggestion" ? "General career knowledge" : u.kind === "said" ? "What the person said in this chat:" : "The person's confirmed record:", places: u.places ?? [], named: u.named ?? [], lend: u.kind === "chat" && u.owner && u.source !== "an earlier reply in this chat" ? u.owner : null, ...(u.kind === "record" || u.kind === "absent" || u.kind === "said" ? { one: true } : {}) })));
   // Round 8 of #849: the judge always reads a clause with its subject, named or carried ("PayPal: It requires a clearance").
   const withSubject = (c: { clause: string; subject?: string | null }) => `${c.subject && !nameFoundIn(c.subject, c.clause) ? `${c.subject}: ` : ""}${c.clause}`;
+  // R13 (WA-1 C4, C1): an instruction whose names and figures layer A found in one unit, "Put the name first: Sam Rivera.", "Next,
+  // Education: Lakeshore University, BS Computer Science and Finance, Expected June 2029.", "I'd open Experience with Pixelforge's 70+
+  // React sites", was put to the judge as a claim the passage states, and the passage never states an instruction, so every resume
+  // outline built from the record dropped. Layer A is unchanged; the judge is asked what it is asked of advice: whether every fact
+  // inside the instruction is stated by that unit.
+  const judgedAs = (c: { clause: string; subject?: string | null }) => instructionShape(c.clause) ? adviceClaim(c.clause, c.subject ?? null) : withSubject(c);
   checks.forEach((c, k) => {
     if (bad.has(`${c.a}:${c.b}`)) return;
     if (c.advice) { asks.push({ k, claim: adviceClaim(c.clause, c.subject ?? null), source: (c.units.length ? c.units.map((u) => `- ${u.text}`).join("\n") : "(no evidence was read this turn)").slice(0, 2400) }); return; }
@@ -670,11 +792,16 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
     // it. The judge holds the rest: a yes means each half is stated by its own passage. Never for a clause with an employer subject or
     // frame (c.units holds their unit only then; saidBarred), a posting claim (forClaim), or a pay, status or outcome claim.
     let paired = false, pairAsks: { k: number; claim: string; source: string }[] = [];
-    if (o.judge && !c.subject && saidSubject(c.clause) && !saidBarred(c.clause) && !saidBarred(c.claim) && !NOT_PAIR.test(c.clause) && !POSTING_CLAIM.test(c.clause.replace(NO_POSTING, " ")) &&
-      !hp.quant.length && !hp.years.length && hp.numbers.length === (c.clause.match(/\d+(?:[.,]\d+)?/g) ?? []).length) {
-      const roleHalf = ledger.units.filter((u) => u.kind === "suggestion");
-      const own = (u: EvidenceUnit) => wholeNumbersIn(c.clause, u.text) && !missingSpecifics(c.clause, [u], true).some((m) => /\d/.test(m) || !jobTitleWord(m, c.clause)) &&
-        (hp.numbers.length > 0 || hardParts(c.clause).names.length > 0);
+    // (R13b: a count word that counts the clause's own list, "All four of your skills match: SQL, Excel, Tableau and 2 years …", is
+    // read without it; any other count stays a figure)
+    // (and "typical/common data analyst work" is the field's general wording, no quantity of a figure)
+    const pc = countFree(c.clause), hpc = hardParts(pc), quantOf = hardParts(pc.replace(/(?<![\p{L}])(?:typical|typically|common|commonly|usual|usually|general|generally)(?![\p{L}])/giu, " ")).quant;
+    if (o.judge && !c.subject && (saidSubject(c.clause) || mapsOwn(c.clause, c.claim)) && !saidBarred(c.clause) && !saidBarred(c.claim) && !NOT_PAIR.test(c.clause) && !POSTING_CLAIM.test(c.clause.replace(NO_POSTING, " ").replace(YOU_SAID, " ")) &&
+      !quantOf.length && !hpc.years.length && hpc.numbers.length === (pc.match(/\d+(?:[.,]\d+)?/g) ?? []).length) {
+      // (R13b: the field's half is what the field commonly involves, a uses unit, asked first; a list of starting titles states no part of it)
+      const roleHalf = ((us) => us.some((u) => u.uses) ? us.filter((u) => u.uses) : us)(ledger.units.filter((u) => u.kind === "suggestion"));
+      const own = (u: EvidenceUnit) => wholeNumbersIn(pc, u.text) && !missingSpecifics(pc, [u], true).some((m) => /\d/.test(m) || !jobTitleWord(m, pc)) &&
+        (hpc.numbers.length > 0 || hpc.names.length > 0);
       const theirs = c.units.filter((u) => (u.kind === "said" || u.kind === "record") && own(u)).slice(0, 2);
       // (B3: checked against every field knowledge unit of the turn, so a second suggestion unit never carries what the first refuses)
       const usesTexts = ledger.units.filter((u) => u.uses).map((u) => u.text);
@@ -689,7 +816,7 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
       // (CodeRabbit on #849: no clause spans two units: each unit that alone holds every name of it is asked on its own, at most
       // three, and one yes is enough)
       const one = pool.filter((u) => !missingSpecifics(c.clause, [u], true).length).slice(0, 3);
-      if (one.length) { for (const u of one) asks.push({ k, claim: withSubject(c), source: u.text.slice(0, 2400) }); return; }
+      if (one.length) { for (const u of one) asks.push({ k, claim: judgedAs(c), source: u.text.slice(0, 2400) }); return; }
     }
     if (paired) return;
     if (!f) { const miss = missingSpecifics(c.clause, c.units); failures.push({ sentence: c.claim, reason: c.untagged ? "it states a fact and cites no evidence unit, and no unit holds it" : miss.length ? miss.map((m) => `'${m}' is in no cited unit`).join("; ") : `no single cited unit holds "${c.clause}"`, subject: c.subject ?? null }); bad.add(`${c.a}:${c.b}`); return; }
@@ -702,7 +829,7 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
     if (c.subject && (unitOwner ? unitOwner !== c.subject : !c.soft && !nameFoundIn(c.subject, f.unit.passage))) { failures.push({ sentence: c.claim, reason: `the unit that holds "${c.clause}" is not about ${c.subject}`, subject: c.subject }); bad.add(`${c.a}:${c.b}`); return; }
     // (an untagged sentence a unit supports keeps that unit's source link, as a tagged one does)
     if (c.untagged && held) citeAt.set(`${c.a}:${c.b}`, [...new Set([...(citeAt.get(`${c.a}:${c.b}`) ?? []), held.id])]);
-    asks.push({ k, claim: withSubject(c), source: f.unit.passage }, ...(held && (held.kind === "said" || held.kind === "record") ? pairAsks : []));
+    asks.push({ k, claim: judgedAs(c), source: f.unit.passage }, ...(held && (held.kind === "said" || held.kind === "record") ? pairAsks : []));
   });
   const got = await judgeAll(o.judge, asks.map((x) => ({ claim: x.claim, source: x.source })));
   const yesAt = new Set(asks.flatMap((x, j) => got[j] ? [x.k] : []));
@@ -761,6 +888,8 @@ export interface PipelineOut { text: string; repaired: boolean; dropped: Failure
 // Round 9 of #849 (B5): a hard cap on the judge per reply. Each verification pass puts all its new claims in ONE call (verifyTagged);
 // across the passes of a reply (the draft settled, the repair settled, a length rewrite) at most this many calls and claims are made
 // (trunk's decide: 2 calls of 8 claims for one reply). Past the cap a claim is not asked and counts as "no": it fails closed.
+// (R13: lines joined as sentences: a line that ends in a stop runs on with a space, as before; one that does not keeps its line break)
+const flowLines = (t: string) => t.split(/\n+/).map((l) => l.trim()).filter(Boolean).reduce((acc, l) => !acc ? l : /[.!?:;"”')\]]$/.test(acc) ? `${acc} ${l}` : `${acc}\n${l}`, "");
 export const REPLY_JUDGE_MAX_CALLS = 4, REPLY_JUDGE_MAX_CLAIMS = 32;
 export async function runReplyPipeline(draft: string, ledger: Ledger, o: { judge?: SupportJudge | null; repair?: RepairModel | null; own?: string[]; onRecord?: (s: string) => boolean | null;
   ask: string; contracts?: Contract[]; maxChars?: number; answers?: (text: string) => boolean; names?: string[]; said?: string[] }): Promise<PipelineOut> {
@@ -822,18 +951,21 @@ export async function runReplyPipeline(draft: string, ledger: Ledger, o: { judge
       const firstFailed = v1.failures.length && tagsOf(splitSentences(String(draft).split("\n")[0] ?? "")[0] ?? "").text === v1.failures[0].sentence;
       // Review of #849: the repair returns only the fixed sentences, so it never replaces what stood (a one-sentence repair wiped the
       // verified answer). A length overrun is handled below by dropping whole sentences from the end.
-      const fresh = [...new Set(String(out).split("\n").flatMap((l) => splitSentences(l)).map((x) => x.trim()).filter((x) => x && !text.includes(tagsOf(x).text)))].join(" ");
+      // (R13, WA-1 C4: the repair's lines are its sentences; an unpunctuated line, "Start with your name, Sam Rivera", joined to the
+      // next by a space became one claim, "Sam Rivera Add your phone …", that no unit holds. Each line is verified as its own piece,
+      // and sent on its own line when it ends without a stop)
+      const fresh = [...new Set(String(out).split("\n").flatMap((l) => splitSentences(l)).map((x) => x.trim()).filter((x) => x && !text.includes(tagsOf(x).text)))].join("\n");
       if (fresh) {
         // Verified where it will be sent: in front of what stood (from no subject), or after it (from the subject it ends on); then
         // the whole is settled again, since what follows the new sentences now refers back to them.
         const v2 = await settle(firstFailed ? `${fresh}\n${v1.tagged}` : `${v1.tagged}\n${fresh}`);
-        const joined = v2.text.replace(/\n+/g, " ").trim();
+        const joined = flowLines(v2.text);
         if (!o.maxChars || len(joined) <= o.maxChars || len(joined) <= len(text)) { text = joined; repaired = true; cites = [...v2.cites]; citeOf = v2.citeOf; dropped = v2.failures; }
         else if (tooLong) {
           // (CodeRabbit on #849: a length repair is a rewrite of what stood: verified on its own, it replaces the overlong text when it
           // fits the limit and still answers; otherwise what stood is cut below as before)
           const v3 = await settle(fresh);
-          const t3 = v3.text.replace(/\n+/g, " ").trim();
+          const t3 = flowLines(v3.text);
           if (t3 && len(t3) <= o.maxChars && len(t3) < len(text) && answersOf(t3)) { text = t3; repaired = true; cites = [...v3.cites]; citeOf = v3.citeOf; dropped = [...v1.failures, ...v3.failures]; }
           else dropped = v2.failures;
         } else dropped = v2.failures;

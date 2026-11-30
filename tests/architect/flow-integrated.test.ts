@@ -187,7 +187,9 @@ Deno.test({
         const text = r.shown;
         assert(text.includes(`"I don't need visa sponsorship"`) && /Oct 22/.test(text), text);
         assert(text.includes(`"I'm authorized to work in the US"`) && /Oct 20/.test(text), text);
-        assert((r.saved.match(/Saved, as drafted/g) ?? []).length === 2, r.saved);
+        // Architect amendment (D-093): both are shown in one numbered message and used in one reply ("1 use 1\n2 use 2"), so ONE
+        // "Saved, as drafted" names both. Was: two replies, one "Saved, as drafted" each.
+        assert((r.saved.match(/Saved, as drafted/g) ?? []).length === 1 && r.saved.includes(SPONSOR.slice(0, 60)) && r.saved.includes(AUTH), r.saved);
         const saved = await pg.sql(`select string_agg(key || '=' || answer, ',' order by key) from public.career_apply_questions where user_id = '${PERSON}'`);
         assertEquals(saved, "fact:sponsorship=No,fact:work_authorization=Yes");
       });

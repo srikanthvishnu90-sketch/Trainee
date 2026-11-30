@@ -13,7 +13,7 @@
 // Nothing here approves, queues or sends an application: the card does, on the person's own tap of its exact contents.
 import { withLinks } from "./application_review.ts";
 import { batchFor, batchSummaryText, CARD_HARD_LIMIT, cardFor } from "./career_apply_cards.ts";
-import { type OpenQuestion, questionsText } from "./career_apply_questions.ts";
+import { type OpenQuestion, PUSH_MAX, questionsText } from "./career_apply_questions.ts";
 import { type Rpc, type SandboxHost, withRetry } from "./cloud_runner.ts";
 import { preparedCardProblem } from "./career_prepared_card.ts";
 
@@ -123,7 +123,7 @@ export async function handlePrepareDoor(body: any, d: { rpc: Rpc; perPersonDay: 
 // ones must name one of the request's postings.
 const PERSON_RPCS = new Set(["career_apply_answers_for", "career_apply_profile_for"]);
 const POSTING_RPCS = new Set(["career_apply_prepare_attempt_for", "career_apply_prepare_ask_for", "career_apply_prepare_for"]);
-export const PREPARE_OPS = ["request", "rpc", "resume", "finish"] as const;
+export const PREPARE_OPS = ["request", "rpc", "resume", "tailored", "finish"] as const;
 export interface PrepareBridgeDeps {
   rpc: Rpc;
   readRequest: (id: string) => Promise<PrepareRequestRow | null>;
@@ -139,6 +139,12 @@ export interface PrepareBridgeDeps {
   // MASS APPLY CONVERSATIONS: each ready application's role and what its posting states (where, pay and deadline as posted),
   // shown on the card (career_apply_cards.ts withRoles); absent or failing, the card is as before.
   describe?: (user: string, rows: any[]) => Promise<any[]>;
+  // R13 (tailor-batch): the sandbox's tailored resume for one posting is checked here and kept for that posting
+  // ("tailored": the file rules, and every line it prints on the person's confirmed record); a prepared application that
+  // says its resume is tailored must carry that kept file (never the base resume itself), and what it says the file shows
+  // (resume_tailoring) is derived again here from the kept bytes and the posting's own words. Absent, "tailored" is
+  // refused and a tailored claim is not stored (the kept resume goes, as before).
+  tailored?: boolean;
 }
 // D-094: every outcome a sandbox reports is read (before: the first 100), and the row keeps them within its bound (60,000 bytes,
 // 20261026230017): the details are shortened, then dropped, before any outcome is; past that, the counts by outcome stand in.
@@ -165,14 +171,42 @@ export const OUTCOMES_READ = 10000;
 // request.
 export const CANDIDATES_READ = 10000;
 const refuse = (status: number, error: string) => ({ status, body: { error } });
+// R13: tailored files this process has already checked against the same confirmed record (user | file hash | record hash).
+const TAILORED_OK = new Set<string>();
 // The resume one posting's application sends (R9-G2): the tailored file kept for that posting when there is one (its row
 // names the posting), else the kept resume, as before.
-async function resumeFor(rpc: Rpc, user: string, posting: string | null): Promise<any> {
+// Review of #899 (D-007): with `fresh` (the bridge's tailored check on, as production runs it), a posting's file is used only
+// while every line it prints is still on the person's CURRENT confirmed record: a file made in an earlier round (a batch's or
+// their own) that prints an employer, a GPA or anything else they have since corrected or removed is not sent; their kept
+// resume goes instead, said as not tailored.
+async function resumeFor(rpc: Rpc, user: string, posting: string | null, fresh?: (file: any) => Promise<boolean>): Promise<any> {
   if (posting) {
     const own = await rpc("career_apply_cloud_resume_for_posting", { p_user: user, p_posting: posting });
-    if (own && typeof own === "object" && typeof own.filename === "string" && own.posting === posting) return own;
+    if (own && typeof own === "object" && typeof own.filename === "string" && own.posting === posting && (!fresh || await fresh(own))) return own;
   }
   return await rpc("career_apply_cloud_resume_kept_for", { p_user: user });
+}
+// The check behind `fresh`: the file's bytes against the person's confirmed record as it is now (and their typed contact),
+// remembered per (person, file, record) so a batch of 50 checks each file once per record.
+function freshCheck(rpc: Rpc, user: string): (file: any) => Promise<boolean> {
+  let record: Promise<{ profile: any; own: string[]; key: string }> | null = null;
+  return async (file: any) => {
+    const { ownContact, sha256Hex, tailoredFileProblems } = await import("./career_batch_tailor.ts");
+    record ??= (async () => {
+      const profile = await rpc("career_apply_profile_for", { p_user: user });
+      const own = ownContact(await rpc("career_apply_answers_for", { p_user: user }).catch(() => []));
+      return { profile, own, key: await sha256Hex(JSON.stringify([profile, own])) };
+    })();
+    const r = await record;
+    if (!r.profile || typeof r.profile !== "object") return false;
+    const seen = `${user}|${String(file.sha256)}|${r.key}`;
+    if (TAILORED_OK.has(seen)) return true;
+    let bytes: Uint8Array;
+    try { bytes = Uint8Array.from(atob(String(file.b64 ?? "")), (ch) => ch.charCodeAt(0)); } catch { return false; }
+    const ok = !(await tailoredFileProblems(bytes, r.profile, r.own)).length;
+    if (ok) { TAILORED_OK.add(seen); if (TAILORED_OK.size > 5000) TAILORED_OK.clear(); }
+    return ok;
+  };
 }
 
 export async function handlePrepareBridge(op: string, body: any, d: PrepareBridgeDeps): Promise<{ status: number; body: unknown }> {
@@ -193,7 +227,31 @@ export async function handlePrepareBridge(op: string, body: any, d: PrepareBridg
         // R9-G2 (E09): a posting of this request may have its own tailored resume ("tailor ... and apply with it"):
         // that file for that posting, else the kept one. A posting not in this request reads the kept one only.
         const posting = typeof body?.posting === "string" && postings.has(body.posting) ? body.posting : null;
-        return { status: 200, body: await resumeFor(d.rpc, user, posting) };
+        return { status: 200, body: await resumeFor(d.rpc, user, posting, d.tailored ? freshCheck(d.rpc, user) : undefined) };
+      }
+      case "tailored": {
+        // R13: a resume the sandbox tailored for one of this request's postings. The sandbox read a page nobody trusts, so
+        // its file is not trusted either: it is kept only when it obeys the file rules and every line it prints is on the
+        // person's confirmed record (career_batch_tailor.ts tailoredFileProblems), then for that posting only.
+        if (!d.tailored) return refuse(403, "tailored resumes are not kept here");
+        const posting = typeof body?.posting === "string" && postings.has(body.posting) ? body.posting : null;
+        if (!posting) return refuse(403, "not one of this request's postings");
+        const b64 = typeof body?.b64 === "string" ? body.b64 : "", filename = String(body?.filename ?? "");
+        if (!b64 || b64.length > 2_900_000 || !/^[A-Za-z0-9][A-Za-z0-9._ -]{0,150}\.pdf$/.test(filename)) return refuse(400, "invalid tailored resume");
+        let pdf: Uint8Array;
+        try { pdf = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0)); } catch { return refuse(400, "invalid tailored resume"); }
+        const profile = await d.rpc("career_apply_profile_for", { p_user: user });
+        const { ownContact, tailoredFileProblems } = await import("./career_batch_tailor.ts");
+        const own = ownContact(await d.rpc("career_apply_answers_for", { p_user: user }).catch(() => []));
+        // One check per file and record: the same bytes against the same confirmed record and answers give the same answer.
+        const { sha256Hex } = await import("./career_batch_tailor.ts");
+        const seen = `${user}|${await sha256Hex(pdf)}|${await sha256Hex(JSON.stringify([profile, own]))}`;
+        const problems = TAILORED_OK.has(seen) ? [] : profile && typeof profile === "object" ? await tailoredFileProblems(pdf, profile, own) : ["no confirmed profile to check it against"];
+        if (!problems.length) { TAILORED_OK.add(seen); if (TAILORED_OK.size > 5000) TAILORED_OK.clear(); }
+        if (problems.length) return refuse(422, `tailored resume refused: ${problems.slice(0, 2).join("; ")}`);
+        // Kept as the batch's (origin 'batch'): never taken for the person's own tailored file (review of #899).
+        const sha = await d.rpc("career_apply_posting_resume_put_batch", { p_user: user, p_posting: posting, p_filename: filename, p_b64: b64 });
+        return { status: 200, body: { sha256: typeof sha === "string" ? sha : null } };
       }
       case "rpc": {
         const name = String(body?.name ?? ""), args = body?.args && typeof body.args === "object" && !Array.isArray(body.args) ? body.args : {};
@@ -218,9 +276,27 @@ export async function handlePrepareBridge(op: string, body: any, d: PrepareBridg
               return refuse(403, "not the application for this request's posting");
             }
             // The card must name the file this posting's application sends: its tailored resume, else the kept one.
-            const kept = await resumeFor(d.rpc, user, String(args.p_posting_job_id));
+            const kept = await resumeFor(d.rpc, user, String(args.p_posting_job_id), d.tailored ? freshCheck(d.rpc, user) : undefined);
             const problem = preparedCardProblem(payload, args.p_card_lines, kept && typeof kept.filename === "string" ? { filename: kept.filename } : null);
             if (problem) return refuse(422, `card refused: ${problem}`);
+            // R13: a resume said to be tailored is the file kept for this posting and not the base resume byte for byte; what
+            // the payload says it shows is replaced by the bridge's own derivation from the kept file and the posting (the
+            // payload hash is the database's, over what is stored), so nothing the sandbox wrote about it reaches the File.
+            if (payload.resume_tailored === true) {
+              if (!d.tailored) return refuse(422, "card refused: tailored resumes are not checked here");
+              if (!(kept?.posting === String(args.p_posting_job_id) && kept?.sha256 === payload.resume_sha256)) return refuse(422, "card refused: the tailored resume is not the file kept for this posting");
+              const base = await d.rpc("career_apply_cloud_resume_kept_for", { p_user: user });
+              if (base && base.sha256 === payload.resume_sha256) return refuse(422, "card refused: that file is the base resume, not a tailored one");
+              const { pdfLines, tailoringFromFile } = await import("./career_batch_tailor.ts");
+              const profile = await d.rpc("career_apply_profile_for", { p_user: user });
+              const bytes = Uint8Array.from(atob(String(kept.b64 ?? "")), (ch) => ch.charCodeAt(0));
+              args.p_payload = { ...payload, resume_tailoring: tailoringFromFile({ lines: await pdfLines(bytes), title: String(posting.title ?? ""), description: String(posting.description ?? ""), profile, now: now }) };
+            } else {
+              if (payload.resume_tailoring !== undefined) return refuse(422, "card refused: a tailoring summary on a resume that is not tailored");
+              // Review of #899 round 3: an untagged application sends exactly the file this bridge hands out for the posting
+              // (already checked against the current record), never another stored file under the base file's name.
+              if (!kept || payload.resume_sha256 !== kept.sha256) return refuse(422, "card refused: the resume sent is not the file kept for this posting");
+            }
           }
           // A try names no prepared application from the sandbox: only career_apply_prepare_for (checked above) links one, and
           // never with outcome 'ready' (that is what a stored, checked application records itself).
@@ -340,7 +416,7 @@ export async function handlePrepareBridge(op: string, body: any, d: PrepareBridg
         let questions = 0;
         if (!card) {
           const open = await d.rpc("career_apply_prepare_request_questions", { p_id: id, p_lease: lease });
-          const t = Array.isArray(open) && open.length ? questionsText(open as OpenQuestion[], open.length) : null;
+          const t = Array.isArray(open) && open.length ? questionsText(open as OpenQuestion[], open.length, undefined, null, PUSH_MAX) : null;
           if (t && await d.rpc("career_apply_questions_push_requested_for", { p_user: user, p_request: id, p_ids: t.take.map((q) => q.id),
             p_text: t.text, p_now: new Date(now).toISOString() })) { questions = t.take.length; push = "questions"; }
         }

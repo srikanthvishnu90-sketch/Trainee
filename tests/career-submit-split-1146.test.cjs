@@ -315,8 +315,10 @@ test("(c) HANDLER: a work-authorization statement is offered back in the person'
   const store = fakeQuestionStore(WA_QUESTIONS(), [{ text: WA_TEXT, at: "2026-10-24T14:00:00.000Z" }]);
   const first = await qSay(store, "what do you need from me", 0);
   assert.ok(first && first.status === "shown", JSON.stringify(first));
-  // One question at a time: work authorization first (the statement does not answer it), "skip" moves to sponsorship.
-  const shown = await qSay(store, "skip", 500);
+  // Amendment (D-093, owner 2026-11-16, and the architect's ruling (a) on it): both questions are shown in one numbered
+  // message, so a bare "skip" names neither; "skip 1" sets work authorization aside and shows sponsorship, with the offer.
+  // Was: one question at a time, a bare "skip" moving from work authorization to sponsorship.
+  const shown = await qSay(store, "skip 1", 500);
   assert.ok(shown && shown.status === "answered_next", JSON.stringify(shown));
   assert.ok(shown.reply.includes(`"${WA_TEXT}"`), `the offer quotes the person's verbatim clause: ${shown.reply}`);
   assert.deepEqual(store.answers, [], "the offer alone writes nothing");

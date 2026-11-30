@@ -1318,3 +1318,38 @@ model now reaches for a lookup or a search where it did not, and the reply guard
     what was kept. A list the reply still shows, and a bare pronoun, are kept. Line: `agent/floor_reply.ts` amendKept.
   - Probe 2 at c052f5ac8 (H034): "Which role sounds best to you?" after the roles were dropped, beside only code's searched line. The
     pointer now also reads "which role/option/one … sounds/looks/fits" (it goes, and code's entry-route line follows).
+- R13 (#891), round 3 of review, architect decision: confirmed-degree crediting is taken out of #891 and deferred to its own work
+  order. `agent/reply_guards.ts` is trunk's again: a degree word ("degree", "diploma", "bachelor", "master", …) in a sentence about
+  the person is refused unless a source contains that word. WA-1 C1's "Your degree: BS Computer Science and Finance …" is refused on
+  #891 as on trunk; #891 keeps the reserved reply step after a refused tool call (0486271fb), so the turn still answers.
+  - What the work order needs, each found in a review of #891:
+    - Credit only a CONFIRMED education fact (rounds 1 and 2: free text, "I never finished my BA", "My sister has a BS", "I started a
+      BS…", "I got rejected from the BS in CS program", "I'm a BS CS student", sarcasm, all credited by a text scan).
+    - `correct_profile_fact` must update the structured fields (`degree`, `end`, `expected`) with `text`. Round 3 repro, through
+      ingest → correct_profile_fact → confirm: "MS Statistics" corrected to "BA Statistics" patched only `text`, the stale `degree`
+      kept "MS Statistics", and "I hold a master's degree in Statistics" was credited.
+    - Not-held wording beyond the list tried: round 3 repro, a confirmed entry reading "didn't finish" or "left after one year" was
+      credited as a degree held.
+    - Completion by the full date, never the end year: round 3 repro, an entry ending "December 2026" counted as completed on
+      2026-11-29.
+    - Non-English degree words (Licenciatura, Diplom, Laurea, …) and their fields.
+    - Match the claim's level, every field it names, any honors and year, and status (an expected degree allows only "expected" or
+      "pursuing" wording), read against the whole sentence.
+
+## D-093 on #898 (2026-11-30): a derived full name made stale by a later "Full Legal Name" answer (flow-mass-apply-telegram step 8)
+- Symptom: 2 of 4 local runs of flow-mass-apply-telegram on ag/r13-d093 refused 3 approved applications at send with
+  APPROVED_SOURCE_WITHDRAWN, recorded not submitted, nothing sent. origin/trunk passed 4 of 4.
+- Cause:
+  - Each approved payload's full name came from the person's first and last name answers, joined
+    (approved_sources.ts withFullName, source `text-answer:<first>+<last>`).
+  - A later form asked "Full Legal Name". Their own answer to it replaces the derived row, so the source the approval used no
+    longer existed at send.
+  - D-093 (every open question answered in one reply) readies many postings in one preparation pass before that later form's
+    question is asked. One question at a time had hidden the order.
+- Fixed, option (a), architect ruling of 2026-11-30: the send check (current_sources.ts) accepts the derived source when their
+  own full name is the same text as the unchanged first and last joined, compared on case and whitespace only
+  (approved_sources.ts derivedFullNameHolds). Any other full name (a middle name, an accent, another name) is still refused.
+  Test: tests/edge/r13-fullname-same-text.test.ts.
+- Follow-up, option (b), not built: a new answer that supersedes a source used by a prepared application that is not yet sent
+  should mark that application stale and prepare it again before any card is shown, so a refused-at-send approval is never
+  shown as ready.

@@ -468,6 +468,8 @@ export async function agentTurn(o: {
     // may stand on; the person's confirmed facts are a source for what is said about them (D-007).
     const codeLines = (result.codeLines ?? []).flatMap((x) => x.split(/(?<=[.!?])\s+(?!https?:)/));
     const readSources = [...(result.readLines ?? []).map((text) => ({ text, title: "Read from the posting this turn" })),
+      // (R13, WA-1 C10: what a document tool made this turn, code's own summary of it, is a source for the reply that describes it)
+      ...((result as any).madeLines?.length ? [{ text: ((result as any).madeLines as string[]).join("\n"), title: "What the document made this turn holds:", one: true }] : []),
       // Ruling 2026-11-14: a File this turn made (its text passed the File's fact guard) is a source for the reply that restates it.
       ...((result as any).fileTexts?.length ? [{ text: ((result as any).fileTexts as string[]).join("\n"), title: "The File made this turn:", one: true }] : []),
       // Ruling 2026-11-14 (live-10 C1, "one posting"): a count code knows this turn is a source for that count of that noun only.

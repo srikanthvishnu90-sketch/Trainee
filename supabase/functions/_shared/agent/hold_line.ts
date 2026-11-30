@@ -95,6 +95,20 @@ const QUESTION = /\?\s*["'”’)]*\s*$/;
 // your yes?", "Ramp is on hold, ok?", "You got the Ramp job, right?". On a hold turn a model question stands only when it says nothing
 // about an effect, a hold, approval or an outcome; any doubt drops it, never keeps it: code's lines already carry what is true)
 const QUESTION_CLAIM = /(?<![\p{L}])(?:hold|held|holding|pause[ds]?|pausing|park(?:ed|ing)?|stay(?:s|ing)?|stopp?(?:ed|ing)?|wait(?:s|ing)?|queued?|submit(?:s|ted|ting)?|sen[dt]s?|sending|appl(?:y|ies|ied|ying|ication|ications)|approv(?:e|ed|al)|yes|nothing|go(?:es)?\s+out|goes|locked|lock|cancel(?:led|ed|s)?|safe|untouched|touch|moving|move[sd]?|ice|brakes?|parked|got\s+(?:the|that|this)|heard|reached|finalist|round|offer(?:ed)?|interview(?:ed)?|selected|shortlisted)(?![\p{L}])|[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/iu;
+// R13 (deferred from review 4 of #884): the blocklist above still let "Ramp is frozen for now, ok?", "Ramp is on standby, right?",
+// "You landed the Ramp job, right?", "Congrats on the Ramp job, want me to log it?" and "Ramp ⏸ ok?" through: a list of claim words
+// is never complete. A hold-turn question now stands only in a shape that is an offer or an ask from its first word to its question
+// mark, in one clause: "Want me to …", "Should I …", "Would you like me to …", "Which …", "What …", "Anything else …". Nothing
+// before the opener (no statement, no congratulation, no emoji), no comma, semicolon, colon or dash inside it (no tag question, no
+// claim joined to the offer), no symbol; and the claim words above still drop it. Any doubt drops it: code's lines carry what is true.
+const OFFER_SHAPE = /^(?:(?:do\s+you\s+)?want\s+me\s+to|would\s+you\s+like\s+me\s+to|should\s+i|shall\s+i|can\s+i|may\s+i|could\s+i)\s+[\p{L}'’ -]+\?$/iu;
+const ASK_SHAPE = /^(?:which|what|where|when|how|who|anything\s+else|is\s+there\s+anything|would\s+you\s+(?:like|prefer)|do\s+you\s+(?:want|prefer)|are\s+there)(?![\p{L}])[\p{L}\p{N}'’ -]*\?$/iu;
+// (words that say or presuppose a state or an outcome inside an offer: "Want me to keep Ramp frozen?", "Should I log the offer?")
+const STATE_WORD = /(?<![\p{L}])(?:froze|frozen|freez\p{L}*|standby|on\s+ice|landed|congrat\p{L}*|won|accepted|hired|log(?:ged|ging)?|track(?:ed|ing)?|status|pending|done|finished|complete[d]?|keep\s+(?!searching|looking|going|digging|drafting|an\s+eye)\p{L}+|leave\s+\p{L}+)(?![\p{L}])/iu;
+export const holdQuestion = (q: string) => {
+  const x = q.trim();
+  return !/\s[-–—]\s/.test(x) && (OFFER_SHAPE.test(x) || ASK_SHAPE.test(x)) && !QUESTION_CLAIM.test(x) && !STATE_WORD.test(x);
+};
 // The hold turn's reply: code's lines first, then the model's leading acknowledgement and its questions, nothing else of the model's.
 // `protect`: code's own lines already in the reply (the record's coverage line, a tracker receipt, not-run lines): kept as they are.
 export function holdSaid(reply: string, message: string, boundary: Boundary | null, situation?: Situation | null, protect: readonly string[] = []): string {
@@ -107,7 +121,7 @@ export function holdSaid(reply: string, message: string, boundary: Boundary | nu
   let ack = "";
   sentences.forEach((x, k) => {
     if (protect.some((p) => p && p.includes(x))) kept.push(x);
-    else if (QUESTION.test(x)) { if (!QUESTION_CLAIM.test(x)) kept.push(x); }
+    else if (QUESTION.test(x)) { if (holdQuestion(x)) kept.push(x); }
     else if (k === 0 || (!ack && kept.every((y) => protect.some((p) => p && p.includes(y))))) {
       const a = ACK.exec(x);
       if (a && !ack) ack = `${a[1].charAt(0).toUpperCase()}${a[1].slice(1)}.`;

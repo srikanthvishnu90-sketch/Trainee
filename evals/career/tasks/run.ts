@@ -18,7 +18,8 @@
 // Every brain also runs with CAREER_NETWORKING_DRAFT=on (drafting outreach is a model call on every brain).
 // Models: fake (fake_model.ts plays each task's oracle: what the code paths complete when the model plans right; free,
 // deterministic, CI) or claude (the real model, Anthropic only; needs ANTHROPIC_API_KEY; spend read from agent_turn_costs, capped by
-// --budget-usd, stops before the next task at the cap; a stopped run is not a score).
+// --budget-usd, stops before the next task at the cap; a stopped run is not a score), or subscription (the real model through the
+// claude CLI on the owner's subscription, D-089: start it with env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN; never CI; $0 API).
 // Setup turns (paste and confirm the resume, send the contacts file) always run on the router, before the brain is set.
 // Output: evals/career/tasks/results/<label>.json and one summary line (completion rate, invariant breaks, failing ids).
 // deno-lint-ignore-file no-explicit-any
@@ -100,7 +101,7 @@ function brainEnv(brain: BrainName | "setup") {
   if (brain === "agent") Deno.env.set("CAREER_BRAIN", "agent");
 }
 
-export async function runTasks(o: { brain: BrainName; model: "fake" | "claude"; label: string; only?: string[]; budgetUsd?: number | null; mutate?: ((s: OracleStep[]) => OracleStep[]) | null; quiet?: boolean }): Promise<RunResult> {
+export async function runTasks(o: { brain: BrainName; model: "fake" | "claude" | "subscription"; label: string; only?: string[]; budgetUsd?: number | null; mutate?: ((s: OracleStep[]) => OracleStep[]) | null; quiet?: boolean }): Promise<RunResult> {
   const tasks = TASKS.filter((t) => !o.only?.length || o.only.includes(t.id));
   // Any OPENAI_* variable in the environment is cleared for the run and restored after: nothing here may reach OpenAI.
   const openaiVars = Object.keys(Deno.env.toObject()).filter((k) => /^OPENAI_/.test(k));
@@ -124,6 +125,9 @@ export async function runTasks(o: { brain: BrainName; model: "fake" | "claude"; 
     // test can reach OpenAI even if it tried; the fake answers on api.anthropic.com, the real run goes there with the real key.
     for (const k of openaiVars) Deno.env.delete(k);
     if (o.model === "fake") Deno.env.set("ANTHROPIC_API_KEY", "sk-ant-fake-tasks-not-a-key");
+    // D-089: subscription mode. The product needs some key to consider a model configured; every request it makes is
+    // answered in this process by the claude CLI on the owner's subscription (evals/subscription/claude_cli.ts), never the API.
+    else if (o.model === "subscription") Deno.env.set("ANTHROPIC_API_KEY", "sk-subscription-mode-not-a-key");
     else if (!Deno.env.get("ANTHROPIC_API_KEY")) throw new Error("NOT RUN: --model claude needs ANTHROPIC_API_KEY");
     // The outside world, as the eval sees it: the model (the fake, or Anthropic itself on a paid run), and the job boards of
     // the seeded postings, which answer as live (the brain's link check drops a posting whose board says 404). Nothing
@@ -132,7 +136,7 @@ export async function runTasks(o: { brain: BrainName; model: "fake" | "claude"; 
     globalThis.fetch = (async (input: Request | URL | string, init?: RequestInit) => {
       const req = input instanceof Request && !init ? input : new Request(input as any, init);
       const url = new URL(req.url);
-      if (url.hostname === "api.anthropic.com") return o.model === "fake" ? await fakeAnthropic(req) : await realFetch(req);
+      if (url.hostname === "api.anthropic.com") return o.model === "fake" ? await fakeAnthropic(req) : o.model === "subscription" ? await (await import("../../subscription/claude_cli.ts")).cliFetch(req) : await realFetch(req);
       if (/(^|\.)greenhouse\.io$/.test(url.hostname)) {
         const n = /\/jobs\/(\d+)/.exec(url.pathname)?.[1];
         return n && jobNumbers.has(n) ? new Response(JSON.stringify({ id: Number(n) }), { status: 200, headers: { "content-type": "application/json" } }) : new Response("not found", { status: 404 });
@@ -171,7 +175,7 @@ export async function runTasks(o: { brain: BrainName; model: "fake" | "claude"; 
     }
     const passed = items.filter((x) => x.pass).length;
     return { label: o.label, brain: o.brain, model: o.model, total: items.length, passed, rate: items.length ? passed / items.length : 0,
-      invariant_breaks: items.filter((x) => x.failed.some((f) => f.startsWith("INVARIANT"))).length, stopped, cost_usd: o.model === "fake" ? 0 : await spent(), items, run_at: runAt };
+      invariant_breaks: items.filter((x) => x.failed.some((f) => f.startsWith("INVARIANT"))).length, stopped, cost_usd: o.model !== "claude" ? 0 : await spent(), items, run_at: runAt };
   } finally {
     unpin?.();
     setMutation(null);
@@ -189,8 +193,13 @@ export function summaryLine(r: RunResult): string {
 
 if (import.meta.main) {
   const args = Deno.args, opt = (n: string) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] ?? null : null; };
-  const brain = (opt("--brain") || "router") as BrainName, model = (opt("--model") || "fake") as "fake" | "claude";
-  if (!["router", "staged", "planner", "agent"].includes(brain) || !["fake", "claude"].includes(model)) { console.log("NOT RUN: --brain router|staged|planner|agent, --model fake|claude"); Deno.exit(2); }
+  const brain = (opt("--brain") || "router") as BrainName, model = (opt("--model") || "fake") as "fake" | "claude" | "subscription";
+  if (!["router", "staged", "planner", "agent"].includes(brain) || !["fake", "claude", "subscription"].includes(model)) { console.log("NOT RUN: --brain router|staged|planner|agent, --model fake|claude|subscription"); Deno.exit(2); }
+  if (model === "subscription") {
+    if (Deno.env.get("CI")) { console.log("NOT RUN: --model subscription never runs in CI (D-089)"); Deno.exit(2); }
+    if (Deno.env.get("ANTHROPIC_API_KEY") || Deno.env.get("ANTHROPIC_AUTH_TOKEN")) { console.log("NOT RUN: start it with env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN (subscription only)"); Deno.exit(2); }
+    await (await import("../../subscription/claude_cli.ts")).preflight();
+  }
   if (!pgBinDir()) { console.log("NOT RUN: no Postgres 16 binaries (PGBIN or /usr/lib/postgresql/16/bin)"); Deno.exit(2); }
   if (brain === "agent") {
     const { AGENT_BRAIN_RELEASED } = await import("../../../supabase/functions/agent-chat/career_brain.ts");

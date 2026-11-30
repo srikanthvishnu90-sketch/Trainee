@@ -188,13 +188,11 @@ Deno.test("text yes 10-minute window: a yes 9:59 after the card is shown approve
 Deno.test("text yes 10-minute window: a yes 10:01 after the card is shown approves nothing, says why, and leaves the tap live", async () => {
   const h = harness();
   await showCard(h);
-  // Architect amendment (D-109, owner 2026-11-29 "Yes, up to 24 hours if unchanged"): the text window is a day; was 10:01 and
-  // "more than 10 minutes ago".
-  ageOffer(h, 24 * 3600_000 + 1_000);
+  ageOffer(h, 10 * 60_000 + 1_000);
   await tg(h.d, "yes");
   assertEq(approveBodies(h.calls).length, 0, "a late text yes approves nothing");
   assertEq(h.committed.length, 0, "nothing committed");
-  assert(tgTexts(h.calls).some((t) => t.includes("more than a day ago")), "the reply says why");
+  assert(tgTexts(h.calls).some((t) => t.includes("more than 10 minutes ago")), "the reply says why");
   assert([...h.admin.approvals.values()].some((r) => !r.consumed_at), "the offer stays live for the tap");
 });
 

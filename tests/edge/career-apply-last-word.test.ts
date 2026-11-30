@@ -8,6 +8,7 @@ import { QUESTIONS_INTENT, supabaseQuestionStore } from "../../supabase/function
 import { CARD_INTENT, supabaseCardStore } from "../../supabase/functions/_shared/career_apply_cards.ts";
 import { HANDOFF_CARD_INTENT, supabaseHandoffStore } from "../../supabase/functions/_shared/career_apply_handoff.ts";
 import { liveOfferRow } from "../../supabase/functions/_shared/apply_all_yes.ts";
+import { supabaseRepliesStore } from "../../supabase/functions/_shared/career_outreach_replies.ts";
 
 type Row = { id: number; thread_id: string; role: string; meta: Record<string, unknown> };
 // The supabase query builder as these stores use it on agent_messages: select, eq, gt, order(id desc), limit.
@@ -33,17 +34,24 @@ function stubAdmin(rows: Row[]) {
 const T = "thread-1";
 const receipt = (id: number, kind = "receipt") => ({ id, thread_id: T, role: "assistant", meta: { career: true, intent: "career_proactive", kind, outbox_key: `${kind}:${id}`, proactive: true } });
 
-Deno.test("informational texts are a receipt, a status line or a digest that Trainee started; nothing else", () => {
+const status = (id: number, key: string) => ({ id, thread_id: T, role: "assistant", meta: { career: true, intent: "career_proactive", kind: "status", outbox_key: key, proactive: true } });
+
+Deno.test("informational texts are a receipt, a digest, or a status line the apply lane writes as a report; nothing else", () => {
   assertEquals(isInformational(receipt(1).meta), true);
-  assertEquals(isInformational(receipt(1, "status").meta), true);
   assertEquals(isInformational(receipt(1, "digest").meta), true);
+  assertEquals(isInformational(status(1, "status:closeout:card-1#00ab12cd").meta), true);
+  assertEquals(isInformational(status(1, "status:confirmed:job-1").meta), true);
+  // Review of #897 (B1): a status row the apply lane does not name as a report is a prompt (the outreach run's "waiting for your yes").
+  assertEquals(isInformational(status(1, "status:outreach-actions:11111111-2222-3333-4444-555555555555").meta), false);
+  assertEquals(isInformational(status(1, "status:abc123").meta), false);
+  assertEquals(isInformational(receipt(1, "status").meta), false, "a status row with no report key");
   for (const k of ["alert", "followup", "brief", "report"]) assertEquals(isInformational(receipt(1, k).meta), false, k);
   assertEquals(isInformational({ intent: "career_proactive", kind: "receipt" }), false, "not a delivered proactive text");
   assertEquals(isInformational({ intent: QUESTIONS_INTENT }), false);
 });
 
 Deno.test("questions: receipts delivered after the questions leave them the thread's last word, so the answer is read", async () => {
-  const admin = stubAdmin([{ id: 10, thread_id: T, role: "assistant", meta: { intent: QUESTIONS_INTENT } }, receipt(11), receipt(12, "status"), receipt(13, "digest")]);
+  const admin = stubAdmin([{ id: 10, thread_id: T, role: "assistant", meta: { intent: QUESTIONS_INTENT } }, receipt(11), status(12, "status:closeout:card-1#00ab12cd"), receipt(13, "digest")]);
   assertEquals(await supabaseQuestionStore(admin).lastAssistantIntent(T), QUESTIONS_INTENT);
 });
 
@@ -74,4 +82,16 @@ Deno.test("offer: a receipt after the offer keeps it live; a user turn after the
 Deno.test("a burst longer than the look-back is read as the end of the prompt, never an older prompt taken as current", async () => {
   const rows: Row[] = [{ id: 1, thread_id: T, role: "assistant", meta: { intent: QUESTIONS_INTENT } }, ...Array.from({ length: 30 }, (_, i) => receipt(2 + i))];
   assertEquals(await lastPromptRow(stubAdmin(rows), T), null);
+});
+
+Deno.test("review of #897 (B1): card at 10:00, the outreach run's yes-prompt at 12:00, then 'yes': the yes is the outreach's, never the card's", async () => {
+  const rows: Row[] = [
+    { id: 20, thread_id: T, role: "assistant", meta: { intent: CARD_INTENT, card_id: "CARD-A", handoff_card: { id: "JOB-H", hash: "h1" } } },
+    status(21, "status:outreach-actions:11111111-2222-3333-4444-555555555555"),
+  ];
+  const card = supabaseCardStore(stubAdmin(rows));
+  assertEquals(await card.lastAssistantIntent(T), "career_proactive", "the outreach prompt is the thread's last word");
+  assertEquals(await card.lastShownCard(T), null, "so no application card is shown last: a yes approves no card");
+  assertEquals(await supabaseHandoffStore(stubAdmin(rows) as any).lastShown(T), null, "nor a hand-off card");
+  assertEquals(await supabaseRepliesStore(stubAdmin(rows) as any).shownBatch("u", T), "11111111-2222-3333-4444-555555555555", "the yes is the outreach batch's");
 });

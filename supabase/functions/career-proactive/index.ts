@@ -20,7 +20,7 @@ import { runOutreachFollowupsGated } from "../_shared/career_outreach_track.ts";
 import { runRepliesLane } from "../_shared/career_outreach_replies.ts";
 import { readerCall } from "../_shared/career_reader_model.ts";
 import { vaultRefreshWrite } from "../_shared/oauth_vault_refresh.ts";
-import { batchedPayloads, supabaseBatches } from "../_shared/batch_closeout.ts";
+import { batchedPayloads, inBatch, supabaseBatches, supabaseCloseoutTrack } from "../_shared/batch_closeout.ts";
 
 // The career Google grant (vault oauth_google_career_<uid>), read the same way by mail tracking and outreach.
 const grant = (admin: any): TokenDeps => ({
@@ -58,14 +58,16 @@ serve((req) => {
       const prefs = await admin.from("career_alert_prefs").select("user_id,tz,prefs").in("user_id", users);
       if (prefs.error) throw new Error(`read quiet hours: ${prefs.error.message}`);
       const of = new Map((prefs.data ?? []).map((p: any) => [p.user_id, p]));
-      // D-107: an application approved on a batch card is said in that batch's digest, never a receipt text of its own.
+      // D-107: an application approved on a batch card is said in that batch's digest, never a receipt text of its own, while the
+      // batch is tracked or for an outcome it had when the batch closed (batch_closeout.ts inBatch; no day window).
       const batched = await batchedPayloads(admin, data ?? [], new Date(Date.parse(since) - 14 * 86_400_000).toISOString());
       return (data ?? []).map((r: any) => {
         const p: any = of.get(r.user_id);
-        return { ...r, batched: batched.has(`${r.user_id}:${r.payload_hash}`), tz: p?.tz ?? null, quiet_start: p?.prefs?.quiet_start, quiet_end: p?.prefs?.quiet_end };
+        return { ...r, batched: inBatch(batched, r), tz: p?.tz ?? null, quiet_start: p?.prefs?.quiet_start, quiet_end: p?.prefs?.quiet_end };
       });
     },
     finishedBatches: supabaseBatches(admin),
+    closeoutTrack: supabaseCloseoutTrack(admin),
     // D-108: a project without 20261129130000 has no flush; nothing to gather there (its trigger asks per posting).
     reprepareFlush: async (nowIso) => {
       const r = await admin.rpc("career_apply_reprepare_flush", { p_now: nowIso });

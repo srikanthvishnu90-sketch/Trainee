@@ -5,14 +5,24 @@
 // thread's newest assistant row can be a receipt, a status line or a digest that landed while a question or a card was still waiting
 // on the person. Every "last word" read then saw the receipt, and the person's answer or yes was ignored and asked again.
 //
-// An INFORMATIONAL text (a receipt, a status line, a digest: it reports, it asks nothing) is skipped when the apply lane reads the
-// thread's last word; the prompt before it (a question set, a card, a hand-off card) stays the one an answer or a yes refers to. A text
-// that prompts (an alert offering roles, a follow-up draft, a brief) still ends what came before it, exactly as before, and so does any
-// conversational reply. The question set or card itself is still checked by its own id, hash and age by each caller.
-export const INFORMATIONAL_KINDS = new Set(["receipt", "status", "digest"]);
+// An INFORMATIONAL text is skipped when the apply lane reads the thread's last word; the prompt before it (a question set, a card, a
+// hand-off card) stays the one an answer or a yes refers to. Informational means EXPLICITLY one of these, delivered by Trainee:
+//   kind receipt        an application's own receipt (what happened to it);
+//   kind digest         the weekly digest;
+//   kind status with an outbox key the apply lane writes as a report: status:closeout:<card>... (a batch's digest and its
+//                       updates, batch_closeout.ts) and status:confirmed:<application> (an employer's confirmation).
+// Review of #897 (B1): every other status row is a PROMPT, not a report. The outreach run's "N waiting for your yes"
+// (status:outreach-actions:<batch>, career_outreach_replies.ts) asks for a yes; when it was skipped, a later "yes" approved an older
+// application or hand-off card. Any row that asks for a yes or an answer, and any row this list does not name, ends the earlier
+// prompt's last word, exactly as before; so does any conversational reply. (The hand-off lines in a receipt or digest ask for
+// "done", which the hand-off reads from its own rows, never from the last word.) The question set or card itself is still checked
+// by its own id, hash and age by each caller.
+export const INFORMATIONAL_KINDS = new Set(["receipt", "digest"]);
+export const INFORMATIONAL_STATUS = /^status:(closeout|confirmed):/;
 
 // deno-lint-ignore no-explicit-any
-export const isInformational = (meta: any): boolean => !!meta && meta.proactive === true && INFORMATIONAL_KINDS.has(String(meta.kind ?? ""));
+export const isInformational = (meta: any): boolean => !!meta && meta.proactive === true &&
+  (INFORMATIONAL_KINDS.has(String(meta.kind ?? "")) || (meta.kind === "status" && INFORMATIONAL_STATUS.test(String(meta.outbox_key ?? ""))));
 
 // The newest assistant row of the thread that is not an informational text, looking back over at most `depth` rows (a burst of
 // receipts larger than that is read as the end of the prompt: nothing older is taken as current).

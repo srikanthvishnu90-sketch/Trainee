@@ -7,7 +7,7 @@
 //          in ONE update digest, at most once a day per batch, only when the records changed;
 //   hand-offs: one message listing every link (the digest), one "done" for all of them, one combined re-check card, one yes.
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { type Batch, batchCloseoutText, runBatchCloseouts, settledAs } from "../../supabase/functions/_shared/batch_closeout.ts";
+import { type Batch, batchCloseoutText, type CloseoutTrack, inBatch, runBatchCloseouts, settledAs, STUCK_DAYS } from "../../supabase/functions/_shared/batch_closeout.ts";
 import { planReceipts, receiptKey } from "../../supabase/functions/_shared/career_apply_receipts.ts";
 import { runReceipts } from "../../supabase/functions/_shared/career_proactive_run.ts";
 import { memoryAlertStore } from "../../supabase/functions/_shared/career_alert_store.ts";
@@ -41,11 +41,12 @@ Deno.test("(b) the closeout says every outcome, then the ones waiting on the per
   assert(/Employer 1/.test(t) && /Employer 2[^\n]*not submitted/.test(t), t);
   const lines = t.split("\n").slice(1);
   assertEquals(lines.length, 5, "one line per application, as the closeout always was");
-  const wait = lines.filter((l) => l.startsWith("Waiting on you, nothing sent: ")).join("\n");
+  // Review of #897 (B3): a waiting item keeps its record's own line ("not submitted (why)"), then what the person does.
+  const wait = lines.filter((l) => / Waiting on you: /.test(l)).join("\n");
   assertEquals(wait.split("\n").length, 3, t);
-  assert(/TEST Analyst at Employer 3: a verification check[^\n]*https:\/\/jobs\.example\.test\/3/.test(wait), wait);
-  assert(/TEST Analyst at Employer 4: [^\n]*sign in yourself[^\n]*https:\/\/jobs\.example\.test\/4/.test(wait), wait);
-  assert(/TEST Analyst at Employer 5: waiting on your answers/.test(wait), wait);
+  assert(/TEST Analyst at Employer 3: not submitted \([^)]*verification[^)]*\)\. Waiting on you: a verification check[^\n]*https:\/\/jobs\.example\.test\/3/.test(wait), wait);
+  assert(/TEST Analyst at Employer 4: not submitted \([^)]*sign in[^)]*\)\. Waiting on you: [^\n]*sign in yourself[^\n]*https:\/\/jobs\.example\.test\/4/.test(wait), wait);
+  assert(/TEST Analyst at Employer 5: not submitted \([^)]*\)\. Waiting on you: your answers to its questions/.test(wait), wait);
   assert(/say done once and I'll re-check all of them together\.$/.test(lines.at(-1)!), lines.at(-1));
   // A handed-off item is never said as submitted or sent.
   assert(!/Employer 3[^\n]*\b(Submitted|Sent)\b/.test(t) && !/Employer 4[^\n]*\b(Submitted|Sent)\b/.test(t), t);
@@ -139,4 +140,77 @@ Deno.test("hand-offs: a card whose page changed since it was shown is not sent; 
 Deno.test("hand-offs: a single hand-off keeps its own wording, unchanged", async () => {
   const r = (await handoffTurn({ message: "done", userId: "u1", threadId: "t1", store: handoffStore([wall("a", "login_required")]).s }))!;
   assert(/^Co a: thanks\. I'm re-opening the application in my own browser/.test(r.reply), r.reply);
+});
+
+// ---------------------------------------------------------------------------------------------------------------- review of #897
+// B4 and B5: the card tracks the batch (20261129150000): what each digest said, and whether it is still tracked. A stand-in of the
+// card's two columns; the run reads them back each time, as the proactive run's reader does.
+function trackedWorld() {
+  const card: { seen: Record<string, string>; closedAt: number | null } = { seen: {}, closedAt: null };
+  const events: any[] = [];
+  const out = memoryAlertStore();
+  const track: CloseoutTrack = { async mark(b, m) { card.seen = m.seen; if (m.closed && card.closedAt == null) card.closedAt = m.at; } };
+  const ev = { async add(e: any) { events.push(e); } } as any;
+  const run = (now: number, jobs: any[], answeredAt: number) => runBatchCloseouts({ outbox: out, now, track, events: ev,
+    batches: async () => [{ ...batch(jobs), cardId: "card-1", answeredAt, closedAt: card.closedAt, seen: card.seen }] });
+  const texts = () => out.dump().outbox.filter((m: any) => m.key.startsWith("status:closeout:card-1")).map((m: any) => m.text);
+  const finished = () => events.filter((e) => e.kind === "application_finished").map((e) => `${e.detail.application}:${e.detail.state}`);
+  return { card, run, texts, finished };
+}
+const D = 86_400_000, T0 = Date.UTC(2026, 10, 1, 15);
+
+Deno.test("B4: a hand-off finished on day 9 is said in an update, not lost: the batch stays tracked until every item is final", async () => {
+  const w = trackedWorld();
+  const hand = job(2, "needs_user", { reason: "login_required", handoff: { link: "https://jobs.example.test/2" } });
+  assertEquals(await w.run(T0 + 3600_000, [job(1, "submitted_unconfirmed"), hand], T0), 1, "the digest, with the hand-off waiting");
+  assertEquals(w.card.closedAt, null, "a hand-off is waiting: the batch stays tracked");
+  const day9 = [job(1, "submitted_unconfirmed"), job(2, "submitted_unconfirmed", { handoff_done_at: "x" })];
+  assertEquals(await w.run(T0 + 9 * D, day9, T0), 1, "day 9: one update");
+  assert(/^Update on your batch of 2/.test(w.texts()[1]) && /Employer 2/.test(w.texts()[1]), w.texts()[1]);
+  assertEquals(w.card.closedAt, T0 + 9 * D, "every item final: the batch closes");
+});
+
+Deno.test("B4: an employer's confirmation email on day 10, after the batch closed, is one update digest, not lost and not one text each", async () => {
+  const w = trackedWorld();
+  const jobs = [job(1, "submitted_unconfirmed"), job(2, "submitted_unconfirmed")];
+  assertEquals(await w.run(T0 + 3600_000, jobs, T0), 1);
+  assertEquals(w.card.closedAt, T0 + 3600_000, "all final at the first digest: closed");
+  const day10 = [job(1, "submitted_unconfirmed", { email_confirmed_at: "2026-11-11T00:00:00Z" }), job(2, "submitted_unconfirmed", { email_confirmed_at: "2026-11-11T01:00:00Z" })];
+  assertEquals(await w.run(T0 + 10 * D, day10, T0), 1, "day 10: one update for both confirmations");
+  assertEquals(await w.run(T0 + 10 * D + 3600_000, day10, T0), 0, "nothing new: nothing sent");
+  assertEquals(w.texts().length, 2);
+});
+
+Deno.test("B4: a worker offline for 8 days: the batch is still tracked when it comes back, and its digest goes then", async () => {
+  const w = trackedWorld();
+  assertEquals(await w.run(T0 + 60_000, [job(1, "driving"), job(2, "queued")], T0), 0, "still being sent: no digest");
+  assertEquals(await w.run(T0 + 8 * D, [job(1, "submitted_unconfirmed"), job(2, "failed", { reason: "x" })], T0), 1, "day 8, back: the digest");
+  assertEquals(w.card.closedAt, T0 + 8 * D);
+});
+
+Deno.test("B4: a batch still unsettled 14 days after the yes gets a digest naming what is still running, and stops being tracked", async () => {
+  const w = trackedWorld();
+  const jobs = [job(1, "submitted_unconfirmed"), job(2, "driving")];
+  assertEquals(await w.run(T0 + (STUCK_DAYS - 1) * D, jobs, T0), 0, "day 13: still waiting for it");
+  assertEquals(await w.run(T0 + (STUCK_DAYS + 1) * D, jobs, T0), 1, "day 15: the digest");
+  assert(/Employer 2: still not finished 14 days after your yes/.test(w.texts()[0]), w.texts()[0]);
+  assert(w.card.closedAt !== null, "no longer tracked: its outcome gets its own receipt");
+  assertEquals(w.finished(), ["j1:submitted_unconfirmed"], "the final one's timeline receipt is written");
+});
+
+Deno.test("B5: each application's timeline receipt is written once per outcome, never again by an update digest", async () => {
+  const w = trackedWorld();
+  const hand = job(2, "needs_user", { reason: "bot_check", handoff: { link: "https://jobs.example.test/2" } });
+  await w.run(T0 + 3600_000, [job(1, "submitted_unconfirmed"), hand], T0);
+  await w.run(T0 + 2 * D, [job(1, "submitted_unconfirmed"), job(2, "submitted_unconfirmed", { handoff_done_at: "x" })], T0);
+  await w.run(T0 + 4 * D, [job(1, "confirmed", { email_confirmed_at: "y", confirmation_mail_hash: "a".repeat(64) }), job(2, "submitted_unconfirmed", { handoff_done_at: "x", email_confirmed_at: "z" })], T0);
+  assertEquals(w.finished().sort(), ["j1:confirmed", "j1:submitted_unconfirmed", "j2:submitted_unconfirmed"], "once per application and outcome");
+});
+
+Deno.test("B4: a receipt is the batch's only while the batch is tracked, or when the digest that closed it said it final", () => {
+  const m = new Map([["u1:h-open", { closed: null, seen: {} }], ["u1:h-closed", { closed: Date.UTC(2026, 10, 10), seen: { a: "submitted_unconfirmed", b: "driving" } }]]);
+  assertEquals(inBatch(m, { id: "x", user_id: "u1", payload_hash: "h-open" }), true, "tracked");
+  assertEquals(inBatch(m, { id: "a", user_id: "u1", payload_hash: "h-closed" }), true, "said final when it closed: its confirmation is the batch's update");
+  assertEquals(inBatch(m, { id: "b", user_id: "u1", payload_hash: "h-closed" }), false, "still running when it closed: its own receipt");
+  assertEquals(inBatch(m, { id: "a", user_id: "u1", payload_hash: "other" }), false, "no batch");
 });

@@ -19,7 +19,7 @@ import type { EventStore } from "../_shared/agent/timeline.ts";
 import type { DigestStore, InterviewStore } from "../_shared/career_brief_store.ts";
 import { type IntroDueRow, runIntroReminders } from "../_shared/career_people_reminders.ts";
 import { runPeopleSweeps } from "../_shared/career_people_sweep.ts";
-import { type Batch, runBatchCloseouts } from "../_shared/batch_closeout.ts";
+import { type Batch, type CloseoutTrack, runBatchCloseouts } from "../_shared/batch_closeout.ts";
 
 export interface ProactiveDeps {
   env: { get(k: string): string | undefined };
@@ -33,6 +33,8 @@ export interface ProactiveDeps {
   // Owner clarification (2026-11-09, D-MS-1): the batches answered since a time (batch_closeout.ts), for one closeout each
   // once everything its yes queued has finished. Absent: no closeouts this run.
   finishedBatches?: (sinceIso: string) => Promise<Batch[]>;
+  // 20261129150000: what each batch's digest said and whether it is still tracked (batch_closeout.ts CloseoutTrack).
+  closeoutTrack?: CloseoutTrack;
   // D-108: asks one preparation per batch of the questions the VM found (career_apply_reprepare_flush); how many batches asked.
   reprepareFlush?: (nowIso: string) => Promise<number>;
   readyApplications?: () => Promise<ReadyRow[]>;
@@ -124,7 +126,7 @@ export async function handleProactive(req: Request, d: ProactiveDeps): Promise<R
   }
   if (d.finishedBatches) {
     const batches = d.finishedBatches;
-    await step("closeouts", () => runBatchCloseouts({ outbox: store, now: started, events: d.events ? d.events() : null, batches: async () => awake(await batches(new Date(started - 7 * 86_400_000).toISOString()), (b) => b.userId) }), (n) => { stats.closeouts = n; });
+    await step("closeouts", () => runBatchCloseouts({ outbox: store, now: started, events: d.events ? d.events() : null, track: d.closeoutTrack ?? null, batches: async () => awake(await batches(new Date(started - 7 * 86_400_000).toISOString()), (b) => b.userId) }), (n) => { stats.closeouts = n; });
   }
   if (d.readyApplications && d.pushCard) {
     const ready = d.readyApplications;

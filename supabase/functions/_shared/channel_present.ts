@@ -97,7 +97,7 @@ export const VOICE = {
   textYesUnclear:
     "I didn't approve anything — I couldn't tell which applications you meant. Text \"yes\" for all of them, \"yes but not 2\" (or \"yes but not 2, 5\") to leave some out, or \"no\".",
   textYesTooLate:
-    "That card was shown more than a day ago, so a text yes can't approve it. Tap Approve on the card, or ask for the batch status and I'll show you a fresh one.",
+    "That card was shown more than 10 minutes ago, so a text yes can't approve it. Tap Approve on the card, or ask for the batch status and I'll show you a fresh one.",
   textYesCardMoved:
     "That card changed since I showed it, so nothing was approved. Ask for the batch status and I'll show you the current card.",
   textYesAllExcluded: "That leaves every application out, so nothing was approved. The batch stays where it is.",
@@ -555,9 +555,7 @@ export async function resolveTextApproval(
 // Vishnu, 2026-10-22 5:09 (architect's rule, docs/integration/BUILDER-PLAN-48H-20261022.md): a texted "yes" approves a
 // batch only as a direct reply to a card shown in this thread within the last 10 minutes; bound to the card's hash,
 // once, refused on any change. One number, one place.
-// D-109 (owner, 2026-11-29, "Yes, up to 24 hours if unchanged"): the card's own yes window (career_apply_cards.ts
-// CARD_YES_WINDOW_MS); after the first 10 minutes the database approves only a card on which nothing changed.
-export const TEXT_YES_WINDOW_MS = 24 * 3600_000;
+export const TEXT_YES_WINDOW_MS = 10 * 60_000;
 
 export interface PendingApproval {
   token: string;

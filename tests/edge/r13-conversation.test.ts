@@ -230,8 +230,8 @@ Deno.test("R13 C4: an instruction layer A places in one unit is judged as advice
 Deno.test("R13 H022: a bare confirmation question states nothing; an imperative after its purpose is advice, judged as advice", async () => {
   const l = new Ledger(); l.add("chat", "The search (search_jobs) for \"data analyst\" returned 0 postings.");
   const no = async (cs: unknown[]) => cs.map(() => "no" as const);
-  // (R14, coordinator ruling 2026-11-30: a confirmation question confirms the sentence before it; it stands only while that sentence
-  // stands, and is never sent alone. The question itself still states nothing the judge is asked about)
+  // Architect amendment (R14 ruling, 2026-11-30): a bare confirmation question stands only while the sentence before it stands; never alone or orphaned.
+  // (the question itself still states nothing the judge is asked about)
   for (const q of ["Is that right?", "Does that sound right?", "Did I get that right?", "Are both right?"]) {
     const v = await verifyTagged(`I found 0 postings for "data analyst" [E1]. ${q}`, l, { judge: yes, ask: "x" });
     ok(!v.failures.length && v.text.endsWith(q), `${q}: ${JSON.stringify(v)}`);

@@ -7,7 +7,8 @@
 // Everything else (the staged decision, the tool policy, the router fallback, the search step, the stores) is run.ts's code.
 import { type BrainName, type ModelFn, searchStep } from "../career/harness.ts";
 import { brainSupportJudge, BRAIN_TURN_MS, type EvalItem, type Trace } from "../career/run.ts";
-export const SLOP_FILE_BASE = "https://files.slop-eval.invalid/file";
+import { SLOP_FILE_BASE } from "./grade.ts";
+export { SLOP_FILE_BASE };
 const arr = (x: unknown): any[] => Array.isArray(x) ? x : [];
 export async function makeSlopBrain(o: { name: BrainName; model: ModelFn | null; env: { get(k: string): string | undefined }; files?: boolean }) {
   const { handleInbound, memoryStore } = await import("../../supabase/functions/_shared/conversation.ts");

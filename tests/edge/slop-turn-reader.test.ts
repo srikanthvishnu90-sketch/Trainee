@@ -113,6 +113,9 @@ Deno.test("SLOP-B1h a fragment is held (one line, no question, no menu) and the 
   eq(c.text, "i need a cover letter for northline health asap");
   ok(!state.heldFragment, "nothing is held after the joined turn");
   ok(!/\?/.test(a.ack) && a.ack.split(/[.!]\s/).length <= 2 && a.ack.length < 60, `one line, no question: ${a.ack}`);
+  // S0599: an emoji after a held lead-in adds no words: it is read (joined), never held again.
+  R.holdOrJoin("quick thing", state, T);
+  eq(R.holdOrJoin("😩💼", state, T + 5_000).held, false);
   // Past the hold, the next message is read on its own.
   R.holdOrJoin("what should i", state, T);
   const late = R.holdOrJoin("find me analyst jobs in chicago", state, T + R.HOLD_MS + 1);

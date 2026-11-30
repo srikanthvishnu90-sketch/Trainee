@@ -37410,7 +37410,8 @@ const CareerTurnReader = (() => {
     const fresh = held && typeof held.text === "string" && Number.isFinite(held.at) && now - held.at >= 0 && now - held.at <= HOLD_MS;
     const joined = fresh ? `${held.text} ${s(text).trim()}` : s(text).trim();
     if (state) delete state.heldFragment;
-    if (fragment(joined)) {
+    // Held again only when this message adds words: an emoji or a bare "?" after "quick thing" is the reply to answer, not more of it.
+    if (fragment(joined) && (!fresh || /\p{L}/u.test(clean(text)))) {
       if (state) state.heldFragment = { text: joined, at: now };
       return { held: true, text: joined, ack: FRAGMENT_ACK };
     }

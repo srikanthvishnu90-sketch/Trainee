@@ -11,7 +11,9 @@
 import type { FileService } from "../_shared/file_service.ts";
 
 export interface PrepFileOut { reply: string; intent?: string | null; resultStatus?: string | null; result?: unknown; parts?: string[]; [k: string]: unknown }
-export interface PrepFileMade { out: PrepFileOut; meta: Record<string, unknown> }
+// link: the made File's signed link (only when one was made), so the turn's File-claim check (file_claim_guard.ts) can see it was
+// made this turn; it is never put in the meta, which is stored.
+export interface PrepFileMade { out: PrepFileOut; meta: Record<string, unknown>; link?: string }
 
 // The File the router asked for on this turn, if any: a plan_review interview prep page with its sections.
 export function prepFileOf(result: unknown): { kind: "plan_review"; data: Record<string, any> } | null {
@@ -52,7 +54,7 @@ export async function prepFileTurn(o: { out: PrepFileOut; userId: string; files:
     // A Mini App URL (webApp) opens only from Telegram's own button; sent as a plain link it opened signed out (TELEGRAM SCENARIOS
     // 2026-10-30). The signed link is what is sent, alone on its own line.
     const parts = [o.out.reply.trim(), made.url];
-    return { out: { ...o.out, reply: parts.join("\n"), parts, resultStatus: "prepared" }, meta: { prep_file: { id: made.id, kind: made.kind, title: made.title } } };
+    return { out: { ...o.out, reply: parts.join("\n"), parts, resultStatus: "prepared" }, meta: { prep_file: { id: made.id, kind: made.kind, title: made.title } }, link: made.url };
   }
   const reason = failure ? why(failure) : "the page has no link it can be opened with";
   const head = o.out.reply.replace(/^Your one-page interview prep File:/, "Your interview prep:").trim();

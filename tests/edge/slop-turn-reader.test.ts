@@ -1,0 +1,128 @@
+// SLOP-B1 (internal slop battery, 2026-11-30, evals/slop slop-1000-r1): messy, misspelled and compound text reached the router and
+// the search reader raw. Leftover words became the role ("analyst jobbs either", "u watch four data analyst", "analysts follow email
+// northline basically honestly learn next"), compound asks were read as one search, a compound message holding a draft was held to
+// one draft's length, and burst fragments ("i need a" / "cover letter for" / ...) each got a full reply. Every phrasing below is
+// from that battery's messages. Pure code (158-career-turn-reader.js, posting_constraints.ts, ask_language.ts, turn_notes.ts, the
+// router through CareerHost, the planner's gate and the eval harness's path); no model, no network.
+//   deno test -A --no-check tests/edge/slop-turn-reader.test.ts
+import assertNode from "node:assert/strict";
+import * as core from "../../supabase/functions/_shared/router_core.career.js";
+import { CareerHost } from "../../supabase/functions/_shared/career_host.js";
+import { searchTextOf } from "../../supabase/functions/_shared/posting_constraints.ts";
+import { multiAsk } from "../../supabase/functions/_shared/ask_language.ts";
+import { multiAskNote, replyKind } from "../../supabase/functions/_shared/agent/turn_notes.ts";
+import { plannerTurn } from "../../supabase/functions/agent-chat/career_planner.ts";
+import { makeBrain } from "../../evals/career/run.ts";
+
+const ok = (v: unknown, m?: string) => assertNode.ok(v, m);
+const eq = (a: unknown, b: unknown, m?: string) => assertNode.deepStrictEqual(a, b, m);
+const R: any = (core as any).CareerTurnReader;
+const host = CareerHost.createCareerHost({ CareerAccess: core.CareerAccess, CareerOnboarding: core.CareerOnboarding, CareerRouter: core.CareerRouter, CareerDoorstep: core.CareerDoorstep, CareerReply: core.CareerReply, CareerContainment: core.CareerContainment });
+const route = (m: string) => host.runTurn(m, host.createTurnCtx({ userId: "u1", threadId: "t1", now: Date.now(), snapshot: null }));
+
+// [message, role, place, remote, pay floor]
+const SEARCHES: [string, string, string | null, boolean, number | null][] = [
+  ["analyst jobbs either remote or in chicago, pay over 80k if possible", "analyst", "chicago", true, 80000],
+  ["i want analyst jobz paying 90k or more nothing less", "analyst", null, false, 90000],
+  ["i want analyst jobs paying 90k or more nothing less and yeah thats it i think so", "analyst", null, false, 90000],
+  ["i want analyst jobs paying 90k or more nothing less 🔥", "analyst", null, false, 90000],
+  ["this better work this time. i want analyst jobs paying 90k or more nothing less and do it right", "analyst", null, false, 90000],
+  ["any data jobs around chicago that 😭 i 😅 could actually ✨ get", "data", "chicago", false, null],
+  ["data analyst remote paying 80k plus and then and not some sketchy company and yeah thats it i think so", "data analyst", null, true, 80000],
+  ["find me remote day to jobs", "data", null, true, null],
+  ["analyst jobz remote", "analyst", null, true, null],
+  ["find data analyst jobz in chicago", "data analyst", "chicago", false, null],
+  ["can u like watch four jobs four me, data analyst, remote", "data analyst", null, true, null],
+  ["watch 4 analyst jobz in chicago 4 me", "analyst", "chicago", false, null],
+  ["i really need is for you to find me some remote data analyst jobs that i actually have a shot at and tell me which one to go for first because i dont even know anymore", "data analyst", null, true, null],
+  ["im on opt and need a company that will sponsor h1b, analyst roles", "analyst", null, false, null],
+  ["start asap, no sponsorship needed, at least 80k, remote data analyst", "data analyst", null, true, 80000],
+  ["FIND ME REMOTE DATA JOBS", "data", null, true, null],
+];
+Deno.test("SLOP-B1a the role is a plausible title from the person's words; filler, shorthand, homophones and the other asks never become role words", () => {
+  for (const [m, role, place, remote, pay] of SEARCHES) {
+    const st = searchTextOf(m);
+    eq([st.role, st.place?.toLowerCase() ?? null, st.remote, st.limits.pay?.amount ?? null], [role, place, remote, pay], m);
+  }
+});
+Deno.test("SLOP-B1b clean roles are unchanged: niche titles, two-word fields, employers and counts", () => {
+  for (const [m, role] of [["find me marine biology jobs in Boise, Idaho", "marine biology"], ["registered nurse jobs in Austin", "registered nurse"], ["supply chain analyst roles", "supply chain analyst"],
+    ["find me data analyst jobs in chicago", "data analyst"], ["software engineer jobs at Ford Motor Company please", "software engineer"], ["welding jobs in Houston", "welding"],
+    ["find me 5 swe internships i could actually apply to right now", "software engineer"], ["find four data analyst jobs", "data analyst"]] as const) eq(searchTextOf(m).role, role, m);
+  // Leftover chat with no title in it is no role: nothing is searched for it.
+  eq(searchTextOf("find me jobs, whatever u think is good honestly").role, "", "no title, no role");
+});
+
+Deno.test("SLOP-B1c the router reads the routing copy: a watch said with homophones and txt-speak is a watch; a search with a pay floor is a search, not a goal", () => {
+  for (const m of ["can u like watch four jobs four me, data analyst, remote", "watch 4 analyst jobz in chicago 4 me", "remote, data analyst, can u like watch for jobs for me"]) eq(route(m).intent, "career_watch_create", m);
+  for (const m of ["i want analyst jobs paying 90k or more nothing less and yeah thats it i think so", "i want analyst jobs paying 90k or more nothing less 🔥", "this better work this time. i want analyst jobs paying 90k or more nothing less and do it right"]) {
+    eq(route(m).intent, "career_discovery", m);
+  }
+  eq(route("i want a marketing internship").intent, "career_goal_record", "a goal with no pay stays a goal");
+});
+
+const COMPOUND: [string, string[]][] = [
+  ["3 things: jobs in chicago for analysts, a follow up like email for northline, and what basically should honestly i learn next", ["search", "draft", "question"]],
+  ["3 things: jobs in chicago four analysts, a follow up email four northline, and what should i learn next", ["search", "draft", "question"]],
+  ["find me remote day to jobs, also whats a good answer for tell me about yourself, and is 75k a good salary for that", ["search", "question", "question"]],
+  ["and is 75k a good salary for that, also whats a good answer for tell me about yourself, find me remote data jobs", ["question", "question", "search"]],
+  ["find me remote data jobs also whats a good answer for tell me about yourself and is 75k a good salary for that", ["search", "question", "question"]],
+  ["look for analyst jobs remote and then and write a msg to a recruiter and then and and then also remind me to update my resume and yeah thats it i think so", ["search", "draft", "remind"]],
+  ["look for analyst jobs remote and write a msg to a rcruiter and also remind me to update my resume", ["search", "draft", "remind"]],
+  ["ok why is this so hard, look for analyst jobs remote and write a msg to a recruiter and also remind me to update my resume dont just talk about it", ["search", "draft", "remind"]],
+  ["so basically the thing is i had this enter view last week and i think it went bad because they asked me about sql and i kind of froze and now im thinking i should send a fall oh up but i dont know what to say and also i want to practice sql questions so it doesnt happen again so can you help with that", ["draft", "prep"]],
+  ["FIND ME REMOTE DATA JOBS, ALSO WHATS A GOOD ANSWER FOR TELL ME ABOUT YOURSELF, AND IS 75k A GOOD SALARY FOR THAT!!!", ["search", "question", "question"]],
+];
+const SINGLE = ["analyst jobbs either remote or in chicago, pay over 80k if possible", "start asap, no sponsorship needed, at least 80k, remote data analyst", "data analyst remote paying 80k plus and not some sketchy company",
+  "can u like watch four jobs four me, data analyst, remote", "find data analyst jobs in chicago and apply to the first one", "find me data analyst jobs in chicago"];
+Deno.test("SLOP-B1d a compound message is read as its ordered asks and goes to the brain (D-058); a search with its limits is one ask", () => {
+  for (const [m, kinds] of COMPOUND) {
+    eq(R.asks(m).map((a: any) => a.kind), kinds, m);
+    ok(multiAsk(m), `several asks: ${m}`);
+  }
+  for (const m of SINGLE) ok(!multiAsk(m), `one ask: ${m}`);
+});
+Deno.test("SLOP-B1e the brain's note lists each ask in order with the search's clean slots, and a compound reply gets the long budget", () => {
+  const note = multiAskNote(COMPOUND[0][0]);
+  ok(/1\. search: "jobs in chicago for analysts" \(role "analysts", place chicago\)/i.test(note), note);
+  ok(/2\. draft: "a follow up email for northline"/.test(note) && /3\. question: "what should i learn next"/.test(note), note);
+  ok(!/basically|honestly/.test(note), "filler is not in the asks");
+  // S0104: the reply was held to one draft's length and the shortener kept only the draft; several asks get the long budget.
+  eq(replyKind(COMPOUND[1][0]), "everything");
+  eq(replyKind("write a follow up email to northline"), "draft", "a single draft keeps its own length");
+});
+Deno.test("SLOP-B1f the planner leaves a compound message that also asks a question to the brain", async () => {
+  const io: any = { lastIntent: async () => null, model: async () => { throw new Error("no model call expected"); } };
+  eq(await plannerTurn(io, COMPOUND[1][0]), { claimed: false, why: "has_question" });
+});
+
+const FRAGMENTS = ["i need a", "what should i", "how do i", "make me a", "theres a captcha on", "i have an interview with", "put these side by side in", "what's wrong with my",
+  "from now on never", "ok so", "quick thing", "u there", "chicago that i", "any data jobs around", "so it has to"];
+const WHOLE = ["hey", "hello?", "jobs", "find me analyst jobs in chicago", "i need visa", "ive been rejected", "stop dont", "yes", "apply to the first one", "i want analyst jobs",
+  "look for jobs remote and write msg to a recruiter remind me update resume...", "https://harborfinch.example/jobs/product-analyst"];
+Deno.test("SLOP-B1g a burst fragment is the start of a message; a short whole message is not", () => {
+  for (const m of FRAGMENTS) ok(R.fragment(m), `fragment: ${m}`);
+  for (const m of WHOLE) ok(!R.fragment(m), `whole: ${m}`);
+});
+Deno.test("SLOP-B1h a fragment is held (one line, no question, no menu) and the next message within the hold is read joined to it", () => {
+  const T = 1_800_000_000_000, state: any = {};
+  const a = R.holdOrJoin("i need a", state, T), b = R.holdOrJoin("cover letter for", state, T + 20_000), c = R.holdOrJoin("northline health asap", state, T + 40_000);
+  ok(a.held && b.held && !c.held, "held, held, then read");
+  eq(c.text, "i need a cover letter for northline health asap");
+  ok(!state.heldFragment, "nothing is held after the joined turn");
+  ok(!/\?/.test(a.ack) && a.ack.split(/[.!]\s/).length <= 2 && a.ack.length < 60, `one line, no question: ${a.ack}`);
+  // Past the hold, the next message is read on its own.
+  R.holdOrJoin("what should i", state, T);
+  const late = R.holdOrJoin("find me analyst jobs in chicago", state, T + R.HOLD_MS + 1);
+  eq([late.held, late.text], [false, "find me analyst jobs in chicago"]);
+});
+Deno.test("SLOP-B1i the eval harness's path (as the handler): a burst is acknowledged until it is a whole ask, then answered joined", async () => {
+  const brain = await makeBrain({ name: "router", model: null, env: { get: () => undefined } });
+  const out = await brain(["i need a", "cover letter for", "northline health asap"]);
+  eq(out.replies.slice(0, 2), [R.FRAGMENT_ACK, R.FRAGMENT_ACK]);
+  ok(out.replies[2] !== R.FRAGMENT_ACK && !/cut off/i.test(out.replies[2]), out.replies[2]);
+  // S0180: "any data jobs around" is held; with "chicago that i" it is a whole search, for data roles in Chicago.
+  const s = await brain(["any data jobs around", "chicago that i"]);
+  eq(s.replies[0], R.FRAGMENT_ACK);
+  ok(/\bdata\b/.test(s.replies[1]) && /chicago/i.test(s.replies[1]), s.replies[1]);
+});

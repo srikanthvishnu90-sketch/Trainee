@@ -277,3 +277,11 @@ Deno.test("SLOP-3 ordinal: an hourly ask over a yearly figure says it is yearly 
   ok(r.includes("$70,000 - $80,000") && /a year/.test(r), `the posting's figure, as yearly: ${r}`);
   ok(/2,080/.test(r) && /\$34 to \$38 an hour/.test(r), `converted with the basis stated: ${r}`);
 });
+
+Deno.test("SLOP-3 recap: with code's complete read of their records, a recap's 'nothing applied for' gets no 'haven't checked' line", async () => {
+  const model = async () => ({ content: [{ type: "text", text: "I searched for remote data analyst jobs and listed two. Nothing was applied for or sent." }], stop_reason: "end_turn" });
+  const situation = situationFrom({ jobs: [], wanted: [], prepared: [], card: null, questions: [], outreach: [], mail_drafts: [], interviews: [], alerts: null, standing: [], threads: [], connections: [], cloud: null, channel: null, last_search: null, unreadable: [] } as any, NOW);
+  const r: any = await agentTurn({ message: "what did u do", history: [], stores: { profile: { facts: [] }, turnLog: [{ by: "code", intent: "career_discovery", status: "completed" }] }, userId: "u", threadId: "t", now: NOW, model,
+    known: { standing: [], alerts: null, pipeline: null, situation }, supportJudge: async (cs: unknown[]) => cs.map(() => "yes" as const) } as any);
+  ok(/Nothing was applied for or sent/.test(r.reply) && !/haven't checked/.test(r.reply), r.reply);
+});

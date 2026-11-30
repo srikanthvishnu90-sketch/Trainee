@@ -44,6 +44,8 @@ const CareerHost = (() => {
     // router reads back on later turns, so all four must survive the
     // snapshot round trip like every other store here.
     "posting", "statedFacts", "intentQueue", "_relayedSuppressions",
+    // SLOP-B1: the start of a message held for the next one (158 CareerTurnReader.holdOrJoin), kept HOLD_MS.
+    "heldFragment",
     // MI-032 STEP 2 (alerts host wiring, docs/career/alerts-host-wiring.md
     // §4/§5): the watch-state box. 142's watch intents read/write module
     // 152's records through a sync {get,set} view of this plain JSON

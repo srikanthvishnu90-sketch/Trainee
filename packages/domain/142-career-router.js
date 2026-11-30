@@ -14342,7 +14342,10 @@ const CareerRouter = (() => {
   function dispatchChat(text, ctx) {
     const c = ctx || {};
     const rawText = text;
-    text = expandShorthand(detypo(text)); // routing copy only — records keep the original (ROUTER DEAD ENDS 2026-10-31: shorthand too)
+    // SLOP-B1: the turn reader's routing copy first (158 clean: emoji, filler, homophones, mishears, job-word typos), so "can u
+    // like watch four jobs four me" routes as the watch it asks for. Routing copy only, as detypo: records keep the original.
+    const TurnReader = (() => { try { return typeof CareerTurnReader !== "undefined" ? CareerTurnReader : req("./158-career-turn-reader.js"); } catch { return null; } })();
+    text = expandShorthand(detypo(TurnReader ? TurnReader.clean(text) : text)); // routing copy only — records keep the original (ROUTER DEAD ENDS 2026-10-31: shorthand too)
     const t = lc(text);
     if (!t) return null;
     const profile = c.profile || null;
@@ -15993,6 +15996,8 @@ const CareerRouter = (() => {
       if (!/\b(?:jobs?|roles?|positions?|internships?|apprenticeships?|fellowships?)\b/i.test(value)) continue;
       if (/\b(?:answers?|questions?|mock|practice|rehears(?:e|al)|drafts?|resumes?|cover letters?)\b/i.test(value)) continue;
       if (value.length > 200) continue;
+      // SLOP-B1: "i want analyst jobs paying 90k or more" is a search with a pay floor, not a goal to record; it is searched.
+      if (/\b\d{2,3}\s?k\b|\$\s?\d|\bpay(?:s|ing)?\b|\bsalary\b/i.test(value)) continue;
       return { value, evidence: clause.replace(/[.!]$/, "").trim() };
     }
     return null;

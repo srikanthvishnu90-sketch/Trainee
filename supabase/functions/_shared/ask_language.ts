@@ -5,6 +5,8 @@
 //
 // By code: a message in a non-Latin script (Devanagari, CJK, Hangul, Arabic, Cyrillic, Thai) is non-English; otherwise the
 // function words of the common languages are counted against English's, on the words of the message.
+import { CareerTurnReader } from "./router_core.career.js";
+
 const NON_LATIN = /[ऀ-ॿ぀-ヿ一-鿿가-힯؀-ۿЀ-ӿ฀-๿]/gu;
 const FOREIGN = new Set([
   // shared by several Romance languages
@@ -65,6 +67,10 @@ export function severalAsks(message: string): boolean {
 export function multiAsk(message: string): boolean {
   const t = String(message ?? "").replace(/[’]/g, "'");
   if (TWO_ASK_MARKER.test(t) || SECOND_REQUEST.test(t)) return true;
+  // SLOP-B1: the turn reader's ordered asks (158 CareerTurnReader.asks): two or more asks in any wording ("3 things: jobs in
+  // chicago for analysts, a follow up email for northline, and what should i learn next"; "look for analyst jobs remote and
+  // write a msg to a recruiter and remind me ..."). A search and applying to what it finds is one flow, not two asks.
+  if (CareerTurnReader.several(t)) return true;
   const semi = SEMI_SECOND.exec(t);
   return !!semi && REQUEST_HEAD.test(t.slice(0, semi.index));
 }

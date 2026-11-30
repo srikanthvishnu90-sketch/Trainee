@@ -1,3 +1,5 @@
+import { CareerTurnReader } from "../router_core.career.js";
+import { searchTextOf } from "../posting_constraints.ts";
 // MIRROR WA-1 gaps (2026-11-11, the owner's Instinct WhatsApp benchmark, evals/mirror/instinct-wa-batch1/): what code reads
 // from the message and the conversation before the brain answers, handed to it as instructions and data for this one turn.
 // Pure. Nothing here writes a reply: each piece is an instruction or a fact for the model, which writes every word.
@@ -114,7 +116,8 @@ export function replyKind(message: string, history?: Msg[], open?: { restoreAnsw
   if (history && (practiceAnswerOf(message, history) || roastOf(message, history))) return "answer";
   if (history && practiceNextOf(message, history)) return "question";
   if (ackOnly(t) && !open?.restoreAnswer && !acceptsAsked(t, history)) return "ack";
-  if (EVERYTHING.test(t)) return "everything";
+  // SLOP-B1: several asks in one message (the turn reader) are each answered: the long budget, never one draft's.
+  if (EVERYTHING.test(t) || CareerTurnReader.several(message)) return "everything";
   if (QUESTION_ASK.test(t) || practiceAskOf(t)) return "question"; // D-070: a practice question said any way
   if (recapAskOf(message)) return "recall"; // SLOP-3: "what did you actually do" is a recap, one or two sentences
   if (DRAFT.test(t)) return "draft";
@@ -226,8 +229,20 @@ export function correctionNote(c: Correction): string {
 }
 
 // ------------------------------------------------------------------------------------------------ several asks (D-061 G13)
-export function multiAskNote(): string {
-  return "THIS MESSAGE MAKES SEVERAL ASKS (code read it from their words): answer each one, in the order asked, each with its own answer; asks that share one deliverable may share it, and then say it covers both. Do not answer only the first.";
+// SLOP-B1: the asks code read (158 turn reader), in order, each with what a search ask states (posting_constraints.ts): the model
+// does each one, a search with exactly the role and limits read here, never one ask for all.
+export function multiAskNote(message?: string): string {
+  const asks = message ? (CareerTurnReader.asks(message) as { kind: string; text: string }[]) : [];
+  const head = "THIS MESSAGE MAKES SEVERAL ASKS (code read it from their words): answer each one, in the order asked, each with its own answer; asks that share one deliverable may share it, and then say it covers both. Do not answer only the first.";
+  if (asks.length < 2) return head;
+  const slots = (a: { kind: string; text: string }) => {
+    if (a.kind !== "search" && a.kind !== "watch") return "";
+    const st = searchTextOf(a.text), pay = st.limits.pay;
+    const bits = [st.role ? `role "${st.role}"` : "no role stated", st.place ? `place ${st.place}` : "", st.remote ? "remote" : "",
+      pay ? `pay at least $${pay.amount.toLocaleString("en-US")}/${pay.period === "hour" ? "hr" : "yr"}` : "", st.limits.needsSponsor ? "needs sponsorship" : ""];
+    return ` (${bits.filter(Boolean).join(", ")})`;
+  };
+  return `${head} The asks, in order: ${asks.map((a, i) => `${i + 1}. ${a.kind}: "${a.text.slice(0, 160)}"${slots(a)}`).join("; ")}. Do every one you can in this reply; an ask you cannot do here gets one short line naming it and why.`;
 }
 // D-064 (G13, Instinct C1 + C3): a message the person sent while their previous turn was still running.
 export function whileWorkingNote(previous: string): string {

@@ -28,6 +28,7 @@ import type { ToolCtx, ToolSpec } from "../_shared/agent/loop.ts";
 import { whenSaid } from "../_shared/agent/career_tools.ts";
 import { documentsOf } from "../_shared/channel_artifacts.ts";
 import { brainMode } from "./career_staged.ts";
+import { CareerTurnReader } from "../_shared/router_core.career.js";
 import { releaseFlagOn } from "./release_config.ts";
 import { CARD_INTENT } from "../_shared/career_apply_cards.ts";
 import { MOCK_INTENT } from "../_shared/career_mock.ts";
@@ -103,6 +104,9 @@ const CAP_SAYS: Record<string, string> = {
 
 export async function plannerTurn(io: PlannerIO, message: string): Promise<PlannerTurn> {
   if (!compoundAsk(message)) return { claimed: false, why: "single_ask" };
+  // SLOP-B1: a compound message that also asks a question ("find X, a follow up email for Y, and what should I learn next") is
+  // the brain's (D-058): no capability here answers a question, and the planner would drop it.
+  if ((CareerTurnReader.asks(message) as { kind: string }[]).some((a) => a.kind === "question")) return { claimed: false, why: "has_question" };
   const last = await io.lastIntent().catch(() => null);
   if (last && (io.defer ?? DEFER_INTENTS).includes(last)) return { claimed: false, why: "code_first_last_word" };
   let raw: unknown;

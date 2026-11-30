@@ -197,6 +197,11 @@ export async function makeBrain(o: { name: BrainName; model: ModelFn | null; env
     const turnFn = async (a: any) => {
       const ctx: any = host.createTurnCtx({ userId: a.userId, threadId: a.userId, now, snapshot: a.stores.snapshot ?? null });
       let reply: string;
+      // SLOP-B1, as the handler (handler-career.ts): the start of a message is held and acknowledged in one line; the next message
+      // within the hold is read joined to it by every step below.
+      const read = host.isHostControlled(a.message, ctx) ? (delete ctx.heldFragment, null) : core.CareerTurnReader.holdOrJoin(a.message, ctx, now);
+      if (read?.held) return { reply: read.ack, stores: { snapshot: host.extractSnapshot(ctx) } };
+      if (read?.joined) a = { ...a, message: read.text };
       // The situation agent-chat reads before every turn (handler-career.ts): the brain's context, and, as ctx.applyLedger,
       // the router's read of the person's applications. D-055: the harness gave it to the brain only; the router saw no ledger.
       const row = await alerts.get(a.userId);

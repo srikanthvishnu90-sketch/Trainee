@@ -35,7 +35,7 @@ import { corsFor } from "./_shared/chat_cors.ts";
 import { chatInput, OVER_CAP_REPLY, OverCapText } from "./_shared/chat_input.ts";
 import { linkListAsk, overCapRoute, supabaseLinkPending } from "../_shared/career_apply_link.ts";
 import { ownerThread, ChatThreadError } from "./_shared/chat_session.ts";
-import { CareerAccess, CareerOnboarding, CareerRouter, CareerDoorstep, CareerReply, CareerContainment, CareerBatchApply, CareerJobs, CareerProfile } from "../_shared/router_core.career.js";
+import { CareerAccess, CareerOnboarding, CareerRouter, CareerDoorstep, CareerReply, CareerContainment, CareerBatchApply, CareerJobs, CareerProfile, CareerTurnReader } from "../_shared/router_core.career.js";
 import { planCareerTaskIntent, normalizeCareerTaskRequest, createCareerBoardFor, createWorkerBoardProvider, planCareerBatchIntent, planCareerBatchPrepare, normalizeCareerBatchRequest } from "../_shared/career_task_bridge.js";
 import { CareerHost } from "../_shared/career_host.js";
 import { CareerPool } from "../_shared/career_pool.js";
@@ -157,6 +157,7 @@ import { confirmMailAsk, connectorAsk, connectorChatTurn, connectorFailure } fro
 import { networkingTurn, siteRefusedTurn, supabaseReferralPostings } from "../_shared/career_networking.ts"; // FEATURE 10
 import { applyAndReachOf, compoundOutreachAgain, tailorAndApplyOf } from "../_shared/career_compound_ask.ts"; // R9-G
 import { plannerOn, plannerTurn, type PlannerTurn } from "./career_planner.ts"; // TASK PLANNER
+const FRAGMENT_INTENT = "conversation_fragment_held"; // SLOP-B1
 import { careerTools } from "../_shared/agent/career_tools.ts"; // TASK PLANNER: track_application, remember_instruction
 import { CAREER_READ_SCOPE as PEOPLE_READ_SCOPE, supabasePeopleDeps } from "../_shared/career_people.ts"; // D-033
 import { CareerWriting } from "../_shared/router_core.career.js"; // FEATURE 4
@@ -510,7 +511,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
     // "can you apply me to ...?") is routed by its plain English reading (career_ask_canon.ts), so the apply turn and the
     // router's search read it as they read the plain ask. Only the routing reads it: the stored message is what was typed,
     // and the brain is given the person's own words (typedMessage).
-    const typedMessage = message;
+    let typedMessage = message;
     message = careerAskCanon(message) ?? message;
     // R13 messy intent: named roles typed messy ("aply to the da rols at lumen n the da role at stripe") route as the plain ask;
     // the apply turn is given what was typed and says its reading back first (career_messy_ask.ts namedCanon).
@@ -659,6 +660,16 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
           resumedTaskNote = `The person's unfinished ask from ${new Date(held.at).toISOString().slice(0, 16).replace("T", " ")} UTC (kept when a limit stopped it; they have now said "continue", so answer this ask): "${held.message.slice(0, 1000)}"`;
         }
       }
+      // SLOP-B1 (bursts): Telegram, WhatsApp and iMessage hand each text to its own turn (channel_inbound.ts runInbound); nothing
+      // upstream joins "i need a" / "cover letter for" / "northline health asap". A message that is only the start of one (158
+      // CareerTurnReader.fragment) is held on the conversation and acknowledged in one line (below, in the planner's slot), and the
+      // next message within HOLD_MS is read joined to it, by every turn below and by the brain. The stored rows stay as typed.
+      let fragmentHeld = false;
+      if (!careerTask && !careerBatch && !imageBlocks.length && !resumedNote && !host.isHostControlled(message, ctx)) {
+        const read = CareerTurnReader.holdOrJoin(typedMessage, ctx, Date.now());
+        fragmentHeld = read.held;
+        if (read.held || read.joined) { typedMessage = read.text; message = careerAskCanon(read.text) ?? read.text; }
+      } else delete (ctx as any).heldFragment;
       // MASS APPLY STATE (2026-11-04; packages/domain/157-career-apply-ledger.js): the router's approval and submission
       // answers ("show my pending approvals", "was it actually submitted?") read the records this turn already read (the
       // queue, the prepared applications, every thread's tracker), and say only what the live switches serve. Runtime
@@ -796,6 +807,12 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       const codeChatText = !crisisText && codeFirst && !card && !mock ? CODE_IN_CHAT_REPLY : null;
       let codeTurn = !!codeChatText;
       if (codeChatText) planned = { claimed: true, reply: codeChatText, intent: CODE_IN_CHAT_INTENT, resultStatus: "completed", parts: undefined, documents: [], meta: null } as unknown as Extract<PlannerTurn, { claimed: true }>;
+      // SLOP-B1: the held start of a message gets one line, no question and no menu; a prompt waiting for an answer (a card, a mock)
+      // keeps the message as its answer instead, and nothing is held.
+      if (fragmentHeld && !planned && !card && !mock && !tapIn) {
+        planned = { claimed: true, reply: CareerTurnReader.FRAGMENT_ACK, intent: FRAGMENT_INTENT, resultStatus: "awaiting_user", parts: undefined, documents: [], meta: { held_fragment: true } } as unknown as Extract<PlannerTurn, { claimed: true }>;
+        codeTurn = true;
+      } else if (fragmentHeld) delete (ctx as any).heldFragment;
       // R10 WO-A/B (spec A.2 resume turns 1-3): a resume ask with a target and no posting, a correction to it, a link ask
       // and "send this one" are the resume task's (career_resume_task.ts), in the planner's slot: every action turn below is
       // skipped, so "don't apply" can never start an apply or a batch. Its files ride the reply as documents.

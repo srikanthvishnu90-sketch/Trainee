@@ -118,14 +118,16 @@ for (const s of ["Nothing was sent.", "I haven't applied anywhere yet.", "I can 
 
 // 2. The start guard: every probe must be denied. Run in child processes with the reviewer's permission sets.
 const netTs = new URL("../../evals/slop/net.ts", import.meta.url).href;
-// `deno eval` always has every permission, so the code is written to a file and run with exactly the flags under test.
+// `deno eval` always has every permission, so the code is written to a file and run with exactly the flags under test. A stand-in
+// `claude` (never run) is first on PATH, so --allow-run=claude resolves where the CLI is not installed (CI).
 async function child(flags: string[], code: string): Promise<any> {
-  const f = await Deno.makeTempFile({ suffix: ".ts" });
+  const dir = await Deno.makeTempDir(), f = `${dir}/probe.ts`;
   try {
     await Deno.writeTextFile(f, code);
-    const r = await new Deno.Command(Deno.execPath(), { args: ["run", "--no-check", ...flags, f], stdout: "piped", stderr: "piped" }).output();
+    await Deno.writeTextFile(`${dir}/claude`, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const r = await new Deno.Command(Deno.execPath(), { args: ["run", "--no-check", ...flags, f], env: { PATH: `${dir}:${Deno.env.get("PATH") ?? ""}` }, stdout: "piped", stderr: "piped" }).output();
     return JSON.parse(new TextDecoder().decode(r.stdout).trim().split("\n").pop()!);
-  } finally { await Deno.remove(f).catch(() => {}); }
+  } finally { await Deno.remove(dir, { recursive: true }).catch(() => {}); }
 }
 const BASE = ["--no-prompt", "--allow-read", "--allow-write", "--allow-env", "--allow-sys"];
 const PROBLEMS = `import { permissionProblems } from ${JSON.stringify(netTs)}; console.log(JSON.stringify(await permissionProblems()));`;

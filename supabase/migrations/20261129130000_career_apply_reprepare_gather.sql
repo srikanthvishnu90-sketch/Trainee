@@ -62,7 +62,7 @@ returns boolean language plpgsql security definer set search_path = public, pg_t
 declare ids text[];
 begin
  if not p_force and p_key like 'card:%' and exists (
-   select from public.career_apply_cards c, jsonb_array_elements(c.items) i join public.career_apply_jobs j
+   select from public.career_apply_cards c cross join lateral jsonb_array_elements(c.items) i join public.career_apply_jobs j
      on j.user_id = c.user_id and j.payload_hash = i->>'payload_hash' and j.state in ('queued', 'driving')
    where c.id = substr(p_key, 6)::uuid and c.user_id = p_user) then return false; end if;
  ids := array(select job_id from public.career_apply_reprepare_pending where user_id = p_user and batch_key = p_key order by job_id);

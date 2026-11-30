@@ -8,6 +8,8 @@ insert into profiles(id) select id from auth.users where email like 'lateyes-%@e
 -- The card's resume guard is set aside inside this transaction (the cards here are seeded directly as fixtures); the yes then
 -- answers each item as usual, and an item whose enqueue is refused (no resume on file) is recorded by its own result.
 alter table career_apply_cards disable trigger career_apply_cards_resume_guard;
+-- The prepared applications are fixtures too (their resume rules are tested in their own files): their triggers are set aside here.
+alter table career_apply_prepared disable trigger user;
 insert into career_apply_prepared(user_id,job_id,company,url,payload,payload_hash,card_lines,state)
  select '00000000-0000-4000-8000-0000000109a1', 'lever:ly:'||n, 'LY Employer '||n, 'https://jobs.lever.co/ly/'||n, jsonb_build_object('n',n),
   md5('ly'||n)||md5('ly'||n), array['LY Employer '||n], 'shown' from generate_series(1,3) n;

@@ -295,3 +295,50 @@ Deno.test("R14 H022: their skills mapped to the field without \"your\" stand on 
   ok((await verifyTagged("Python and Power BI all match common data analyst work [E3].", l, { judge: yes, ask: "x", said })).failures.length);
   ok((await verifyTagged("SQL, Excel and Tableau all match common data analyst work [E3].", l, { judge: yes, ask: "x", said: ["Sam knows Tableau and I know SQL"] })).failures.length);
 });
+Deno.test("R14 H034: a route named from the entry-routes unit and described with the field-involves unit is asked against both; a figure or an employer still is not", async () => {
+  const { careerTools } = await import("../../supabase/functions/_shared/agent/career_tools.ts");
+  const M = "can u look at jobs for me im a cashier wanna do something w computers";
+  const t = careerTools({ postings: async () => [] }).find((x) => x.name === "search_jobs")!;
+  const out: any = await t.run({ query: "help desk" }, { userId: "u", threadId: "t", now: Date.UTC(2026, 9, 19, 15), state: {}, turn: { message: M } } as any);
+  const l = new Ledger(Date.UTC(2026, 9, 19, 15)); l.fromToolResult("search_jobs", out);
+  const no = async (cs: unknown[]) => cs.map(() => "no" as const);
+  ok(!(await verifyTagged("Tech customer support: still helping customers, but with software [E2,E3].", l, { judge: yes, ask: M })).failures.length);
+  ok((await verifyTagged("Tech customer support: still helping customers, but with software [E2,E3].", l, { judge: no, ask: M })).failures.length, "a judge no drops it");
+  for (const s of ["IT help desk at Stripe pays well [E2,E3].", "IT help desk roles pay $25 an hour [E2,E3]."]) ok((await verifyTagged(s, l, { judge: yes, ask: M })).failures.length, s);
+});
+
+// ------------------------------------------------------------------------------------------------ review of #949 (architect rulings)
+import { ownSkillStated, savedEchoOf } from "../../supabase/functions/_shared/agent/reply_pipeline.ts";
+const emptyDA = async () => {
+  const { careerTools } = await import("../../supabase/functions/_shared/agent/career_tools.ts");
+  const t = careerTools({ postings: async () => [] }).find((x) => x.name === "search_jobs")!;
+  const out: any = await t.run({ query: "data analyst" }, { userId: "u", threadId: "t", now: Date.UTC(2026, 9, 19, 15), state: {}, turn: { message: "x" } } as any);
+  const l = new Ledger(Date.UTC(2026, 9, 19, 15)); l.fromToolResult("search_jobs", out); return l;
+};
+Deno.test("#949 B1: a name is credited from their words only through the strict own-skill gate; past, sarcastic and someone else's skills credit nothing", async () => {
+  for (const s of ["I used to know Tableau", "Yeah right, I know Tableau", "I know Sam uses Tableau", "I know my roommate knows Tableau", "I kinda know Tableau", "Sure, I know Tableau lol", "I once used Tableau"]) ok(!ownSkillStated(s), s);
+  for (const s of ["I know Tableau", "I use SQL and Excel", "I'm proficient in Tableau", "I work with Tableau", "I have 2 years of reporting"]) ok(ownSkillStated(s), s);
+  const l = await emptyDA(), uses = l.units.find((u) => u.uses)!.id;
+  for (const said of ["I used to know Tableau", "Yeah right, I know Tableau", "I know Sam uses Tableau"]) for (const s of [`Tableau fits typical data analyst work [${uses}].`, `Tableau, which commonly involves dashboards, fits data analyst work [${uses}].`]) {
+    const sources: string[] = [];
+    const v = await verifyTagged(s, l, { judge: async (cs) => { sources.push(...cs.map((c) => c.source)); return cs.map(() => "yes" as const); }, ask: "x", said: [said] });
+    ok(!sources.some((x) => /What the person said/.test(x)), `${said} => ${s}: their words were read as theirs`);
+    if (s.startsWith("Tableau fits")) ok(v.failures.length, `${said} => ${s} must drop`);
+  }
+  ok(!(await verifyTagged(`Tableau fits typical data analyst work [${uses}].`, l, { judge: yes, ask: "x", said: ["I know Tableau"] })).failures.length, "a stated skill still maps");
+});
+Deno.test("#949 B2 (D-024): the saved-drafts unit supports only a plain echo of what was saved", async () => {
+  const S = (txt: string) => { const l = new Ledger(); l.fromToolResult("add_profile_fact", { fact: { id: "F-1", text: txt, status: "draft", needs_confirmation: true } }); return l; };
+  const cases: [string, string][] = [["I use Tableau", 'Saved: "I use Tableau", so it\'s on your profile and ready for applications.'], ["I use Tableau", 'Saved "I use Tableau" to your profile; I\'ll use it on your applications.'],
+    ["I use Tableau", 'Saved: "I use Tableau" and added to your applications.'], ["I use Tableau", 'Saved "I use Tableau"; you\'re all set.'],
+    ["I use Tableau", 'Saved: "I use Tableau". It\'s now in your profile and will go on your resume.'], ["I know SQL", 'Saved: "I know SQL". You\'re a strong fit for data analyst roles now.']];
+  for (const [f, s] of cases) {
+    const asks: { claim: string; source: string }[] = [];
+    const v = await verifyTagged(s, S(f), { judge: async (cs) => { asks.push(...cs); return cs.map(() => "yes" as const); }, ask: "x", said: [f] });
+    // (nothing beyond the echo rests on the saved unit, and no echo carries anything more)
+    ok(!asks.some((a) => /Saved this turn/.test(a.source) && !savedEchoOf(a.claim, { savedDrafts: [f] })), `${s}: ${JSON.stringify(asks)}`);
+    ok(!/ready for applications|use it on your applications|added to your applications|all set/.test(v.text), `${s} => ${v.text}`);
+  }
+  for (const [f, s] of [["I use Tableau", 'Saved: "I use Tableau". Is that right?'], ["I use Tableau", 'Saved "I use Tableau" to your profile.'], ["I use Tableau", "Got it: you use Tableau."]] as [string, string][])
+    ok(!(await verifyTagged(s, S(f), { judge: yes, ask: "x", said: [f] })).failures.length, s);
+});

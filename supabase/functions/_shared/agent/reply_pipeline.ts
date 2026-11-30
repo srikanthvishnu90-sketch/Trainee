@@ -26,7 +26,7 @@ export const isTagged = (t: string) => /\[E\d+(?:\s*,\s*E\d+)*\]/.test(String(t 
 // confirmed (D-007): verifyTagged reads them so their own words may be said back as theirs; they back no employer or posting claim)
 export type EvidenceKind = "page" | "chat" | "record" | "absent" | "suggestion" | "said";
 // (`empty`: the count line of a search that returned nothing, S3 r12c)
-export interface EvidenceUnit { id: string; kind: EvidenceKind; text: string; host?: string | null; url?: string | null; source?: string; places?: string[]; owner?: string | null; named?: string[]; posting?: boolean; dated?: string[]; empty?: boolean; uses?: boolean }
+export interface EvidenceUnit { id: string; kind: EvidenceKind; text: string; host?: string | null; url?: string | null; source?: string; places?: string[]; owner?: string | null; named?: string[]; posting?: boolean; dated?: string[]; empty?: boolean; uses?: boolean; savedEcho?: boolean }
 
 // Units a tool added this turn (pages, posting records, counts): the turn rests on evidence only when it has one. Lines carried from
 // earlier replies, the person's record and what it lacks do not make a turn an evidence turn.
@@ -36,7 +36,7 @@ export class Ledger {
   savedDrafts: string[] = [];
   // The turn's clock (PROCESS rule 6): a year in a posting's title names the role only when it is this year or later.
   constructor(readonly now: number = Date.now()) {}
-  add(kind: EvidenceKind, text: string, meta: { host?: string | null; url?: string | null; source?: string; places?: string[]; owner?: string | null; named?: string[]; posting?: boolean; dated?: string[]; empty?: boolean; uses?: boolean } = {}): string {
+  add(kind: EvidenceKind, text: string, meta: { host?: string | null; url?: string | null; source?: string; places?: string[]; owner?: string | null; named?: string[]; posting?: boolean; dated?: string[]; empty?: boolean; uses?: boolean; savedEcho?: boolean } = {}): string {
     const t = String(text ?? "").replace(/\s+/g, " ").trim();
     if (!t) return "";
     const had = this.units.find((u) => u.kind === kind && u.text === t && (u.url ?? null) === (meta.url ?? null));
@@ -90,7 +90,7 @@ export class Ledger {
     const saved = o.fact && typeof o.fact === "object" ? o.fact : null;
     if (saved && typeof saved.text === "string" && saved.text.trim() && saved.status === "draft") {
       this.savedDrafts.push(saved.text.trim());
-      ids.push(this.add("chat", `Saved this turn as ${this.savedDrafts.length > 1 ? "drafts" : "a draft"} in their own words, not usable until they confirm ${this.savedDrafts.length > 1 ? "them" : "it"}: ${this.savedDrafts.map((x) => `"${x.replace(/"/g, "'")}"`).join(" and ")}.`, { source: name, owner: null }));
+      ids.push(this.add("chat", `Saved this turn as ${this.savedDrafts.length > 1 ? "drafts" : "a draft"} in their own words, not usable until they confirm ${this.savedDrafts.length > 1 ? "them" : "it"}: ${this.savedDrafts.map((x) => `"${x.replace(/"/g, "'")}"`).join(" and ")}.`, { source: name, owner: null, savedEcho: true }));
     }
     // (S3 r12, architect ruling: an empty search states what it searched, so "0 nurse postings near Columbus" rests on it, and its
     // suggestions are units of their own kind)
@@ -151,6 +151,7 @@ export class Ledger {
   withSaid(messages: string[]): Ledger {
     const l = new Ledger(this.now);
     l.units = [...this.units];
+    l.savedDrafts = [...this.savedDrafts];
     for (const x of ownStatements(messages)) l.add("said", x, { source: "said", owner: null });
     return l;
   }
@@ -223,7 +224,10 @@ export function ownStatements(messages: string[]): string[] {
     for (const x of t.split("\n").flatMap((y) => splitSentences(y))) {
       // (a question states nothing about them)
       if (!FIRST_PERSON.test(x) || /\?\s*["'”’)]*\s*$/.test(x)) continue;
-      for (const c of x.split(OWN_CLAUSE_SPLIT).flatMap((y) => y.split(OWN_COMMA_SPLICE)).map((y) => y.trim())) if (c.length > 8 && !DENIES.test(c) && firstPersonFact(c) && !out.includes(c)) out.push(c);
+      // (architect ruling on review of #949, B1: a sarcastic sentence states nothing of theirs, "Yeah right, I know Tableau"; a past
+      // or lapsed skill, "I used to know Tableau", and a clause about someone else, "I know Sam uses Tableau", are no statement either)
+      if (OWN_SARCASM.test(x)) continue;
+      for (const c of x.split(OWN_CLAUSE_SPLIT).flatMap((y) => y.split(OWN_COMMA_SPLICE)).map((y) => y.trim())) if (c.length > 8 && !DENIES.test(c) && firstPersonFact(c) && !OWN_PAST.test(c) && !OWN_COMPLEMENT.test(c) && !out.includes(c)) out.push(c);
     }
   }
   return out;
@@ -326,6 +330,24 @@ const INDEFINITE = /^(?:nothing|nobody|none|noone|no-one|neither|either|everythi
 // states nothing; only these words, nothing else in the sentence.
 const CONFIRM_Q = /^(?:(?:are|were)\s+(?:both|those|these|they|all\s+(?:of\s+)?(?:those|these|them))(?:\s+(?:of\s+(?:those|them|these)))?\s+(?:still\s+)?(?:right|correct|accurate)|(?:is|does|did|was)\s+(?:that|this|it|all\s+(?:of\s+)?that)\s+(?:still\s+)?(?:sound\s+|look\s+|seem\s+)?(?:right|correct|accurate|ok|okay|good)|(?:sound|look)s?\s+(?:right|good|ok|okay)|right|correct|ok|okay|did\s+i\s+get\s+(?:that|it|this)\s+right|have\s+i\s+got\s+(?:that|it|this)\s+right)\s*\?$/iu;
 const PURPOSE_LEAD = /^to\s+[\p{L}' -]{2,60},\s+(?=\p{L})/iu;
+// Architect ruling on review of #949 (B1): the strict own-skill gate.
+const OWN_SKILL = /^\W*(?:(?:and|also|plus)\s+)?(?:i|i['’]m|i\s+am)\s+(?:also\s+|already\s+|really\s+|currently\s+)?(?:know|use|have|work\s+with|(?:am\s+)?(?:proficient|experienced|skilled|fluent|certified)\s+(?:in|with)|(?:proficient|experienced|skilled|fluent|certified)\s+(?:in|with)|built\s+[^.]{1,60}?\s+with)(?![\p{L}])/iu;
+const OWN_PAST = /(?<![\p{L}])(?:used\s+to|once|back\s+in|back\s+when|formerly|previously|in\s+the\s+past|anymore|no\s+longer|years\s+ago|forgot|forgotten)(?![\p{L}])/iu;
+const OWN_SARCASM = /(?<![\p{L}])(?:yeah\s+right|lol|lmao|as\s+if|jk|kidding|sure+,|haha|not\s+really|ya\s+right)(?![\p{L}])|^\W*sure\b/iu;
+const OWN_HEDGE = /(?<![\p{L}])(?:kind\s+of|kinda|sort\s+of|sorta|a\s+bit|a\s+little|maybe|probably|i\s+think|i\s+guess|might|may|could|would|should|if|whether|hoping|want\s+to|plan\s+to|learning|trying)(?![\p{L}])/iu;
+const OWN_COMPLEMENT = /(?<![\p{L}])know\s+(?:that\s+|how\s+|my\s+[\p{L}]+\s+|his\s+|her\s+|their\s+|someone|somebody|people|a\s+guy|a\s+friend|\p{Lu}[\p{Ll}]+\s+(?:[\p{L}]+\s+)?(?:uses|knows|has|works|does|is|was|did|built|runs))/u;
+export const ownSkillStated = (t: string) => OWN_SKILL.test(t) && !OWN_PAST.test(t) && !OWN_SARCASM.test(t) && !OWN_HEDGE.test(t) && !OWN_COMPLEMENT.test(t);
+// Architect ruling on review of #949 (B2): a plain echo of what add_profile_fact saved: Saved/Noted/Got it [:,]? + their words (quoted
+// or not) + optional "to your profile" (+ the drafts' own state words), nothing else in the sentence.
+const ECHO_WORDS = new Set(["saved", "noted", "got", "it", "recorded", "to", "your", "profile", "and", "as", "a", "draft", "drafts", "in", "own", "words", "you", "i", "i've", "have", "awaiting", "yes", "both", "the", "these", "this", "that", "turn"]);
+export function savedEchoOf(t: string, ledger: { savedDrafts: string[] }): boolean {
+  const s = bare(String(t ?? "")).trim();
+  if (!/^\W*(?:saved|noted|recorded|got\s+it)(?![\p{L}])/iu.test(s)) return false;
+  if (/(?<![\p{L}])(?:ready|applications?|resumes?|all\s+set|fit|fits|usable|added|will|i['’]ll|now|confirmed|use\s+it|on\s+your\s+profile\s+and)(?![\p{L}])/iu.test(s.replace(/"[^"]*"|“[^”]*”/g, " "))) return false;
+  const factWords = new Set(ledger.savedDrafts.join(" ").toLowerCase().match(/[\p{L}\p{N}'’]+/gu) ?? []);
+  const rest = s.replace(/"[^"]*"|“[^”]*”/g, " ").toLowerCase().match(/[\p{L}\p{N}'’]+/gu) ?? [];
+  return rest.every((w) => ECHO_WORDS.has(w) || factWords.has(w));
+}
 const LIST_LEAD = /^(?:(?:next|then|first|second|third|after\s+that|finally|also|and|last)[,:]?\s+)+/iu;
 export const instructionShape = (t: string) => {
   const b = bare(t).trim(), x = b.replace(LIST_LEAD, "").trim(), w = /^[\p{L}']+/u.exec(x)?.[0] ?? "";
@@ -666,7 +688,11 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
   // requirement, "The role requires SQL, which you know", "Your SQL fits their reporting team", "their team needs you")
   // (R14, H022: "SQL, Excel and Tableau all match common data analyst work, which uses …" maps their skills without "your"; every
   // name and figure of it in their own words stands for "about them" as "you/your" does)
-  const ownNamed = (x: string) => ownUnits.some((u) => hardParts(x).names.length > 0 && !missingSpecifics(countFree(x), [u], true).some((m) => /\d/.test(m) || !jobTitleWord(m, x)) && wholeNumbersIn(countFree(x), u.text));
+  // (Architect ruling on review of #949, B1: a name is credited without "you/your" only from a statement that passes the strict own-skill
+  // gate, ownSkillStated: first person, present, a possession or use verb; never past, sarcastic, hedged, hypothetical, or a clause
+  // about someone else. "I used to know Tableau", "Yeah right, I know Tableau", "I know Sam uses Tableau" credit nothing here)
+  const ownStrict = ownUnits.filter((u) => u.kind === "record" || ownSkillStated(u.text));
+  const ownNamed = (x: string) => ownStrict.some((u) => hardParts(x).names.length > 0 && !missingSpecifics(countFree(x), [u], true).some((m) => /\d/.test(m) || !jobTitleWord(m, x)) && wholeNumbersIn(countFree(x), u.text));
   const mapsOwn = (t: string, whole = t) => (aboutThem(whole) || ownNamed(t)) && GENERAL_FIELD.test(whole) && !MAP_THIRD.test(whole) && !SAID_EMBEDDED_ROLE.test(whole) && !SAID_TRAINEE.test(t) && !SAID_MONEY.test(t) && !SAID_STATUS.test(t) && !hireStatus(t) && !OUTCOME_THEM.test(t) &&
     !NOT_PAIR.test(t) && !POSTING_CLAIM.test(t.replace(NO_POSTING, " ").replace(YOU_SAID, " ")) && !saidBarred(t) && !mentioned(t).length && !unknownIn(t) &&
     ((x) => ownUnits.some((u) => wholeNumbersIn(x, u.text) && (hardParts(x).names.length > 0 || hardParts(x).numbers.length > 0) && !missingSpecifics(x, [u], true).some((m) => /\d/.test(m) || !jobTitleWord(m, x))))(countFree(t));
@@ -689,7 +715,7 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
     if (rec(text) === false) { failures.push({ sentence: text, reason: "it is not what the person's record holds" }); bad.add(`${a}:${b}`); return; }
     if (free(text)) {
       const subj = mentioned(text)[0] ?? unknownIn(text) ?? carried;
-      const pool0 = forClaim(ids.length ? withSaidUnits(ids.map((id) => ledger.get(id)).filter((u): u is EvidenceUnit => !!u)) : ledger.units, text);
+      const pool0 = forClaim(ids.length ? withSaidUnits(ids.map((id) => ledger.get(id)).filter((u): u is EvidenceUnit => !!u)) : ledger.units, text).filter((u) => !u.savedEcho || savedEchoOf(text, ledger));
       const pool = pool0.filter(notUsesFor(text)).filter((u) => u.source !== "an earlier reply in this chat" && !(u.kind === "said" && (subj || saidBarred(text) || !saidSubject(text) || !usesSaid(text, u))) && (subj ? mine(u, subj) || (!unknownSubject(subj) && !u.owner && (anyNamed.get(u.id) ?? []).length === 0) : mine(u, null)));
       if (ids.length) citeAt.set(`${a}:${b}`, ids);
       checks.push({ a, b, clause: text, units: pool, claim: text, subject: subj, advice: true, untagged: !ids.length });
@@ -701,8 +727,10 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
     // support check always did; it is neither dropped unread nor let through unread.
     const cited = ids.length ? ids : ledger.units.map((u) => u.id);
 
-    const units0 = cited.map((id) => ledger.get(id)).filter(Boolean) as EvidenceUnit[];
-    if (units0.length < cited.length) { failures.push({ sentence: text, reason: `it cites ${cited.filter((id) => !ledger.get(id)).join(", ")}, which no evidence unit is` }); bad.add(`${a}:${b}`); return; }
+    // (Architect ruling on review of #949, B2, D-024: the saved-drafts unit supports only a plain echo of what was saved; any other
+    // sentence, or an echo with anything more in it, gets no support from it)
+    const units0 = (cited.map((id) => ledger.get(id)).filter(Boolean) as EvidenceUnit[]).filter((u) => !u.savedEcho || savedEchoOf(text, ledger));
+    if (cited.some((id) => !ledger.get(id))) { failures.push({ sentence: text, reason: `it cites ${cited.filter((id) => !ledger.get(id)).join(", ")}, which no evidence unit is` }); bad.add(`${a}:${b}`); return; }
     if (!units0.length) { failures.push({ sentence: text, reason: "it states a fact and no evidence unit holds it" }); bad.add(`${a}:${b}`); return; }
     const units = ids.length ? withSaidUnits(units0) : units0;
     citeAt.set(`${a}:${b}`, ids);
@@ -734,7 +762,7 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
       // (round 12: an unknown subject rests only on a unit that names it as its employer; a carried subject never rests on a posting
       // record whose employer code cannot tell, which is some other employer's posting)
       // (S3 r12c: the person's own words back only a clause about them, never one about an employer)
-      const allowedUnits = forClaim(units, c).filter(notUsesFor(c)).filter((u) => !(subject && !ownSubj && !u.owner && u.source === "an earlier reply in this chat") && !(u.kind === "said" && (subject || saidBarred(c) || saidBarred(text) || !(saidSubject(c) || mapsOwn(c, text)) || !usesSaid(c, u))) &&
+      const allowedUnits = forClaim(units, c).filter(notUsesFor(c)).filter((u) => !(subject && !ownSubj && !u.owner && u.source === "an earlier reply in this chat") && !(u.kind === "said" && (subject || saidBarred(c) || saidBarred(text) || !(saidSubject(c) || mapsOwn(c, text)) || !usesSaid(c, u) || (!saidSubject(c) && !aboutThem(text) && !ownSkillStated(u.text)))) &&
         (unknownSubject(subject) ? namesAsEmployer(u, subject!) :
           mine(u, subject) || (!!subject && !ownSubj && !u.owner && !u.posting && (anyNamed.get(u.id) ?? []).length === 0)));
       if (!allowedUnits.length) return fail(a, b, text, subject ? `no cited unit is about ${subject}` : "it names no employer, and every unit that could hold it is one employer's", subject);
@@ -819,7 +847,7 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
       const roleHalf = ((us) => us.some((u) => u.uses) ? us.filter((u) => u.uses) : us)(ledger.units.filter((u) => u.kind === "suggestion"));
       const own = (u: EvidenceUnit) => wholeNumbersIn(pc, u.text) && !missingSpecifics(pc, [u], true).some((m) => /\d/.test(m) || !jobTitleWord(m, pc)) &&
         (hpc.numbers.length > 0 || hpc.names.length > 0);
-      const theirs = c.units.filter((u) => (u.kind === "said" || u.kind === "record") && own(u)).slice(0, 2);
+      const theirs = c.units.filter((u) => (u.kind === "said" || u.kind === "record") && own(u) && (u.kind === "record" || saidSubject(c.clause) || aboutThem(c.claim) || ownSkillStated(u.text))).slice(0, 2);
       // (B3: checked against every field knowledge unit of the turn, so a second suggestion unit never carries what the first refuses)
       const usesTexts = ledger.units.filter((u) => u.uses).map((u) => u.text);
       const pairs = theirs.filter((t) => usesTexts.every((x) => !usesTermsUnsaid(c.clause, x, t.text).length)).flatMap((t) => roleHalf.map((r) => [t, r] as const)).slice(0, 3);
@@ -836,6 +864,14 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
       if (one.length) { for (const u of one) asks.push({ k, claim: judgedAs(c), source: u.text.slice(0, 2400) }); return; }
     }
     if (paired) return;
+    // (R14, S3 r14 probe, H034: "IT help desk: fixing computer problems and explaining the fixes to users [E5,E6]" names a route from
+    // the entry-routes unit and describes it with the field-involves unit; both are code's general career knowledge for the same
+    // field, and no one of them holds the whole. A clause with no figure, no employer subject and every name in those units is
+    // asked against them together, as one general-knowledge passage; anything else still needs one unit)
+    if (!f && !figure && o.judge && !c.subject && !aboutThem(c.clause)) {
+      const sug = c.units.filter((u) => u.kind === "suggestion");
+      if (sug.length >= 2 && !missingSpecifics(c.clause, sug, true).length) { asks.push({ k, claim: judgedAs(c), source: sug.map((u) => u.text).join(" | ").slice(0, 2400) }); return; }
+    }
     if (!f) { const miss = missingSpecifics(c.clause, c.units); failures.push({ sentence: c.claim, reason: c.untagged ? "it states a fact and cites no evidence unit, and no unit holds it" : miss.length ? miss.map((m) => `'${m}' is in no cited unit`).join("; ") : `no single cited unit holds "${c.clause}"`, subject: c.subject ?? null }); bad.add(`${c.a}:${c.b}`); return; }
     const held = c.units[f.page]; // indexPages makes one page per cited unit, in order
     // (review of PR #871, B1: a figure their words hold is theirs only as a whole number, never a part of a year)

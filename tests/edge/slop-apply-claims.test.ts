@@ -64,3 +64,22 @@ Deno.test("SLOP-5b-4 a dated status read from the records this turn is backed; w
   ok(claimed("Application submitted to Acme.", READ), "no date or confirmation");
   ok(claimed("I submitted your application on Nov 3.", READ), "first person is never a record read");
 });
+
+// Re-review of #940: the structural rule. The assistant (I, we, or no subject) or the application or resume is the subject and an
+// apply, submit, send, file, complete or "gone out" predicate is past or completed. "Applied" as using a filter or format is no
+// application. "Done, sent the draft to your inbox" is a send claim: no tool sends anything inside a turn, so nothing backs it.
+const STRUCTURAL = [
+  "We applied to Lakefront.", "Applied!", "Applied.", "✅ Applied to Lakefront", "Successfully applied to Lakefront.", "Lakefront: applied.",
+  "I sent in your application.", "I completed your application to Acme.", "I filed your application with Acme.", "I've finished applying to all 5.",
+  "I took care of the application to Acme.", "Your Acme application is in!", "Your applications have gone out.", "All 5 applications are submitted.",
+  "3 applications sent!", "Application to Acme: submitted.", "The Acme application is done.", "Your resume was submitted to Acme.",
+  "Done, sent the draft to your inbox for review.",
+];
+Deno.test("SLOP-5b-5 every structural apply or send claim is flagged as the sent-or-applied kind with no call this turn", () => {
+  for (const r of STRUCTURAL) eq(unbackedClaims(r, []).map((c) => c.kind), [KIND], `claim: ${r}`);
+  for (const r of STRUCTURAL) ok(claimed(r, READ), `a records read backs no deed: ${r}`);
+});
+Deno.test("SLOP-5b-6 applied as using a filter or format is no claim; honest dated statuses with a records read stay backed", () => {
+  for (const r of ["Done, applied the remote filter.", "I applied to it the same formatting."]) eq(claimed(r), false, `other sense: ${r}`);
+  for (const r of ["You applied to Acme yesterday, per your records.", "Your application to Acme was submitted on 11/03."]) eq(claimed(r, READ), false, `backed: ${r}`);
+});

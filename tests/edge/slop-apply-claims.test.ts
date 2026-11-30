@@ -4,7 +4,7 @@
 // call with an external effect really ran this turn. Negation and conditions count only in the claim's own clause.
 //   deno test -A --no-check tests/edge/slop-apply-claims.test.ts
 import assertNode from "node:assert/strict";
-import { unbackedClaims } from "../../supabase/functions/_shared/agent/loop.ts";
+import { fileClaimPieces, unbackedClaims } from "../../supabase/functions/_shared/agent/loop.ts";
 
 const ok = (v: unknown, m?: string) => assertNode.ok(v, m);
 const eq = (a: unknown, b: unknown, m?: string) => assertNode.deepStrictEqual(a, b, m);
@@ -173,4 +173,19 @@ Deno.test("SLOP-5b-13 a later clause with its own subject and verb never dates a
   for (const r of OWN_CLAUSE) ok(claimed(r, READ), `claim with a read: ${r}`);
   for (const r of ["Your application to Acme was submitted, per your records, on Nov 3.", "Your application to Stripe has been submitted, confirmation 88213.",
     "Your application has been submitted, on Nov 3.", "Your application has been submitted (confirmation ABC)."]) eq(claimed(r, READ), false, `backed: ${r}`);
+});
+
+// CI run 46483882390 (journeys-r2 H, journey 376 step 16): a code-built search list whose line carries the posting's submit label,
+// and the code-built applications list, are records, never the model's claims: the detector reads no claim in them and cuts nothing.
+Deno.test("SLOP-5b-14 code-built search and applications list lines carry no apply, status or File claim", () => {
+  const list = [
+    "I found 7 data analyst roles in Chicago, but none of them list pay. Here they are by fit, with Apply on each.",
+    "1. Alpha Works — Data Analyst, Chicago, IL (not re-checked)",
+    "2. Bravo Labs — Data Analyst, Chicago, IL — I can submit this one for you (not re-checked) https://jobs.example.com/bravo-labs/data-analyst",
+    "3. Cobalt Data — Data Analyst, Chicago, IL — this employer requires your own account (open-checked) https://jobs.example.com/cobalt",
+    "1 application is ready. Every answer below goes exactly as shown.", "1. Bravo Labs: Data Analyst", "   Where: Chicago, IL",
+  ].join("\n");
+  eq(unbackedClaims(list, []), [], "search and applications lists");
+  eq(unbackedClaims(list, READ), [], "with a records read");
+  eq(fileClaimPieces(list), [], "no File claim");
 });

@@ -50317,6 +50317,21 @@ const CareerRouter = (() => {
   // or answered from the record and this product's own rules. Nothing is invented: the resume answer reads the record,
   // the approval answer states the rule the code enforces, the scope answer refuses plainly. Each family returns null
   // when its shape is absent, so what is still unknown keeps the tail's fallback.
+  // Review of #923: what is outside career and school, read by the ask (see the out-of-scope branch below).
+  const OFF_TOPIC_WORD = /\b(weather|forecast|poems?|poetry|songs?|lyrics|jokes?|riddles?|recipes?|bake|baking|cook|cooking|restaurants?|pizza|movies?|films?|tv shows?|netflix|who won|the score|scores?|super bowl|nba|nfl|mlb|lakers|capital of|trivia|horoscope)\b/g;
+  const SCHOOL_STUDY = /\b(statistics|stats|homework|exam|midterm|class|course|quiz|probability|percentile|standardi[sz]ed)\b/;
+  const ADVICE_OFF = /\b(crypto|bitcoin|btc|ethereum|coins?)\b[^.?!]*\b(tips?|buy|invest\w*|price|trade|trading|hold|sell)\b|\b(tips?|buy|invest\w*|trade|trading|hold|sell)\b[^.?!]*\b(crypto|bitcoin|btc|ethereum|coins?)\b|\bdating (profiles?|advice|tips?|bio)\b|\b(first date|date ideas?)\b/;
+  function outsideCareerAndSchool(t) {
+    if (ADVICE_OFF.test(t)) return true;
+    const hits = [...t.matchAll(OFF_TOPIC_WORD)].filter((m) => {
+      const w = m[1], at = m.index, after = t.slice(at + w.length, at + w.length + 24), before = t.slice(Math.max(0, at - 24), at);
+      if (/^poe/.test(w) && (/^\s+(analys[ie]s|analy[sz]e|interpretation|annotation)\b/.test(after) || /\b(analy[sz]e|analysis of|interpret|annotate|explain)\s+(?:this |the |a |my )?$/.test(before))) return false; // a poem studied for class
+      if (w === "cook" && /^\s+up\b/.test(after)) return false; // "cook up a thesis" is an idiom
+      if (/^scores?$/.test(w) && (/\b(z|t|test|sat|act)[- ]$/.test(before) || SCHOOL_STUDY.test(t))) return false; // a statistics or test score
+      return true;
+    });
+    return hits.length > 0;
+  }
   const FAM_CAREER = /\b(jobs?|careers?|resumes?|cv|interviews?|applications?|apply|applied|applying|internships?|intern|roles?|positions?|openings?|hiring|recruiters?|salary|offers?|employers?|compan(?:y|ies)|cover letter|networking|degree|major|graduat\w*)\b/;
   const FAM_ROLE_NOUN = /\b(jobs?|roles?|internships?|positions?|openings?|gigs?)\b/;
   // ROUTER ROUTING ROUND (2026-11-02): a role search at a named employer, said as a command, a bare noun phrase or a
@@ -50682,9 +50697,11 @@ const CareerRouter = (() => {
     }
     // Plainly outside career and school: said so, not guessed at. D-105 (owner, 2026-11-29): schoolwork is in scope
     // (homework help, study plans, coursework), so school subjects are not on this list and a school ask goes to the brain,
-    // which tutors under D-103. The ask is read, not a school word around it: "for my class, write me a poem" is a poem.
-    // A test score ("z score", "t score") is statistics, not sports.
-    if (!FAM_CAREER.test(t) && /\b(weather|forecast|poems?|poetry|songs?|lyrics|jokes?|riddles?|recipes?|bake|baking|cook|cooking|restaurants?|pizza|movies?|films?|tv shows?|netflix|who won|the score|(?<!\b(?:z|t|test|sat|act)[- ])scores?|super bowl|nba|nfl|mlb|lakers|capital of|trivia|horoscope|crypto|bitcoin|dating)\b/.test(t)) {
+    // which tutors under D-103. The ask is read, not one word in it: "for my class, write me a poem" is a poem and is
+    // refused, while "a poem analysis for my class" (the poem is studied), "cook up a thesis" (an idiom) and "scores" in
+    // statistics homework (or a z, t or test score) are schoolwork. Crypto, bitcoin and dating refuse only an advice ask
+    // ("crypto tips", "should i buy bitcoin", "dating advice"), never a career ask about those fields.
+    if (!FAM_CAREER.test(t) && outsideCareerAndSchool(t)) {
       const reply = compose({ headline: "I can't help with that because it's outside what I do: I work on your career and your schoolwork, from finding roles and preparing applications to interview prep and tutoring.", facts: [], nextStep: "Is there something for your career or your classes I can take on?" });
       return { intent: "career_out_of_scope", reply, resultStatus: "awaiting_user", sends: 0 };
     }

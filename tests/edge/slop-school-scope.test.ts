@@ -89,7 +89,7 @@ Deno.test("D-105 and D-103: the brain prompt's scope is career and school, and s
   // re-review nit: the Schoolwork bullet keeps the prompt's wrap (no overlong line)
   const school = p.slice(p.indexOf("- Schoolwork (D-103)"), p.indexOf("\n- ", p.indexOf("- Schoolwork (D-103)") + 1));
   for (const line of school.split("\n")) assertNode.ok(line.length <= 120, `Schoolwork line too long (${line.length}): ${line.slice(0, 60)}`);
-  assertNode.match(p, /When you\s+decline the graded part, still do one allowed piece in the same reply/, "a refusal of graded work still teaches now");
+  assertNode.match(p, /When you decline the\s+graded part, still do one allowed piece in the same reply/, "a refusal of graded work still teaches now");
 });
 
 // SLOP-4 research (salary_research, company_research): a misheard pay word is read as pay, a pay ask is answered first, and

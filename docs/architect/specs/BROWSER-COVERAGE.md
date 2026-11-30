@@ -192,7 +192,7 @@ portal's own refusals.
 
 ### Round 2 (architect rulings of 2026-11-16), measured in CI (`browser-bench`, branches `bench/browser-strict-r2` / `-r3`, never a PR)
 
-Rulings applied: the apply VM drives Ashby (migration `20261116150000`, not applied live; held back from trunk in release 13's apply lane, which carries the rest of the stack, until the owner applies that migration: `ag/rs-06-ashby-vm`); the dry run stays strict (Personio's
+Rulings applied: the apply VM drives Ashby (migration `20261116150000`, not applied live; D-106, owner approval 2026-11-29: it ships through the release path, applied by go-live behind the production gate); the dry run stays strict (Personio's
 Turnstile is a handed-off wall); open postings only (each row re-checked at the start of its run, closed rows reported apart);
 `checkSettleMs` unchanged. CI 44021741347 measured head dd0672e8, CI 44026400136 head 951df0b3 (Teamtailor job_id and slider, Workable
 drawn radio, Greenhouse react-select chips, the simulated upload's progress events). "Answered" counts reached Submit, with the

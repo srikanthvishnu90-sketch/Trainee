@@ -89,10 +89,13 @@ const CareerTurnReader = (() => {
     if (la === lb) return a.slice(i + 1) === b.slice(i + 1) || (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
     return la > lb ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
   }
-  const VOCAB = [...TITLE, ...HEADS.map((h) => `${h}s`), ...JOB_NOUNS, ...JOB_NOUNS.map((n) => n.slice(0, -1))].filter((w) => w.length >= 4);
+  // The words a slip is corrected to: job nouns, title heads and the long field words. Short field words are everyday words too
+  // ("games", "media", "sales"), so a word one slip from them ("names") is never read as one.
+  const VOCAB = [...HEADS, ...HEADS.map((h) => `${h}s`), ...FIELDS.filter((f) => f.length >= 7), ...JOB_NOUNS, ...JOB_NOUNS.map((n) => n.slice(0, -1))].filter((w) => w.length >= 4);
   function fixWord(w) {
     const lw = w.toLowerCase();
-    if (lw.length < 5 || TITLE.has(lw) || NON_TITLE.has(lw) || REAL.has(lw) || VOCAB.includes(lw)) return w;
+    // An inflected word ("trained", "listed", "hiring") is an English word, never a slip of a title.
+    if (lw.length < 5 || TITLE.has(lw) || NON_TITLE.has(lw) || REAL.has(lw) || VOCAB.includes(lw) || /(?:ed|ing|ly)$/.test(lw)) return w;
     let hit = null;
     for (const v of VOCAB) if (dl1(lw, v)) { if (hit && hit !== v) return w; hit = v; }
     return hit ? (/^[A-Z]/.test(w) ? hit[0].toUpperCase() + hit.slice(1) : hit) : w;

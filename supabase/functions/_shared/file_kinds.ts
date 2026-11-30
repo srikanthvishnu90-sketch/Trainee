@@ -687,7 +687,7 @@ function companyEvidence(d: any): [string, string][] {
   const S = d.sources ?? [], f = (d.developments ?? [])[0] ?? (d.business ?? [])[0];
   const lim = (k: string) => S.filter((s: any) => s.limit === k).length, unread = (d.unread ?? []).length;
   const state = [`${S.length} source${S.length === 1 ? "" : "s"} read ${marketReadOn(d)}`, lim("paywalled") ? `${lim("paywalled")} paywalled` : "", lim("outdated") ? `${lim("outdated")} outdated` : "", unread ? `${unread} could not be opened` : ""].filter(Boolean).join("; ");
-  return [["Reported fact", f ? `${f.date ? `${f.date}: ` : ""}${f.text}` : ""], ["Interpretation", d.frame?.text ?? ""], ["Unknown", (d.unknowns ?? [])[0] ?? ""], ["Source state", state]].filter(([, v]) => v) as [string, string][];
+  return [["Reported fact", f ? `${f.date ? `${f.date}: ` : ""}${f.text}` : ""], ["Interpretation", d.frame?.text ?? (d.focus ? "" : "None beyond the page facts above.")], ["Unknown", (d.unknowns ?? [])[0] ?? ""], ["Source state", state]].filter(([, v]) => v) as [string, string][];
 }
 function companyHtml(d: any): string {
   const S = d.sources ?? [], read = marketReadOn(d);

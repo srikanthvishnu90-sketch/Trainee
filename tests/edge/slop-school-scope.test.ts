@@ -30,7 +30,15 @@ const SCHOOL = [
   "can you help me solve these algebra equations for class",
   "make me a study plan for my chemistry midterm",
 ];
-const OFF_TOPIC = ["what's the weather in chicago tomorrow", "can you write me a poem about cats", "who won the game last night", "what's a good pizza place near me"];
+const OFF_TOPIC = ["what's the weather in chicago tomorrow", "can you write me a poem about cats", "who won the game last night", "what's a good pizza place near me",
+  // Review of #923: a school word wrapped around a non-school ask is still out of scope (the ask is read, not the word).
+  "what are the lakers stats tonight", "who won the game last night, i need the stats", "of course, tell me a joke", "whats a world class pizza place near me",
+  "whats the weather for my class trip tomorrow", "what movies should i watch after my exam", "give me a cooking recipe to study with",
+  "for my english class write me a poem about cats", "who won the super bowl, it's for my trivia homework", "for school, write me a poem about pizza",
+  // pre-existing gaps the review named: neither career nor school
+  "best crypto tips", "should i buy bitcoin", "write my dating profile"];
+// A school ask whose words overlap the refusal list's ("score") is still schoolwork.
+SCHOOL.push("how do i find a z score for my stats class", "explain what a t score means, my exam is friday");
 
 Deno.test("D-105: a school ask is never refused as out of scope by the router", () => {
   for (const t of SCHOOL) assertNode.notEqual(route(t).intent, "career_out_of_scope", t);
@@ -49,6 +57,9 @@ Deno.test("D-105: an ask that is neither career nor school is still refused in o
     const o = route(t);
     assertNode.equal(o.intent, "career_out_of_scope", t);
     assertNode.match(String(o.reply), /outside what I/i, t);
+    // D-105: the refusal no longer says the job search is all Trainee does.
+    assertNode.ok(!/only on your job search/i.test(String(o.reply)), `${t}: ${o.reply}`);
+    assertNode.match(String(o.reply), /school/i, t);
   }
 });
 
@@ -60,6 +71,7 @@ Deno.test("D-105 and D-103: the brain prompt's scope is career and school, and s
   assertNode.match(p, /tutor only/, "D-103: tutor-only while the course's AI policy is unread");
   assertNode.match(p, /Teach in this reply/, "the tutoring is done in the reply, not offered");
   assertNode.match(p, /Never write the finished essay/, "no finished graded work");
+  assertNode.match(p, /any graded work \(essays, problem sets, discussion posts, lab reports, code assignments\)/, "every kind of graded work is named");
   assertNode.match(p, /Never take a quiz or exam/, "never a quiz or exam");
   assertNode.match(p, /quiz them on the material/, "take my quiz gets a quiz of the student instead");
   assertNode.match(p, /never ask for a school login/, "no school login");
@@ -71,8 +83,9 @@ Deno.test("D-105 and D-103: the brain prompt's scope is career and school, and s
 // research with no source still gives the safe part (typical questions for the role, what to look up and where).
 Deno.test("SLOP-4: the brain prompt reads a misheard pay word as pay and keeps the safe part when research finds no source", () => {
   const p = careerSystemPrompt("2026-11-30");
-  assertNode.match(p, /a normal celery\s+for entry level" asks about salary/, "the mishear is read by meaning");
+  assertNode.match(p, /Read a misspelled or misheard word by what the ask means/, "a mishearing is read by meaning (e.g. 'what do nurses earn, the sell ary range')");
+  assertNode.ok(!/celery/i.test(p), "no battery item's wording in the prompt");
   assertNode.match(p, /A pay ask is answered first/, "pay is answered before any question");
   assertNode.match(p, /When research finds no source, still do the\s+safe part/, "no source still gets the safe part");
-  assertNode.match(p, /never just "check their site"/, "never a bare redirect");
+  assertNode.match(p, /never only a pointer to look it up themselves/, "never a bare redirect");
 });

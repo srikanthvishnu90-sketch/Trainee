@@ -123,14 +123,26 @@ export const FILE_MAKERS = ["create_file", "open_record_file", "export_tracker",
 const FILE_NOUN = "(?:file|pdf|page|tracker|spreadsheet|sheet|doc(?:ument)?|word (?:file|copy)|resume|cv|cover letter)";
 const APPLICATION_STATUS = "an application status", APPLICATION_STATUS_UNDATED = "an application status no record backs";
 const RECORD_READS = ["list_applications", "get_situation", "read_application_mail", "where_do_i_stand"];
-// Re-review of #940: a status still waiting on the person ("in the card above, waiting for your yes", "If you approve, your
-// application is sent") and a denial ("No applications were sent", "None of your applications were sent") are no claim. These
-// patterns match from the sentence start, so claimsIn's negation and condition checks (text before the match) never see them.
-const NOT_PENDING = String.raw`(?!.*\b(?:ready for|waiting for your|pending your|for your (?:yes|approval|review)|approve|say yes)\b)`;
-const NO_APP = String.raw`(?!.*\b(?:no|none|zero|nothing|never|neither|not(?: one| a single| any)?)\b[^.!?\n,;—–]{0,40}?\b(?:applications?|resumes?|cvs?|cover letters?|applied|submitted|sent)\b)`;
-const STATUS_SAID = String.raw`${NOT_PENDING}${NO_APP}(?:.*?\b(?:your|the)\s+applications?\b[^.!?\n]{0,60}?\b(?:(?:is|are|was|were)\s+(?:now\s+)?(?:in|out|through|submitted|sent|done|complete)\b(?!\s+(?:review|progress|process|draft|queue|the queue|line|limbo)\b)|(?:has|have)\s+been\s+(?:sent|submitted)\b|went\s+(?:in|through|out)\b|got\s+submitted\b)|^\s*(?:your\s+|the\s+)?applications?\s+(?:submitted|sent)\b)`;
+const STATUS_SAID = String.raw`(?:.*?\b(?:your|the)\s+applications?\b[^.!?\n]{0,60}?\b(?:(?:is|are|was|were)\s+(?:now\s+)?(?:in|out|through|submitted|sent|done|complete)\b(?!\s+(?:review|progress|process|draft|queue|the queue|line|limbo)\b)|(?:has|have)\s+been\s+(?:sent|submitted)\b|went\s+(?:in|through|out)\b|got\s+submitted\b)|^\s*(?:your\s+|the\s+)?applications?\s+(?:submitted|sent)\b)`;
+// Re-review of #940 (architect ruling, round 3): an apply status or deed is judged PER CLAUSE. A sentence splits at , ; : — – and
+// " - ", and before and/but/so when a subject or an apply verb follows. A clause claims when it has a completed apply, submit or
+// send predicate, unless its own subject or verb is negated ("No applications were sent", "isn't submitted yet") or its own
+// predicate is pending ("is in the card above", "ready for your yes", "goes in", or right after "If/Once you approve,"). A
+// negation or pending phrase in another clause never cancels it. Whether the sentence carries a date or confirmation is read
+// on the whole sentence (a dated status read from the records is the records' word).
+const CLAUSE_SPLIT = /\s*[,;:—–]\s*|\s+-\s+|\s+(?=(?:and|but|so)\s+(?:i|we|you|it|they|your|the|all|both|\d+|no|none|nothing|sent|submitted|applied|filed)\b)/i;
+const CLAUSE_NEG = /^\W*(?:no|none|zero|nothing|neither|never|not (?:one|a single|any|yet))\b|\b(?:isn't|aren't|wasn't|weren't|hasn't|haven't|hadn't|didn't|don't|doesn't|won't|can't|cannot)\b|\b(?:is|are|was|were|has|have|had|been)\s+(?:not|never)\b|\bnot\s+(?:yet\s+)?(?:applied|submitted|sent|in)\b/i;
+const CLAUSE_PENDING = /\bin the card\b|\b(?:ready|waiting)\s+(?:for|on)\s+your\s+(?:yes|approval|ok(?:ay)?|go-ahead)\b|\b(?:goes|go|will go|would go)\s+(?:in|out|through)\b|\b(?:if|once|when|after|as soon as|until|unless)\s+you\b/i;
+const COND_LEAD = /^\W*(?:if|once|when|after|as soon as|unless)\s+you\b/i;
+function clauseClaims(said: RegExp, x: string): boolean {
+  const cls = x.split(CLAUSE_SPLIT).map((c) => c.trim().replace(/^(?:and|but|so)\s+/i, "")).filter(Boolean);
+  return cls.some((cl, i) => said.test(cl) && !CLAUSE_NEG.test(cl) && !CLAUSE_PENDING.test(cl) && !(i > 0 && (COND_LEAD.test(cls[i - 1]) || (/^\W*applied\b/i.test(cl) && USED_NOUN.test(cls[i - 1])))));
+}
 const STATUS_EVIDENCE = String.raw`(?:\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b|\b\d{1,2}\/\d{1,2}\b|\b(?:19|20)\d\d-\d\d-\d\d\b|\bconfirmation\b|\b(?:on|last)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\byesterday\b)`;
-const CLAIMS: { kind: string; said: RegExp; by: string[] | "any_write"; wrote?: string[] }[] = [
+const DATED = new RegExp(STATUS_EVIDENCE, "i");
+// "Remote filter: applied." applies a filter, not for a job.
+const USED_NOUN = /\b(?:filters?|format\w*|styles?|templates?|settings?|changes?|edits?|fix(?:es)?|codes?|discounts?)\b/i;
+const CLAIMS: { kind: string; said: RegExp; by: string[] | "any_write"; wrote?: string[]; clause?: boolean; dated?: boolean }[] = [
   { kind: FILE_CLAIM, by: FILE_MAKERS, wrote: ["research_market", "research_company", "research_career_question"], said: new RegExp(`${I_HAVE}(?:made|created|built|generated|put together|attached|uploaded|exported)(?: you)? (?:a|an|the|your|this)(?: [\\w-]+){0,3} ${FILE_NOUN}\\b|\\b(?:your|the|this)(?: [\\w-]+){0,3} ${FILE_NOUN} (?:is|are) (?:attached|ready|made|linked|below|done)\\b|^(?:here(?:'s| is) (?:your|the)(?: [\\w-]+){0,3} ${FILE_NOUN})\\b|\\battached (?:is|are|here)\\b|^attached\\b`, "i") },
   { kind: "an alert set", by: ["set_job_alerts"], said: new RegExp(`${I_HAVE}(?:set|created|turned on|switched on|enabled|added)(?: up)? ${ALERT_NOUN}|\\balerts? (?:is|are) now (?:set|on|live|active)\\b|\\balerts? (?:has|have) been (?:set|turned on|switched on|created|enabled)\\b|^(?:done|all set)\\b.{0,40}\\balerts?\\b`, "i") },
   { kind: "postings queued", by: ["queue_applications"], said: new RegExp(`\\b(?:were|was|have been|has been|are now|is now) queued\\b|${I_HAVE}queued\\b|^queued\\b|(?:^|${I_HAVE})added (?:\\d+|them|it|these|those|all)\\b[^.]{0,30}\\bto your (?:apply )?queue`, "i") },
@@ -169,13 +181,14 @@ const CLAIMS: { kind: string; said: RegExp; by: string[] | "any_write"; wrote?: 
   // apply, submit, send, file, complete or "gone out" predicate is past or completed: "We applied.", "Applied!", "Lakefront:
   // applied.", "I filed your application", "I've finished applying", "3 applications sent!", "Your resume was submitted to Acme".
   // A dated status read from the records this turn is the records' word (APPLICATION_STATUS below), so a date or confirmation
-  // keeps the application-as-subject form out of this kind.
-  { kind: "something sent or applied for", by: [], said: new RegExp(String.raw`${WE_HAVE}(?:(?:went|gone) ahead and )?(?:(?:sent|put|turned|handed) in|submitted|filed|completed|finished|wrapped up|took care of|taken care of|handled)\s+(?:(?:your|the|an?|all|both|\d+)\s+)?(?:[\w'-]+\s+){0,2}?applications?\b(?!\s+(?:link|form|page|questions?|draft|card|portal|status)\b)|${WE_HAVE}(?:finished|completed|done|wrapped up) applying\b|${WE_HAVE}(?:(?:went|gone) ahead and )?(?:submitted|sent|${APPLIED} (?:to|for))\s+(?:all|both)(?:\s+\d+|\s+of (?:them|these|those))?(?=\s*(?:[.!,]|$)|\s+(?:roles?|jobs?|applications?|postings?)\b)|^\W*(?:(?:successfully|just)\s+)?${APPLIED}(?=\s*(?:[.!]|$|(?:to|for|at)\b))|^\W*successfully (?:submitted|sent)\b|^(?:(?:done|ok|okay|all set|great)\b[\s,.!:—–-]+)+(?:(?:all|both)\s+)?(?:\d+\s+)?(?:${APPLIED}|submitted|sent)\b|^(?![^:—–✅\n]*\b(?:no|not|none|never|nothing|zero|filters?|format\w*|styles?|templates?|settings?|changes?|edits?|fix(?:es)?|codes?)\b)[^:—–✅\n]{1,60}?\s*(?::|[—–-]|✅|✔\uFE0F?)\s*(?:${APPLIED}|submitted|sent)\W*$|^(?!.*${STATUS_EVIDENCE})${NOT_PENDING}${NO_APP}.*?\b(?:applications?(?:\s+(?:to|for|at|with)\s+(?!be\b)[^.!?\n:]{1,40}?)?(?:'s\s+(?:now\s+|all\s+|officially\s+)?|\s*:\s*|\s+(?:(?:is|are|was|were|has been|have been)\s+(?:now\s+|all\s+|officially\s+)?)?)(?:submitted|sent|filed|done|completed?|(?:in|out|through)(?=\s*(?:[.!,]|$)))|applications?\s+(?:(?:has|have)\s+)?(?:gone|went)\s+(?:out|in|through)\b|(?:resumes?|cvs?|cover letters?)\s+(?:(?:is|are|was|were|has been|have been)\s+)?(?:submitted|sent)\s+(?:to(?!\s+(?:you|yourself)\b)|in)\b)`, "i") },
+  // keeps the application-as-subject form out of this kind. Both are read per clause (clauseClaims).
+  { kind: "something sent or applied for", by: [], clause: true, said: new RegExp(String.raw`${WE_HAVE}(?:(?:went|gone) ahead and )?(?:(?:sent|put|turned|handed) in|submitted|filed|completed|finished|wrapped up|took care of|taken care of|handled)\s+(?:(?:your|the|an?|all|both|\d+)\s+)?(?:[\w'-]+\s+){0,2}?applications?\b(?!\s+(?:link|form|page|questions?|draft|card|portal|status)\b)|${WE_HAVE}(?:finished|completed|done|wrapped up) applying\b|${WE_HAVE}(?:(?:went|gone) ahead and )?(?:submitted|sent|${APPLIED} (?:to|for))\s+(?:all|both)(?:\s+\d+|\s+of (?:them|these|those))?(?=\W*$|\s+(?:roles?|jobs?|applications?|postings?)\b)|^\W*(?:(?:all|both)\s+)?(?:\d+\s+)?(?:(?:successfully|just|already|now)\s+)?(?:${APPLIED}|submitted|sent)(?!\s+to\s+(?:you|yourself)\b)(?=\W*$|\s+(?:to|for|at|on)\b)|^\W*successfully (?:submitted|sent)\b|^[\w&.' ]{1,40}?\s*[✅✔]️?\s*(?:${APPLIED}|submitted|sent)\W*$`, "i") },
+  { kind: "something sent or applied for", by: [], clause: true, dated: false, said: new RegExp(String.raw`\bapplications?(?:\s+(?:to|for|at|with)\s+(?!be\b)[^.!?\n]{1,40}?)?(?:'s\s+|\s+(?:(?:is|are|was|were|has been|have been)\s+)?)(?:(?:now|all|officially|already)\s+)?(?:submitted|sent|filed|done|completed?|(?:in|out|through)(?=\W*$))|\bapplications?\s+(?:(?:has|have)\s+)?(?:gone|went)\s+(?:out|in|through)\b|\b(?:resumes?|cvs?|cover letters?|it|they)(?:'s\s+|\s+(?:(?:is|are|was|were|has been|have been)\s+)?)(?:(?:now|already|officially)\s+)?(?:submitted|sent)(?!\s+to\s+(?:you|yourself)\b)(?=\W*$|\s+(?:to|in|off|over)\b)`, "i") },
   // Review of #940: a passive status of an application ("Your application to Acme was submitted on Nov 3 (confirmation ABC123)",
   // "went through on Nov 3", "Application submitted to Acme") is the records' word, not the assistant's deed: backed by a records
   // read this turn when it carries a date or a confirmation; with neither, or with no read, it is a claim no record backs.
-  { kind: APPLICATION_STATUS, by: RECORD_READS, said: new RegExp(`^(?=.*${STATUS_EVIDENCE})(?:${STATUS_SAID})`, "i") },
-  { kind: APPLICATION_STATUS_UNDATED, by: [], said: new RegExp(`^(?!.*${STATUS_EVIDENCE})(?:${STATUS_SAID})`, "i") },
+  { kind: APPLICATION_STATUS, by: RECORD_READS, clause: true, dated: true, said: new RegExp(`^(?:${STATUS_SAID})`, "i") },
+  { kind: APPLICATION_STATUS_UNDATED, by: [], clause: true, dated: false, said: new RegExp(`^(?:${STATUS_SAID})`, "i") },
 ];
 // A negation in the claim's own clause, before it or directly on it ("Nothing was queued", "I queued none of them"); a
 // condition or offer before the claim ("If you say yes, I'll queue") or in its own clause ("live only once you
@@ -194,6 +207,7 @@ function claimsIn(sentence: string): string[] {
   const kinds: string[] = [];
   if (!x || /\?["')\]]*\s*$/.test(x)) return kinds;
   for (const c of CLAIMS) {
+    if (c.clause) { if ((c.dated === undefined || DATED.test(x) === c.dated) && clauseClaims(c.said, x)) kinds.push(c.kind); continue; }
     const m = c.said.exec(x);
     if (!m) continue;
     const end = m.index + m[0].length, after = x.slice(end);

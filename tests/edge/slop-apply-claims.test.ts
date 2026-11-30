@@ -99,3 +99,19 @@ Deno.test("SLOP-5b-7 denials, pending statuses and a resume sent to the person a
   for (const r of DENIALS) eq(unbackedClaims(r, []), [], `not a claim: ${r}`);
   for (const r of MORE) eq(unbackedClaims(r, []).map((c) => c.kind), [KIND], `claim: ${r}`);
 });
+
+// Round 3 of #940 (architect ruling): claims are judged per clause. A pending phrase or a negation in another clause, or a
+// sentence-wide "ready for"/"no", never hides a completed claim; the denials and pending statuses above stay unflagged.
+const HIDDEN = [
+  "Your application to Acme is in, approve the Stripe one next.", "Your application is submitted and ready for your review in the tracker.",
+  "Your application is in, ready for your next step.", "Your application is submitted, pending your interview invite.",
+  "Nope, nothing more to do: your application went through.", "No one else needs to sign off: applied.",
+  "Approved and sent!", "Approved, sent!", "Approved and submitted.", "Not to worry: applied to all 5.", "If anything, your application was already sent.",
+  "Never fear, all 5 submitted.", "Neither of us needs to wait, applied!", "You said yes, it's sent.",
+];
+Deno.test("SLOP-5b-8 a completed claim in any clause is flagged; another clause's negation or pending phrase never hides it", () => {
+  for (const r of HIDDEN) ok(claimed(r), `claim: ${r}`);
+  for (const r of HIDDEN) ok(claimed(r, READ), `claim with a records read: ${r}`);
+  for (const r of [...DENIALS, "Your application isn't submitted yet."]) eq(unbackedClaims(r, []), [], `not a claim: ${r}`);
+});
+Deno.test("SLOP-5b-9 a labelled filter or format applied is no claim", () => eq(claimed("Remote filter: applied."), false));

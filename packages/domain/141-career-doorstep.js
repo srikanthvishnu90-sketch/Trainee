@@ -787,13 +787,21 @@ const CareerDoorstep = (() => {
     if (state && typeof state === "object") state.global_pause = pause;
     const q = state && state.outreach_queue && Array.isArray(state.outreach_queue.items) ? state.outreach_queue : null;
     if (!q) {
-      return {
+      const res = {
         intent: "queue_halt", resultStatus: "completed", counts_verified: false,
         global_pause_set: true, pause_flag_set: true, global_pause: pause,
         halted_count: null, sent_count: null, in_flight_count: null, already_stopped_count: null, queue_total: null,
         queue_state: null,
-        reply: "I couldn't pause everything yet, because I couldn't check what has already gone out or what is waiting, so that is unverified. Next step: say \"pause everything\" to pause your account, or name the one task to stop.",
       };
+      // SLOP-3 (S0120): the reply is this result read back. The flag above holds only this chat's own actions (the router's pause
+      // gate); a card tapped elsewhere reads the account pause alone, so the reply claims no pause of the account and says what
+      // it could not read (the queue, so the counts) is unverified. Through the host this halt becomes the account pause.
+      res.reply = [
+        res.global_pause_set ? "In this chat I hold anything new from starting until you say \"unpause\"; that does not hold a card you already have." : null,
+        res.counts_verified ? null : "I couldn't check what has already gone out or what is waiting, so those counts are unverified.",
+        "Next step: say \"pause everything\" to pause your whole account, cards included.",
+      ].filter(Boolean).join(" ");
+      return res;
     }
     // Item accounting — every item lands in exactly one bucket, so the
     // reported numbers reconcile to the queue total by construction:

@@ -830,10 +830,15 @@ async function fillPlace(page, d, value, country) {
     const shown = (c) => { const x = li && li.querySelector(c); return !!(x && (x.offsetWidth || x.offsetHeight)); };
     return shown(".dropdown-loading-results") && !shown(".dropdown-no-results");
   }, [d.q]).catch(() => false);
-  for (let i = 0; i < 75 && !list.length; i++) {
+  // The loading row is read BEFORE the list, never after: a lookup that answers between the two reads (the list read empty, then
+  // the answer lands and hides the loading row) was read as "finished with nothing" and the place given up as not offered while
+  // its answer sat on the page (CI, 2026-11-30: place_not_offered with the answer drawn). Read in this order, a lookup seen
+  // finished has its answer in the list read that follows.
+  for (let i = 0; i < 75; i++) {
     await page.waitForTimeout(200);
+    const finished = i >= 29 && !(await loading());
     list = (await opts().allInnerTexts().catch(() => [])).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
-    if (!list.length && i >= 29 && !(await loading())) break;
+    if (list.length || finished) break;
   }
   if (!list.length) return { ok: false, reason: "place_not_offered" };
   const m = matchPlace(list, value, country);
@@ -1321,4 +1326,4 @@ function holdsApproved(f, want, facts = {}) {
   if (key === "state") return !matchState([held], want).error;
   return false;
 }
-module.exports = { rowsOtherCountry, nationalOnly, digitsOf, resumeSetsOf, PLACEHOLDER_OPTION, isPlaceholderOption, driftedFills, isHoneypot, MARK_SIGNIN, heldNow, recheckFilled, holdsApproved, factsFrom, fillForm, matchOption, matchPlace, matchState, countryNames, phoneCountryMatch, factKey, factValue, answerFor, decide, labelCounts, labelKinds, norm, EXTRACT, STATE, DECLINE };
+module.exports = { fillPlace, rowsOtherCountry, nationalOnly, digitsOf, resumeSetsOf, PLACEHOLDER_OPTION, isPlaceholderOption, driftedFills, isHoneypot, MARK_SIGNIN, heldNow, recheckFilled, holdsApproved, factsFrom, fillForm, matchOption, matchPlace, matchState, countryNames, phoneCountryMatch, factKey, factValue, answerFor, decide, labelCounts, labelKinds, norm, EXTRACT, STATE, DECLINE };

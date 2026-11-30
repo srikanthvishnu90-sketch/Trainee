@@ -165,6 +165,38 @@ test("dry-run upload answers (the strict bench only, never production): Teamtail
   assert.equal(g.headers["access-control-allow-origin"], "https://job-boards.greenhouse.io");
 });
 
+// Lever's place lookup on a scripted page with a virtual clock (no browser, no wall-clock wait): the lookup answers more than 8 s
+// after the last keystroke, and lands in the worst place, just after a read of the list that found it empty. The driver waits for
+// it and picks the confirmed place; a lookup that finishes with nothing still ends as not offered.
+function scriptedLever({ answerAfterMs, answer }) {
+  const s = { now: 0, typedAt: null, value: "", answered: false, picked: "", reads: [] };
+  const due = () => s.typedAt !== null && s.now - s.typedAt >= answerAfterMs;
+  const rows = () => (s.answered && answer ? [answer] : []);
+  const page = {
+    waitForTimeout: async (ms) => { s.now += ms; },
+    locator: (q) => (/dropdown-results/.test(q)
+      ? { allInnerTexts: async () => { const r = rows(); s.reads.push(["list", s.now - s.typedAt, r.length]); if (due()) s.answered = true; return r; },
+          nth: (i) => ({ click: async () => { s.value = rows()[i]; s.picked = JSON.stringify({ name: rows()[i] }); } }) }
+      : { first: () => ({ fill: async (v) => { s.value = v; }, pressSequentially: async (v) => { s.value = v; s.typedAt = s.now; s.answered = false; } }) }),
+    evaluate: async (fn) => {
+      if (/dropdown-loading-results/.test(String(fn))) { s.reads.push(["loading", s.now - s.typedAt, !s.answered]); return !s.answered; }
+      return { text: s.value, picked: s.picked };
+    },
+  };
+  return { page, s };
+}
+test("Lever's place lookup that answers after 8 s, just after a read found the list empty, is waited for and the confirmed place chosen (virtual clock)", async () => {
+  const { fillPlace } = require("../workers/career-browser/ats-fill.cjs");
+  const { page, s } = scriptedLever({ answerAfterMs: 8200, answer: "Chicago, IL, USA" });
+  const r = await fillPlace(page, { q: 2 }, "Chicago, IL");
+  assert.deepEqual(r, { ok: true, held: "Chicago, IL, USA" }, JSON.stringify(s.reads.slice(-4)));
+  assert.ok(s.now - s.typedAt > 8000, `waited past 8 s for the answer (${s.now - s.typedAt} ms)`);
+  assert.ok(s.reads.some(([k, t, n]) => k === "list" && n === 0 && t >= 8200), "the answer landed just after a read of the list that found it empty");
+  const none = scriptedLever({ answerAfterMs: 8200, answer: null });
+  assert.deepEqual(await fillPlace(none.page, { q: 2 }, "Chicago, IL"), { ok: false, reason: "place_not_offered" }, "a lookup that finishes with nothing is still not offered");
+  assert.ok(none.s.now - none.s.typedAt < 15000, "and it ends when the lookup finishes, not at the 15 s cap");
+});
+
 test("the 99% reading names a Workday guest application the dry run cannot start", () => {
   const c = d072.classify({ provider: "workday", url: "https://slihrms.wd3.myworkdayjobs.com/careers/job/X/Y_R-1", result: "fail", reason: "no_application_form_found", workday_start_blocked: true, diag: { forms: 0, inputs: 0 } });
   assert.deepEqual(c, { outcome: "fail", cause: "dry_run_blocks_send:workday_application_start" });

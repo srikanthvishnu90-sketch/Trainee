@@ -355,7 +355,17 @@ const BOARD_NAMES: Record<string, string> = { greenhouse: "Greenhouse", lever: "
 const boardName = (jobId: string) => BOARD_NAMES[String(jobId).split(":")[0]] ?? "employer's";
 
 // ------------------------------------------------------------------------------------------------ the turn
-export interface ShortlistEntry { id: string | null; title: string; company: string | null; location: string | null; url: string | null }
+// SLOP-3 (S0100, S0006): `pay` is the posting's own pay field (null: the posting lists none) and `details` the start of its own
+// text, kept with the list so "what does the second one pay" / "tell me more about the first one" is answered from the posting.
+export interface ShortlistEntry { id: string | null; title: string; company: string | null; location: string | null; url: string | null; pay?: string | null; details?: string | null }
+const DETAILS_MAX = 280;
+const detailsOf = (text: unknown): string | null => {
+  const t = String(text ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  if (!t) return null;
+  if (t.length <= DETAILS_MAX) return t;
+  const cut = t.slice(0, DETAILS_MAX), end = cut.lastIndexOf(". ");
+  return end > 80 ? cut.slice(0, end + 1) : cut.replace(/\s+\S*$/, "") + "…";
+};
 // limits: the level, pay floor, employer, season and sponsorship the person stated (posting_constraints.ts); remoteOnly: they
 // asked for remote alone, not "this city or remote".
 // How many roles a search lists when the person names no count (D-072 files writers: the search plan's first batch says it).
@@ -719,7 +729,8 @@ export async function searchJudgeTurn(o: {
   // R10 (architect ruling 5): after "don't apply (yet)" no offer to apply follows the list.
   const noApply = /\b(?:don'?t|do not|never|not)\s+(?:\w+\s+){0,2}?apply/i.test(String(o.message ?? ""));
   if (!(listed.length && noApply)) lines.push(listed.length ? `Say "apply to these" to queue the ${listed.length === 1 ? "one" : listed.length} listed, or name one to tailor your resume for.` : "Widen the role or the place and I'll search again.");
-  const shortlist = listed.map((r) => ({ id: r.h.job_id, title: r.h.title, company: r.h.company || null, location: where(r.h) || null, url: r.h.url || null }));
+  const shortlist = listed.map((r) => ({ id: r.h.job_id, title: r.h.title, company: r.h.company || null, location: where(r.h) || null, url: r.h.url || null,
+    pay: (typeof r.h.pay === "string" && r.h.pay.trim()) || null, details: detailsOf(byId.get(r.h.job_id)?.description) }));
   const picked = rows.slice(0, 25).map((r) => ({ hit: r.h, posting: byId.get(r.h.job_id) ?? null, checked: { state: (linkOf.get(r.h.job_id) ?? "unchecked") as "live" | "unknown" | "unchecked", at: o.now }, submit: caps.get(r.h.job_id) ?? null }));
   return { reply: lines.join("\n"), status: account ? "judged" : "ranked", source, shortlist, accounting: account, modelCalled, picked, summary, blocker: "none",
     proof: { checked: lines[0], refreshed_at: null, result: summary, invented: "Every row is a posting read this turn.", applied: "Nothing was applied for.", freshness: liveFresh } };

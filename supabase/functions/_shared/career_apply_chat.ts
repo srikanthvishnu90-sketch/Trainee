@@ -21,7 +21,9 @@ import { sameCompany, type TrackedApp } from "./career_mail.ts";
 import { fitOf, scoringProfileFor } from "./career_search.ts";
 import { refusesSponsorship, sameEmployerName } from "./posting_constraints.ts";
 import { US_CITIES } from "./posting_place.ts";
-import { actShaped, applyClauseOf, applyMention, crisisOf, titleInFamilies, cancelOf, pauseOf, statementShaped, employerDistance, exclusionsOf, hedgeOf, type MassRead, namedCanon, nearEmployer, readMassAsk, restateOf, tidyWords } from "./career_messy_ask.ts";
+import { actShaped, applyClauseOf, applyMention, cancelOf, crisisOf, employerDistance, hedgeOf, nearEmployer, pauseOf, statementShaped, tidyWords } from "./career_ask_shape.ts";
+import { namedCanon } from "./career_named_canon.ts";
+import { exclusionsOf, type MassRead, readMassAsk, restateOf, titleInFamilies } from "./career_messy_ask.ts";
 // FEATURE 1 (2026-10-25): positions in the list, the listed postings checked on file, no resume on file, the server
 // prepare asked for the rows queued, and the coverage line (career_apply_from_chat.ts).
 import { contentOf, type GateResult, gateSummary } from "./career_apply_gate.ts";
@@ -568,6 +570,12 @@ const NOTHING_SENT = (company: string, prepares = true) => prepares
   ? `Nothing is sent and nothing is filled yet: I prepare it before you ask, from the facts you confirmed and a resume tailored to it; if the form asks something you haven't told me, I'll ask you here. The exact application goes to ${company} only when you approve it on the card that shows it exactly.`
   : `Nothing is sent and nothing is filled yet: it's in your queue to be prepared. The exact application goes to ${company} only when you approve it on the card that shows it exactly.`;
 
+// What a held-off ask gets (a hedge, a statement, a pause): never queued. A mass ask is said back with its matches and an offer
+// (career_messy_ask.ts, messyManyTurn); anything else is not this turn's.
+async function heldOff(o: ApplyChatDeps): Promise<ApplyChatResult | null> {
+  const r = messyAskFor({ message: o.typed ?? o.message, shortlist: o.shortlist });
+  return r?.hedge ? await messyManyTurn(o, r) : null;
+}
 const BARE_NUMBER = /^(?:please\s+)?apply\s+(?:me\s+)?(?:to|for)\s+(\d{1,2})(?:\s+please)?[.!]?$/i;
 export async function applyTurn(o: ApplyChatDeps): Promise<ApplyChatResult | null> {
   // Review of #901: a hedge ("im thinking about applying to ...", "i might apply to ...", "considering applying to every ...") is
@@ -588,8 +596,7 @@ export async function applyTurn(o: ApplyChatDeps): Promise<ApplyChatResult | nul
   // that opens with another verb ("tailor my resume for X and apply") is the planner's, not a hedge; and only its apply clause
   // is read for a statement ("I need visa sponsorship, remember that, and apply to ..." acts: the "I need" is the fact's).
   if (hedgeOf(o.message) || (o.typed && hedgeOf(o.typed)) || pauseOf(said0) || notAnAct(o.message) || (o.typed && statementShaped(applyClauseOf(shapeOf(o.typed))))) {
-    const r = messyAskFor({ message: o.typed ?? o.message, shortlist: o.shortlist });
-    return r?.hedge ? await messyManyTurn(o, r) : null;
+    return await heldOff(o);
   }
   // FEATURE E2E: a pasted posting link, or a role named by the company's possessive, read from the ATS on demand
   // (career_apply_link.ts); only with the link deps wired (agent-chat), otherwise as before.
@@ -790,7 +797,7 @@ const placeOk = (e: { location?: string | null; title?: string | null }, place: 
   return pat ? pat.test(String(e.location ?? "")) : lower(e.location).includes(p);
 };
 const compound = (r: MassRead) => r.sponsor || r.qualify || r.skipApplied || r.places.length > 1 || r.unread.length > 0 || r.kinds.length > 0 ||
-  r.skipEmployers.length > 0 || r.skipTitles.length > 0 || r.skipPlaces.length > 0 || r.also.length > 0;
+  r.skipEmployers.length > 0 || r.skipTitles.length > 0 || !!r.onlyTitles?.length || r.skipPlaces.length > 0 || r.also.length > 0;
 // Whether the message, read plainly, is not already in the words the clean reader takes (a typo, a short form, no punctuation).
 // The router's batch ask with a spelled count (router_core parseApplyAsk's grammar; a digit count is applyManyAsk's).
 const ROUTER_BATCH_ASK = /^apply (?:to|for) (?:twenty five|twentyfive|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty) .+? (?:roles|jobs|positions|openings)$/;
@@ -980,6 +987,7 @@ export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<App
   if (skipCos.length) await leave("you said to skip", (e) => skipCos.some((c) => sameEmployerName(e.company, c) || nearEmployer(c, e.company) === "same"))();
   // Round 4 of #901: the families the restatement names, left out by the same table (career_messy_ask.ts TITLE_FAMILIES).
   if (r.skipTitles.length) await leave(`${r.skipTitles.join(" or ")} in the title`, (e) => titleInFamilies(String(e.title ?? ""), r.skipTitles))();
+  if (r.onlyTitles?.length) await leave(`without ${r.onlyTitles.join(" or ")} in the title`, (e) => !titleInFamilies(String(e.title ?? ""), r.onlyTitles!))();
   if (r.skipPlaces.length) await leave(`in places you said to skip`, (e) => r.skipPlaces.some((p) => placeOk(e, p)))();
   if (r.skipApplied) {
     let apps: TrackedApp[];
@@ -992,23 +1000,24 @@ export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<App
   const noSp = out.find((x) => x.why.startsWith("say they do not sponsor"))?.es ?? [];
   const silent = r.sponsor ? (await Promise.all(cands.map(async (e) => raw.get(String(e.id ?? "")) ?? await recOf(e)))).filter((p) => !SPONSOR_MENTION.test(String(p?.description ?? ""))).length : 0;
   const skippedEs = out.find((x) => x.why.startsWith("you said to skip"))?.es ?? [];
-  const leftOut = [r.sponsor ? sponsorNote({ role: "", words: [], place: null, sponsor: true }, noSp, silent).trim() : "", skipNote(skippedEs, notMatched).trim(),
+  let leftOut = [r.sponsor ? sponsorNote({ role: "", words: [], place: null, sponsor: true }, noSp, silent).trim() : "", skipNote(skippedEs, notMatched).trim(),
     ...out.filter((x) => !x.why.startsWith("say they do not sponsor") && !x.why.startsWith("you said to skip")).map((x) => `Left out ${x.es.length} ${x.why}: ${listed(x.es.map(nameOf), 5)}.`)].filter(Boolean).join(" ");
   const where = r.places.map((p) => p.name).join(" or ");
   if (!cands.length) {
     const cant = r.unread.length ? ` I can't read ${r.unread.map((u) => `"${u}"`).join(" or ")} as a filter yet.` : "";
     return { reply: `${said}${cant} ${fromList ? `None of the ${threadList.length} on the list I showed fits that` : `I have no open ${r.role} on file${where ? ` in ${where}` : ""}`}${leftOut ? ` (${leftOut.replace(/\.$/, "")})` : ""}, so nothing was queued. Say "find <role> jobs in <place>" to look wider.`, status: "none", intent, queued: [], refused: [] };
   }
-  const plain = `apply to every ${r.role}${where && !fromList ? ` in ${where}` : ""}`;
+  // Round 5 (N1, N5): the ask to say back is whole and grammatical: "apply to all of them" on the list, "every <role>" singular.
+  const one = (x: string) => x.replace(/\b(roles|jobs|positions|postings|openings)\b/, (w) => w.replace(/s$/, "")).replace(/\binternships\b/, "internship");
+  const plain = r.list ? (r.n ? `apply to the first ${r.n} of them` : "apply to all of them") : `apply to every ${one(r.role)}${where && !fromList ? ` in ${where}` : ""}`;
   const found = `${fromList ? `${cands.length} of the ${threadList.length} on the list I showed fit` : `I found ${cands.length} open on file`}${r.n && cands.length < r.n ? `, not ${r.n}` : ""}.`;
   if (twoWays.length) {
     return { reply: `${said} ${twoWays.join(" and ")} could be either employer, so I haven't queued anything. ${found} ${shownList(cands)}. Which one should I leave out?`, status: "none", intent, queued: [], refused: [] };
   }
   // Review of #901: a name to skip that none of these postings' employers is near: nothing queued, one question.
-  if (unknownNames.length) {
-    const quoted = unknownNames.map((n) => `"${lower(n)}"`).join(" or ");
-    return { reply: `${said} None of ${fromList ? `the ${threadList.length} on the list I showed` : `the ${cands.length} I found`} is at an employer called ${quoted}, so I haven't queued anything rather than guess what to leave out. ${found} ${leftOut ? `${leftOut} ` : ""}${shownList(cands)}. Which employer should I leave out, or should I apply to all ${cands.length}?`, status: "none", intent, queued: [], refused: [] };
-  }
+  // Round 5 (N4): an employer to skip that none of these postings is at leaves nothing out: said, and the ask proceeds, as the
+  // clean path does. A slip equally near two employers still asks (above).
+  if (unknownNames.length) leftOut = `None of the matches is at ${unknownNames.map((n) => lower(n).replace(/\b\w/g, (c) => c.toUpperCase())).join(" or ")}.${leftOut ? ` ${leftOut}` : ""}`;
   // Review of #901: a hedge ("thinking about applying to 50 ..."): said back, the matches shown, an offer; nothing queued.
   if (r.hedge) {
     return { reply: `${said} ${found} ${leftOut ? `${leftOut} ` : ""}${shownList(cands)}. Nothing is queued. Want me to apply to these? Say "${r.n ? plain.replace(/^apply to every /, `apply to ${r.n} `) : plain}" and I'll queue them for your card.`, status: "none", intent, queued: [], refused: [] };
@@ -1047,11 +1056,12 @@ export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<App
   const rest = r.also.filter((a) => !/\btailor/.test(a) && !/\bcover\s*letters?\b/.test(a));
   if (rest.length) lines.push(`I haven't done "${rest.join("; ")}" in this message; send it on its own and I'll do it.`);
   const also = lines.length ? ` ${lines.join(" ")}` : "";
-  const res = (await applyManyTurn(o, { list: cands, missing: [], note: `${said} ${found} ${leftOut ? `${leftOut} ` : ""}`, ...(r.n ? { n: r.n } : {}) }))!;
+  // Round 5 (N3): entries from the thread's list were listed earlier; they are checked open again before they are queued.
+  const res = (await applyManyTurn(o, { list: cands, missing: [], note: `${said} ${found} ${leftOut ? `${leftOut} ` : ""}`, ...(r.n ? { n: r.n } : {}), ...(fromList ? { recheck: true } : {}) }))!;
   // A turn that stops before the queue (no resume on file, the pace unread) still says its reading first.
   return { ...res, reply: `${res.reply.startsWith(said) ? "" : `${said} `}${res.reply}${also}`.trim() };
 }
-export async function applyManyTurn(o: ApplyChatDeps, given?: { list: ShortlistEntry[]; missing: Missing[]; note: string; n?: number }): Promise<ApplyChatResult | null> {
+export async function applyManyTurn(o: ApplyChatDeps, given?: { list: ShortlistEntry[]; missing: Missing[]; note: string; n?: number; recheck?: boolean }): Promise<ApplyChatResult | null> {
   let ask: ManyAsk | null = given ? { kind: "all" } : applyManyAsk(o.message);
   if (!ask) return null;
   const intent = APPLY_QUEUE_INTENT;
@@ -1191,7 +1201,7 @@ export async function applyManyTurn(o: ApplyChatDeps, given?: { list: ShortlistE
   const listedPicks: Pick[] = slice.map((e) => ({ job_id: e.id ?? undefined, url: e.url ?? undefined, company: e.company ?? undefined, title: e.title ?? undefined, location: e.location ?? undefined }));
   // FEATURE 1: each listed posting by its record on file; a closed one, or one not found with no link, is refused by name.
   // (A searched ask's postings were just read open from the file: no second read per posting.)
-  const onFile = what || given ? { ok: listedPicks, refused: [] } : await checkListed(listedPicks, o.posting);
+  const onFile = what || (given && !given.recheck) ? { ok: listedPicks, refused: [] } : await checkListed(listedPicks, o.posting);
   const picks: Pick[] = onFile.ok;
   missing.push(...onFile.refused);
   let apps: TrackedApp[];

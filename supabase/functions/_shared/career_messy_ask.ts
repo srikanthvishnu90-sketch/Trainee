@@ -14,98 +14,9 @@
 // is named in the restatement.
 
 import { US_CITIES } from "./posting_place.ts";
-import { CareerIntel, CareerSafety } from "./router_core.career.js";
-
-// ------------------------------------------------------------------------------------------------ tidy: texting to words
-// Texting spellings of the words a mass-apply ask is read by. Only these, and single slips of the long words below.
-const FIX: Record<string, string> = {
-  aply: "apply", appy: "apply", aplly: "apply", apppy: "apply", applly: "apply", aplpy: "apply", apyl: "apply", appply: "apply", aplying: "applying", appying: "applying",
-  jbos: "jobs", jobz: "jobs", jbs: "jobs", johs: "jobs", jos: "jobs", joobs: "jobs", rols: "roles", roels: "roles", rolse: "roles", rolez: "roles", roless: "roles",
-  positons: "positions", postions: "positions", internshps: "internships", interships: "internships", internshis: "internships", intenrships: "internships",
-  internhsips: "internships", internshp: "internship", intership: "internship", internsips: "internships", intrnships: "internships",
-  analyts: "analyst", anaylst: "analyst", analist: "analyst", anlyst: "analyst", analsyt: "analyst", analyist: "analyst", analst: "analyst",
-  dta: "data", daat: "data", dat: "data",
-  sponser: "sponsor", sponsr: "sponsor", sposnor: "sponsor", sponsers: "sponsor", sponsership: "sponsorship", sponsorhip: "sponsorship", sponserhip: "sponsorship",
-  sponsorshp: "sponsorship", sponsership_: "sponsorship", viza: "visa", vsa: "visa",
-  remot: "remote", remtoe: "remote", remoet: "remote", remoter: "remote",
-  chicgo: "chicago", chcago: "chicago", chicaco: "chicago", chiacgo: "chicago", chicag: "chicago",
-  evry: "every", evey: "every", everyy: "every", erry: "every", alll: "all",
-  becuase: "because", becasue: "because", cuz: "because", thr: "the", teh: "the", da_: "the",
-  u: "you", ur: "your", pls: "please", plz: "please", pleas: "please", plese: "please",
-  dont: "don't", cant: "can't", wont: "won't", havent: "haven't", hvnt: "haven't", ive: "i've", im: "i'm", didnt: "didn't",
-  alredy: "already", alrdy: "already", alr: "already", aready: "already", allready: "already",
-  aplied: "applied", thinkin: "thinking", thinkng: "thinking", thnking: "thinking", considring: "considering", consdering: "considering", bout: "about", abt: "about", colud: "could", cuold: "could", wuld: "would", woudl: "would", explainign: "explaining", appled: "applied", applyed: "applied", appied: "applied",
-  qualfy: "qualify", qaulify: "qualify", qualifiy: "qualify", quallify: "qualify", qualifed: "qualified", eligable: "eligible",
-  sofware: "software", softwre: "software", sotware: "software", enginer: "engineer", engneer: "engineer", enigneer: "engineer", engieer: "engineer",
-  fronted: "frontend", frontned: "frontend", backned: "backend", developr: "developer", scientst: "scientist", sciene: "science", scince: "science",
-  maketing: "marketing", markting: "marketing", operatons: "operations", opertions: "operations", finanace: "finance",
-  exept: "except", excpet: "except", excep: "except", skp: "skip", startps: "startups", statups: "startups",
-  amazn: "amazon", gogle: "google", googel: "google",
-};
-// The long words a slip is corrected toward (one letter dropped, doubled, added, changed or two swapped), from 6 letters.
-const LONG = ["applying", "internship", "internships", "analyst", "analysts", "engineer", "engineering", "software", "sponsor", "sponsorship", "remote",
-  "chicago", "qualify", "qualified", "already", "applied", "frontend", "backend", "developer", "scientist", "science", "marketing", "operations",
-  "positions", "startups", "except", "excluding", "everything", "openings", "postings", "francisco", "seattle", "boston", "austin", "denver"];
-// Real words a slip must never turn into another word ("remove" is not "remote", "applies" is not "applied").
-const REAL = new Set(["remove", "removed", "applies", "supply", "engines", "analysis", "excerpt", "expect", "accept", "sponsors", "sponsored", "chicagos",
-  "postings", "posting", "already", "openings", "developers", "engineers", "scientists", "analysts", "seattles", "positive", "position"]);
-function slip(a: string, b: string): boolean {
-  if (a === b) return true;
-  const la = a.length, lb = b.length;
-  if (Math.abs(la - lb) > 1) return false;
-  let i = 0;
-  while (i < la && i < lb && a[i] === b[i]) i++;
-  if (la === lb) return a.slice(i + 1) === b.slice(i + 1) || (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
-  return la > lb ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
-}
-// Two slips in a word of 7 letters or more (an optimal-string-alignment distance of 2: "aanylst", "spnoser").
-function osa(a: string, b: string): number {
-  const d = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)));
-  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
-    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
-  }
-  return d[a.length][b.length];
-}
-// An employer the person typed, read against a posting's employer name: the same name (any case or suffix), or one slip in a
-// 4- or 5-letter name and up to two in a longer one ("amzon", "amazom" are Amazon). Never a different longer name.
-const coKey = (s: unknown) => String(s ?? "").toLowerCase().replace(/\(test\)/g, " ").replace(/\b(?:inc|llc|ltd|corp|corporation|co|company|plc|gmbh|services|technologies|labs?)\b\.?/g, " ").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
-export function nearEmployer(typed: string, company: unknown): "same" | "slip" | null {
-  const t = coKey(typed), c = coKey(company);
-  if (!t || !c) return null;
-  if (t === c || c.split(" ")[0] === t && t.length >= 3 || c.startsWith(`${t} `) && t.split(" ").length >= 2) return "same";
-  const tt = t.replace(/ /g, ""), first = c.split(" ")[0], whole = c.replace(/ /g, "");
-  if (tt.length < 4) return null;
-  const max = tt.length <= 5 ? 1 : 2;
-  return [first, whole].some((w) => w.length >= 4 && w[0] === tt[0] && osa(tt, w) <= max) ? "slip" : null;
-}
-// How many slips a typed name is from a posting's employer (0 the same name), or null when it is not near it.
-export function employerDistance(typed: string, company: unknown): number | null {
-  const near = nearEmployer(typed, company);
-  if (!near) return null;
-  if (near === "same") return 0;
-  const tt = coKey(typed).replace(/ /g, ""), c = coKey(company);
-  return Math.min(...[c.split(" ")[0], c.replace(/ /g, "")].filter((w) => w.length >= 4 && w[0] === tt[0]).map((w) => osa(tt, w)));
-}
-function fixWord(w: string): string {
-  if (FIX[w] !== undefined) return FIX[w];
-  if (w.length < 6 || REAL.has(w) || LONG.includes(w)) return w;
-  return LONG.find((v) => v[0] === w[0] && slip(w, v)) ?? (w.length >= 7 ? LONG.find((v) => v[0] === w[0] && v.length >= 7 && osa(w, v) <= 2) : undefined) ?? w;
-}
-// The message in plain words, lower case: emoji and stray punctuation gone, "&" / "+" / " n " as "and", "w/" as "with", the
-// texting spellings above fixed. Links are kept as they are.
-export function tidyWords(message: string): string {
-  let t = String(message ?? "").toLowerCase().replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, " ").replace(/[’`]/g, "'");
-  t = t.replace(/\bw\/o\b/g, " without ").replace(/\bw\/\s*/g, " with ").replace(/\s[&+]\s/g, " and ").replace(/(\d)\s*k\b/g, "$1k");
-  t = t.replace(/[!?…]+/g, " ").replace(/\.(?=\s|$)/g, " ").replace(/\s*;\s*/g, ", ").replace(/\s*,\s*/g, ", ").replace(/\s+/g, " ").trim();
-  return t.split(" ").map((tok) => {
-    const m = /^([a-z']+)(,?)$/.exec(tok);
-    if (!m) return tok;
-    // "e" for "be" only after a word that needs a verb ("can e", "should e"); "n" is "and" between words.
-    return `${fixWord(m[1])}${m[2]}`;
-  }).join(" ").replace(/\b(can|could|should|would|will|must|to|gotta|gonna|wanna)\s+e\b/g, "$1 be").replace(/(?<=\w) n (?=\w)/g, " and ")
-    .replace(/\bw (?=\w{3,})/g, "with ").replace(/\s+/g, " ").trim();
-}
+import { actShaped, APPLY_WORD, BOUNDARY, CANCEL, crisisOf, employerDistance, HEDGE, nearEmployer, NOT_A_COMMAND, PAUSE, QUESTIONISH, tidyWords } from "./career_ask_shape.ts";
+export { actShaped, applyClauseOf, applyMention, cancelOf, crisisOf, employerDistance, HEDGE, hedgeOf, nearEmployer, pauseOf, statementShaped, tidyWords, CANCEL, PAUSE } from "./career_ask_shape.ts";
+export { namedCanon } from "./career_named_canon.ts";
 
 // ------------------------------------------------------------------------------------------------ places
 // Places by the forms people type, to the key the apply turn searches by (career_apply_chat.ts placeTermsOf / placePattern)
@@ -148,6 +59,7 @@ export interface MassRead {
   skipEmployers: string[]; // "no amazon", "but not at google": left out by name
   skipApplied: boolean; // "skip the ones i applied to", "only new ones"
   skipTitles: string[]; // "no senior", "no contract roles": left out by their title's own words
+  onlyTitles?: string[]; // "entry level only": only the titles of these families are kept (round 5)
   skipPlaces: string[]; // "not in nyc", "no remote"
   kinds: string[]; // a kind of employer the postings can't tell ("startups", "big banks"): never queued on
   unread: string[]; // a criterion the postings can't check ("that pay well", "above 150k"): never queued on
@@ -188,7 +100,7 @@ export function titleInFamilies(title: string, keys: string[]): boolean {
 const KIND_SKIP = /^(?:big|small|large|huge|tiny|famous|unknown|startups?|start ups?|big tech|faang|maang|banks?|big banks|the big banks|agencies|staffing(?: agencies)?|recruiting firms|recruiters|crypto|defense|government|gov|consulting(?: firms)?|nonprofits?|non profits?|small companies|big companies|large companies|mlms?|f500|fortune 500)$/;
 const APPLIED_SKIP = /^(?:(?:the\s+)?(?:ones?|jobs?|roles?|places?|companies|those|any)?\s*(?:that\s+)?(?:i'?ve|i\s+have|i|we)?\s*(?:already\s+)?(?:applied(?:\s+(?:to|for|at))?|sent(?:\s+to)?)(?:\s+(?:before|already|yet))?|(?:already\s+)?applied(?:\s+ones?)?|dupes|duplicates|repeats|ones?\s+i\s+did)$/;
 // A limit word and what follows it, to the next comma, "but", a positive clause or the end.
-const EXCL_HEAD = /(?:^|,\s*|\s)(?:but\s+|and\s+)?(?:not\s+(?:at|in|from|for)\s+|not\s+|no\s+(?:more\s+)?|nothing\s+(?:at|from|in)\s+|none\s+(?:at|from|in)\s+|skip(?:ping)?\s+(?:(?:the\s+)?(?:ones?|jobs?|roles?|anything)\s+(?:at|from|in)\s+)?|except(?:\s+for)?\s+(?:(?:the\s+)?(?:ones?|jobs?|roles?|anything)\s+(?:at|from|in)\s+)?|excluding\s+|exclude\s+|without\s+|avoid(?:ing)?\s+|minus\s+|besides\s+|other\s+than\s+|apart\s+from\s+|ignore\s+|leave\s+out\s+|(?:do\s+not|don't)\s+(?:include|do|apply\s+(?:to|at)|want|send\s+(?:to|any\s+to))\s+(?:(?:the\s+)?(?:ones?|anything|jobs?|roles?)\s+(?:at|from|in)\s+)?|not\s+interested\s+in\s+)/;
+const EXCL_HEAD = /(?:^|,\s*|\s)(?:but\s+|and\s+|just\s+)?(?:anything\s+but\s+|aside\s+from\s+|that\s+(?:are\s+not|aren'?t|arent|is\s+not|isn'?t|isnt)\s+|nothing\s+(?:that'?s\s+|thats\s+)?(?=[a-z])|not\s+(?:at|in|from|for)\s+|not\s+|no\s+(?:more\s+)?|nothing\s+(?:at|from|in)\s+|none\s+(?:at|from|in)\s+|skip(?:ping)?\s+(?:(?:the\s+)?(?:ones?|jobs?|roles?|anything)\s+(?:at|from|in)\s+)?|except(?:\s+for)?\s+(?:(?:the\s+)?(?:ones?|jobs?|roles?|anything)\s+(?:at|from|in)\s+)?|excluding\s+|exclude\s+|without\s+|avoid(?:ing)?\s+|minus\s+|besides\s+|other\s+than\s+|apart\s+from\s+|ignore\s+|leave\s+out\s+|(?:do\s+not|don't)\s+(?:include|do|apply\s+(?:to|at)|want|send\s+(?:to|any\s+to))\s+(?:(?:the\s+)?(?:ones?|anything|jobs?|roles?)\s+(?:at|from|in)\s+)?|not\s+interested\s+in\s+)/;
 const CLAUSE_END = /\s*(?:,|\band\s+(?=skip|no\b|not\b|except|exclude|avoid|without)|\bbut\b|\bthat\b(?!'s)|\bwhich\b|\bwith\b|\bin\s+(?=\S)|\bnear\b|\baround\b|$)/;
 const NEVER_NAME = new Set(["the", "a", "an", "it", "them", "those", "these", "one", "ones", "way", "matter", "problem", "worries", "rush", "cap", "lie", "more", "pressure", "cover", "letter", "letters", "cover letters"]);
 const OTHER_ASK = /\s*(?:,\s*)?\b(?:and\s+then|then|and\s+also|also|plus|after\s+that|and)\s+(?=(?:tailor|write|draft|make|send\s+(?:me|a|an|my)\b|message|email|text|dm|reach\s+out|research|tell|remind|track|set\s+up|update|fix|show|give|prep|prepare|look\s+up|check|find\s+(?:me\s+)?(?:recruiters|people|contacts|alumni)|keep|deploy|move)\b)/;
@@ -197,70 +109,9 @@ const PLACE_PREP = /\b(?:in|near|around|based\s+in|within|out\s+of)\s+((?:the\s+
 
 // A judgement the postings can't check ("the sketchy ones", "no weird ones"): unread, asked, never an employer (review of #901).
 const VAGUE = /^(?:sketchy|shady|weird|bad|sus|suspicious|scammy|scams?|crappy|lame|low[- ]quality|boring|toxic|terrible|meh|questionable|random|spammy|fake|dodgy|cringe|mid|trash|garbage|bad\s+reviews?|low\s+paying|bad\s+pay|underpaid|cheap)$/;
-// A hedge (review of #901): "im thinking about applying to 50 ...", "considering applying to every ...", "i might apply ...":
-// said back and offered, never queued (G8, G6).
-export const HEDGE = /\b(?:i'?m|im|i\s+am|i\s+was|i'?ve\s+been|been|we'?re|we\s+are)\s+(?:thinking|considering|planning|debating|wondering|torn|tempted)\b|\bthinking\s+(?:about|of)\s+(?:applying|apply)|\bconsidering\s+(?:applying|apply)|\bplanning\s+(?:to|on)\s+(?:apply|applying)|\b(?:i|we)\s+(?:might|may|could)\s+(?:apply|applying)|\bmaybe\s+(?:i|we|i'?ll|ill|apply|applying)\b|\bwondering\s+(?:if|whether)\b|\bshould\s+i\b|\bnot\s+sure\b/;
-export const hedgeOf = (message: string) => HEDGE.test(tidyWords(message));
-// Architect decision (re-review of #901): an act-ask is IMPERATIVE-SHAPED, never a word list. After optional leading filler, the
-// first content word is an apply verb in its base form (apply, submit, send, or find/search ... and apply), with no first-person
-// subject or auxiliary before it. "can you apply ...", "pls aply ..." act; "im thinkin bout applying ...", "applying to 50 might
-// be good", "been meaning to apply", "i mite apply" are hedges or statements (said back and offered; nothing queued). HEDGE
-// stays as a second gate.
-// Round 3 of #901 (should-fix): a yes, "let's", "i want you to", "help me" and the person's own "i want to" lead an act, too;
-// so does a change of mind back on ("ok actually apply me to this: <link>"); a cancel ("actually don't") is cancelOf's first.
-// Filler and a label before the ask ("um", "hey trainee,", "one more thing:", "go ahead and") lead an act as well.
-const ACT_LEAD = /^(?:(?:ok(?:ay)?|k|actually|yes|yeah|yea|yep|yup|sure|pls|plz|please|lowkey|um+|uh+|hi|ngl|bro|bruh|hey\s+trainee|hey|yo|so|and|also|just|one\s+more\s+thing|qu+i+ck\s+question|go\s+ahead\s+and|go|now|rn|then|alright|aight|let'?s|can\s+(?:you|u)(?:\s+help\s+me)?|could\s+(?:you|u)(?:\s+help\s+me)?|would\s+(?:you|u)|will\s+(?:you|u)|(?:please\s+)?help\s+me|i\s+(?:want|need)\s+(?:you|u)\s+to|i'?d\s+like\s+(?:you|u)\s+to|i\s+would\s+like\s+(?:you|u)\s+to|i\s+want\s+to|i'?d\s+like\s+to|i\s+would\s+like\s+to|i\s+need\s+to)\b[\s,:]*)+/;
-const ACT_VERB = /^(?:mass[\s-]+)?(?:apply|submit|send|shoot|fire\s+off|find|search|look\s+(?:for|up)|get\s+me|grab|pull\s+up)\b(?!\s*(?:ing|ed)\b)/;
-// Whether the message mentions applying at all (so a statement about it is a hedge, not someone else's turn).
-const APPLY_WORD = /\b(?:apply|applying|submit(?:ting)?|send(?:ing)?\s+(?:out\s+)?(?:my\s+)?(?:apps|applications|resumes?))\b/;
-// A pasted link is the posting, never a word of the ask ("<link> apply for me" is "apply for me").
-const LINKS = /\bhttps?:\/\/\S+/gi;
-export function actShaped(message: string): boolean {
-  const t = tidyWords(String(message ?? "").replace(LINKS, " ")).replace(/^[^a-z0-9]+/, "");
-  return ACT_VERB.test(t.replace(ACT_LEAD, ""));
-}
-export const applyMention = (message: string) => APPLY_WORD.test(tidyWords(message));
-// A statement about applying, said by its first words: a first-person subject, an auxiliary or a hedge before anything else
-// ("im thinkin bout applying", "been meaning to apply", "i mite apply", "applying to 50 might be good").
-const STATEMENT_LEAD = /^(?:i|im|i'm|ive|i've|i'd|id|ill|i'll|me|my|we|we're|been|gonna|wanna|might|may|mite|should|would|could|maybe|applying|thinking|considering|planning|probably|prob|idk|not\s+sure|kinda|sorta|tempted)\b/;
-export function statementShaped(message: string): boolean {
-  const t = tidyWords(String(message ?? "").replace(LINKS, " ")).replace(/^[^a-z0-9]+/, "").replace(ACT_LEAD, "");
-  return APPLY_WORD.test(t) && STATEMENT_LEAD.test(t);
-}
-// The clause of a message that holds its first apply word, cut at a comma, a semicolon, an end mark or "and"/"then". A compound
-// message the planner splits ("I need visa sponsorship, remember that, and apply to the X role at Stripe") is a statement only
-// when its apply clause is one: a first-person fact in another clause is that clause's, never a hedge on the apply step.
-export function applyClauseOf(message: string): string {
-  const parts = tidyWords(message).split(/\s*(?:[,;.!?]+|\band\s+then\b|\bthen\b|\band\b)\s*/).filter(Boolean);
-  return parts.find((x) => APPLY_WORD.test(x)) ?? message;
-}
-// Round 4 of #901: a message with crisis words is never read as an apply ask and never said back. The core's two crisis screens
-// decide, as agent-chat/crisis.ts reads them (the handler answers such a turn with the core's own reply), and the forms people
-// type that the screens miss ("i wanna die", "kms").
-const CRISIS_WORDS = /\b(?:wann?a\s+die|want\s+to\s+die|kms|kill\s+my\s*self|end\s+my\s+life|end\s+it\s+all|unalive|suicid\w*|self[- ]?harm|hurt\s+my\s*self|(?:don'?t|do\s+not)\s+want\s+to\s+(?:live|be\s+alive|be\s+here\s+anymore)|better\s+off\s+dead|no\s+reason\s+to\s+live)\b/;
-export function crisisOf(message: string): boolean {
-  const text = String(message ?? "").replace(/[‘’ʼ]/g, "'");
-  if (CRISIS_WORDS.test(tidyWords(text)) || CRISIS_WORDS.test(text.toLowerCase())) return true;
-  try { const r = (CareerIntel as any)?.respondToRequest?.(text); if (r && r.action === "support" && /\b988\b/.test(String(r.text ?? ""))) return true; } catch { /* the other screen decides */ }
-  try { const d = (CareerSafety as any)?.distressResponse?.({ text, profileFacts: [] }); if (d && d.crisis === true) return true; } catch { /* not a crisis by code's rule */ }
-  return false;
-}
 const LIMIT_IN_PLACE = /\b(?:apart|except|without|leave|but|no|not|skip|minus|besides|other\s+than|ignore|avoid|excluding|exclude|ones?|stuff)\b/;
 // What a send verb is sent TO: a person is outreach (the networking or draft turn's), never an application (round 4 of #901).
 const PEOPLE = /\b(?:recruiters?|recruiting\s+team|hiring\s+(?:managers?|team)|managers?|people|persons?|contacts?|alumni|alumnae|alums?|founders?|ceos?|hr|talent\s+(?:team|acquisition)|connections?|(?:my\s+)?network|referrers?|someone|anyone|everyone|folks|friends?|mentors?)\b/;
-const BOUNDARY = /\b(?:don'?t|do\s+not|dont)\s+(?:do|actually|really)\b|\bjust\s+(?:explain\w*|asking|curious|wondering|thinking)\b|\brealistically\b|\bwhat\s+would\s+(?:that|it|this)\b|\bin\s+theory\b|\bhypothetical\w*\b/;
-// Round 3 of #901 (architect ruling 1): a cancel or a pause anywhere in the message is a boundary; nothing is queued.
-//   CANCEL: the ask is withdrawn: "..., nvm", "nah", "forget it", "cancel", "scratch that", "jk", "actually don't".
-//   PAUSE: the person wants to see first: "hold on", "wait", "lmk first", "not yet": the matches are shown with an offer.
-// A "don't" that starts a limit inside the ask ("don't include stripe") is an exclusion, not a cancel: only a "don't" that ends a
-// clause is one.
-export const CANCEL = /\b(?:nvm|nevermind|never\s+mind|nah|nope|forget\s+(?:it|that|about\s+it)|cancel(?:\s+(?:it|that))?|scratch\s+that|jk|just\s+kidding|(?:actually\s+)?(?:don'?t|do\s+not)(?=\s*(?:[.!,;]|$)))\b|\bactually\s+(?:don'?t|do\s+not)\b/;
-export const PAUSE = /\b(?:hold\s+(?:on|up|off)|wait(?:\s+(?:a\s+(?:sec|second|min|minute)|up))?|lmk\s+first|let\s+me\s+know\s+first|show\s+me\s+first|not\s+yet|before\s+you\s+(?:apply|send|submit))\b/;
-export const cancelOf = (message: string) => CANCEL.test(tidyWords(message));
-export const pauseOf = (message: string) => PAUSE.test(tidyWords(message));
-const QUESTIONISH = /^(?:how|what|where|when|why|which|should|is|are|am|do|does|did)\b/;
-const NOT_A_COMMAND = /\b(?:i|we)\s+(?:wouldn'?t|would\s+not|won'?t|shouldn'?t|don'?t|do\s+not|didn'?t|never)\s+(?:want\s+to\s+)?apply\b|\b(?:should|would)\s+(?:i|we)\b|\b(?:if|what\s+if|suppose|unless|whether|hypothetically)\b|\b(?:don'?t|do\s+not|never|stop)\s+(?:apply|applying|submit|send)\b/;
-
 const FILLER_TAIL = /(?:\s+(?:maybe|idk|probably|prob|i\s+guess|for\s+me|for\s+us|rn|pls|please|plz|asap|thx|thanks|ty|lol|lmao|fr|now|today|too|either|ok|okay|tho|though))+$/;
 function listOf(s: string): string[] {
   return s.replace(FILLER_TAIL, "").split(/\s*(?:,|\band\b|\bor\b|\bnor\b|\/|&)\s*/).map((x) => x.trim().replace(/^(?:the|any|at|from)\s+/, "").replace(FILLER_TAIL, "").replace(/\s+(?:ones?|jobs?|roles?|either|too|please)$/, "").trim()).filter(Boolean);
@@ -301,7 +152,9 @@ export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}
     const v = /\b(?:mass\s+)?(?:apply|applying)(?:\s+me|\s+for\s+me)?\s+(?:to|for)\s+(.+)$/.exec(t) ?? /\b(?:mass\s+)?(?:apply|applying)(?:\s+me)?(?:\s+(?:to|for|at))?\s+(.+)$|\b(?:send|shoot|fire|submit)\s+(?:out\s+)?(?:my\s+)?(?:apps|applications|resumes?)\s+(?:out\s+)?(?:to|for|at)\s+(.+)$/.exec(t);
     if (!v) return null;
     // "send my resume to every recruiter in chicago": sent to people, so outreach, never an apply ask (round 4 of #901).
-    if (v[2] && PEOPLE.test(v[2]) && !/\b(?:jobs?|roles?|positions?|postings?|openings?|internships?|listings?)\b/.test(v[2])) return null;
+    // Round 5: still outreach with a role noun after it ("to recruiters for data analyst jobs"); a title before a role noun
+    // ("every recruiter job") is the job, an application.
+    if (v[2] && new RegExp(`${PEOPLE.source}(?!\\s+(?:jobs?|roles?|positions?|postings?|openings?|internships?|listings?)\\b)`).test(v[2])) return null;
     const before = t.slice(0, v.index);
     if (/\b(?:don'?t|do\s+not|never|not|no)\s*$/.test(before)) return null;
     body = v[1] ?? v[2];
@@ -319,6 +172,17 @@ export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}
   let b = ` ${body.replace(new RegExp(PAUSE.source, "g"), " ").replace(/\s*,\s*(?=,|$)/g, "")} `;
   const cut = (re: RegExp) => { const m = re.exec(b); if (m) b = `${b.slice(0, m.index)} ${b.slice(m.index + m[0].length)}`.replace(/\s+/g, " "); return m; };
   // Sponsorship, a fit limit, and the "only new ones" form of skipping what they applied to.
+  // Round 5: "entry level only" / "only senior ones": only the titles of that family are kept (TITLE_FAMILIES).
+  const onlyTitles: string[] = [];
+  for (let g = 0; g < 3; g++) {
+    const om = /(?:^|\s|,)(?:only\s+((?:\S+\s+)?\S+?)(?:\s+(?:roles?|jobs?|positions?|ones?|titles?))?|((?:\S+\s+)?\S+?)(?:\s+(?:roles?|jobs?|positions?|ones?|titles?))?\s+only)(?=\s|,|$)/.exec(b);
+    if (!om) break;
+    const words = String(om[1] ?? om[2]).split(" ");
+    const fam = titleFamilyOf(words.join(" ")) ?? titleFamilyOf(words.at(-1)!);
+    if (!fam) break;
+    onlyTitles.push(fam);
+    b = `${b.slice(0, om.index)} ${b.slice(om.index + om[0].length)}`.replace(/\s+/g, " ");
+  }
   const sponsor = !!cut(/\s*,?\s*\b(?:(?:that|which|who|where)\s+(?:will\s+|can\s+|do\s+|does\s+|would\s+|actually\s+)?(?:offer\s+|offers\s+|provide\s+|provides\s+|give\s+)?)?(?:(?:with|w|offering|need|needs|needing|i\s+need|require|requiring)\s+(?:a\s+)?)?(?:visa\s+|h-?1-?b\s+|work\s+visa\s+)?(?:sponsor(?:s|ship|ing)?|h-?1-?bs?|visa(?:s)?\s+(?:friendly|ok))(?:\s+(?:visas?|h-?1-?bs?|available|ok|friendly|for\s+(?:me|visas?)|me))?\b/);
   const qualify = !!cut(/\s*,?\s*\b(?:(?:that|which|where)\s+)?(?:i\s*(?:'m|m|am)?\s+)?(?:(?:actually|would|could|can|might|really|even)\s+)?(?:qualify(?:\s+for)?|(?:am\s+|i'm\s+)?qualified\s+for|(?:am\s+|i'm\s+)?eligible(?:\s+for)?|i\s+(?:fit|match)|(?:fit|fits|match|matches|suit|suits)\s+me|(?:i'?m\s+)?(?:a\s+)?good\s+fit(?:\s+for)?(?:\s+me)?|i\s+(?:can|could)\s+(?:actually\s+)?(?:get|land))\b/);
   let skipApplied = !!cut(/\s*,?\s*\b(?:only\s+(?:the\s+)?new\s+ones|new\s+ones\s+only|(?:the\s+ones?\s+)?(?:that\s+)?i\s+(?:haven't|have\s+not|didn't|did\s+not|never)\s+(?:already\s+)?applied\s+(?:to|for)(?:\s+yet)?(?:\s+before)?)\b/);
@@ -382,7 +246,7 @@ export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}
     else if (!list) return null;
   }
   if (n === 0) return null;
-  if (list) return { n: n ?? null, role: "", places: [], sponsor, qualify, skipEmployers, skipApplied, skipTitles, skipPlaces: skipPlacesOut, kinds, unread, also, list: true, canon: "", ...(hedge ? { hedge: true } : {}) };
+  if (list) return { n: n ?? null, role: "", places: [], sponsor, qualify, skipEmployers, skipApplied, skipTitles, ...(onlyTitles.length ? { onlyTitles } : {}), skipPlaces: skipPlacesOut, kinds, unread, also, list: true, canon: "", ...(hedge ? { hedge: true } : {}) };
   // The places: after "in" / "near", and any known place said alone ("da jobs chi", "remote swe roles").
   const places: { key: string; name: string }[] = [];
   const unreadPlace: string[] = [];
@@ -401,7 +265,21 @@ export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}
       if (k) places.push(k);
       // A first place that holds a limit word ("chicago apart from the weird stuff") is a clause it can't read, never a place.
       else if (i === 0 && LIMIT_IN_PLACE.test(p)) unreadPlace.push(p);
-      else if (i === 0 && /^[a-z][a-z .'-]{1,30}$/.test(p) && !ROLE_NOUN.test(p)) places.push({ key: p, name: title(p) });
+      else if (i === 0) {
+        // Round 5 (N2): a known place followed by more words ("chicago because my family lives there") is that place, and the
+        // rest is unread; a short unknown name is searched by its own words; anything longer is unread, never dropped.
+        const w = p.split(" ");
+        let hit = false;
+        for (let k = Math.min(3, w.length - 1); k >= 1 && !hit; k--) {
+          const head = w.slice(0, k).join(" "), kp = placeOf(head) ?? (US_CITIES.has(head) ? { key: head, name: title(head) } : null);
+          if (kp) { places.push(kp); unreadPlace.push(w.slice(k).join(" ")); hit = true; }
+        }
+        if (!hit) {
+          // "austin, tx" and "washington, d.c." are one place said with its state.
+          if (/^[a-z][a-z .'-]{1,30}(?:,\s*(?:[a-z]{2}|d\.?c\.?))?$/.test(p) && w.length <= 3 && !ROLE_NOUN.test(p)) places.push({ key: p, name: title(p) });
+          else unreadPlace.push(p);
+        }
+      }
       else if (i > 0 && !/^(?:asap|pls|please|rn|now|thx|thanks|ty|lol|fr|tho|though|today|tmrw|tomorrow)$/.test(p)) unreadPlace.push(p);
     });
     rest = `${rest.slice(0, pm.index)} ${rest.slice(pm.index + pm[0].length)}`;
@@ -432,8 +310,9 @@ export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}
   if (!ROLE_NOUN.test(role)) role = `${role} roles`.trim();
   for (const p of unreadPlace) unread.push(p);
   const placeWords = places.filter((p) => p.key !== "remote").map((p) => p.key);
-  const canon = `apply to ${n ? n : "every"} ${places.some((p) => p.key === "remote") ? "remote " : ""}${role}${placeWords.length ? ` in ${placeWords.join(" or ")}` : ""}${sponsor ? " that sponsor" : ""}`;
-  return { n: n ?? null, role, places, sponsor, qualify, skipEmployers: [...new Set(skipEmployers)], skipApplied, skipTitles: [...new Set(skipTitles)], skipPlaces: [...new Set(skipPlacesOut)], kinds: [...new Set(kinds)], unread, also, list: false, canon, ...(hedge ? { hedge: true } : {}) };
+  const one = (x: string) => x.replace(/\b(roles|jobs|positions|postings|openings)\b/, (w) => w.replace(/s$/, "")).replace(/\binternships\b/, "internship");
+  const canon = `apply to ${n ? n : "every"} ${places.some((p) => p.key === "remote") ? "remote " : ""}${n ? role : one(role)}${placeWords.length ? ` in ${placeWords.join(" or ")}` : ""}${sponsor ? " that sponsor" : ""}`;
+  return { n: n ?? null, role, places, sponsor, qualify, ...(onlyTitles.length ? { onlyTitles: [...new Set(onlyTitles)] } : {}), skipEmployers: [...new Set(skipEmployers)], skipApplied, skipTitles: [...new Set(skipTitles)], skipPlaces: [...new Set(skipPlacesOut)], kinds: [...new Set(kinds)], unread, also, list: false, canon, ...(hedge ? { hedge: true } : {}) };
 }
 
 // ------------------------------------------------------------------------------------------------ the one line said back
@@ -444,6 +323,7 @@ export function exclusionsOf(r: MassRead): string[] {
   if (r.skipEmployers.length) out.push(and(r.skipEmployers));
   if (r.skipApplied) out.push("ones you already applied to");
   if (r.skipTitles.length) out.push(`${and(r.skipTitles)} titles`);
+  if (r.onlyTitles?.length) out.push(`anything not ${and(r.onlyTitles)} in the title`);
   if (r.skipPlaces.length) out.push(`anything ${r.skipPlaces.map((p) => p === "remote" ? "remote" : `in ${placeOf(p)?.name ?? title(p)}`).join(" or ")}`);
   if (r.kinds.length) out.push(and(r.kinds));
   return out;
@@ -466,36 +346,3 @@ export function restateOf(r: MassRead, o: { listSize?: number; factsAs?: string 
   return `${head}${limits ? ` ${limits}` : ""}${exc.length ? `, skipping ${and(exc)}` : ""}`;
 }
 
-// ------------------------------------------------------------------------------------------------ named roles, typed messy
-// "aply to the da role at lumen, the data science intern job at kite n the da intern role at orbit": each "<role> at <employer>"
-// in the plain shape the named-role reader takes ("apply to the Data Analyst role at Lumen and the Data Science Intern role at
-// Kite"), or null when any part of the message is not one. Names are capitalized only so that reader sees them as names; the
-// employer's postings on file decide what each one is, and nothing is queued without its card.
-const NAMED_PART = /^(?:the\s+|a\s+|that\s+)?(.+?)\s+(?:roles?|jobs?|positions?|openings?|postings?|internships?|rols|spots?)\s+at\s+([a-z0-9][a-z0-9&.'-]*(?:\s+[a-z0-9][a-z0-9&.'-]*){0,2})$/;
-export function namedCanon(message: string): string | null {
-  const raw = String(message ?? "");
-  if (!raw.trim() || raw.length > 1000 || /https?:\/\//i.test(raw) || /\?\s*\S/.test(raw.trim())) return null;
-  let t = tidyWords(raw);
-  if (BOUNDARY.test(t) || NOT_A_COMMAND.test(t)) return null;
-  for (let i = 0; i < 4; i++) {
-    const b = t;
-    t = t.replace(/^(?:ok(?:ay)?|so|then|yo|hey|hi|also|just|please|and)\b[,]?\s*/, "").replace(/^(?:can|could|would|will)\s+you\s+(?:please\s+)?/, "")
-      .replace(/[\s,]+(?:please|asap|rn|now|thx|thanks|ty|lol|fr|for me)$/, "").trim();
-    if (t === b) break;
-  }
-  const m = /^apply(?:\s+me)?\s+(?:to|for)\s+(.+)$/.exec(t);
-  if (!m) return null;
-  const parts = m[1].split(/\s*,\s*(?:and\s+)?|\s+and\s+(?=(?:the|a)\s)|\s+(?=the\s+\S+(?:\s+\S+){0,4}\s+(?:roles?|jobs?|positions?|internships?|rols)\s+at\s)/).map((x) => x.trim()).filter(Boolean);
-  const out: string[] = [];
-  for (const p of parts) {
-    const pm = NAMED_PART.exec(p.replace(/\s+(?:and|n)$/, ""));
-    if (!pm) return null;
-    let role = pm[1].replace(/\bda\b/, "data analyst").replace(/\bswe\b/, "software engineer").replace(/\b(analyst|engineer|scientist)s\b/, "$1").trim();
-    if (!role || /\b(?:all|every|top|\d+)\b/.test(role) || /^(?:the|a|an|that|this|it|any|some|those|these)$/.test(role)) return null;
-    role = title(role);
-    out.push(`the ${role} role at ${title(pm[2])}`);
-  }
-  if (!out.length) return null;
-  const canon = `apply to ${out.length > 2 ? `${out.slice(0, -1).join(", ")} and ${out.at(-1)}` : out.join(" and ")}`;
-  return canon.toLowerCase() === raw.trim().toLowerCase().replace(/[.!]+$/, "") ? null : canon;
-}

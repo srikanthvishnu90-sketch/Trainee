@@ -43,7 +43,8 @@ Deno.test("SLOP-6/1 (D-007): with no role named, Trainee's reading never assumes
   const systems: string[] = [];
   const r: any = await researchCompany({ company: "Brightwater Bank", role: null, question: "research brightwater bank for me", said: "ok so\nresearch brightwater bank for me", plan, deps: deps(ASSUMING, systems), now: NOW, facts: [] });
   assertNode.equal(r.status, "ok", JSON.stringify(r).slice(0, 400));
-  assertNode.equal(r.frame ?? null, null, "a reading that names the person's role is dropped");
+  // (architect ruling on #939: the reading stays when a company-only part of it survives; the part that assumes the role goes)
+  assertNode.ok(r.frame && !/role|analyst|finance team/i.test(r.frame.text) && /regional bank/.test(r.frame.text), JSON.stringify(r.frame));
   assertNode.ok(!/analyst role/.test(JSON.stringify(r)), "the assumed role is nowhere in the result");
   assertNode.ok(/never name, guess or assume a role/.test(systems[0]) && !/for this role/.test(systems[0]), "the draft asks for a reading of the company, not of a role");
   // The rule itself: the person's role, interview or plans in Trainee's words, unless they gave them; a page's quoted words are the page's.
@@ -155,7 +156,7 @@ Deno.test("SLOP-6 review 2: a role the person never typed (the tool's input) is 
   const said = "tell me about brightwater bank before my interview";
   const r: any = await researchCompany({ company: "Brightwater Bank", role: "Financial Analyst", question: said, said, plan, deps: deps(ASSUMING), now: NOW, facts: [] });
   assertNode.equal(r.role, null, "the model's role is not the person's");
-  assertNode.equal(r.frame ?? null, null, "so a reading that assumes it is dropped");
+  assertNode.ok(!r.frame || !/role|analyst/i.test(r.frame.text), "so a reading that assumes it keeps only its company part");
   assertNode.equal(r.ask, "role");
   const named: any = await researchCompany({ company: "Brightwater Bank", role: "Financial Analyst", question: said, said: `${said}, it's for the financial analyst job`, plan, deps: deps(ASSUMING), now: NOW, facts: [] });
   assertNode.equal(named.role, "Financial Analyst");
@@ -253,4 +254,20 @@ Deno.test("SLOP-6 re-review 5: an interview is read in its own clause; 'Do you m
   assertNode.equal(saidInterview("my friend has an interview there, I don't"), false);
   assertNode.equal(saidInterview("I don't have an interview yet"), false);
   assertNode.equal(researchFirst("Do you mean Brightwater Bank in New Jersey? It serves small businesses [1].", { found: true }), "Do you mean Brightwater Bank in New Jersey? It serves small businesses [1].");
+});
+
+// ---------------------------------------------------------------------------------------------- architect ruling on #939: the reading
+Deno.test("SLOP-6 ruling: a reading is kept as its company-only part, labelled with its source; with none, one line says so", async () => {
+  const said = "research brightwater bank for me";
+  const r: any = await researchCompany({ company: "Brightwater Bank", role: null, question: said, said, plan, deps: deps(ASSUMING), now: NOW, facts: [] });
+  const reply = await enforceCompanyReplySupported(`${BUSINESS[0].text} [1]`, r, { judge: testSupportJudge, ask: said });
+  const line = reply.split("\n").find((l) => /^My interpretation, not a sourced fact:/.test(l)) ?? "";
+  assertNode.ok(/regional bank/.test(line) && /\[1\]/.test(line) && !/role|analyst/i.test(line), reply);
+  assertNode.ok(!/none beyond the page facts/.test(reply));
+  // A reading that is all about the person leaves nothing of the company: no reading is made up; one line says there is none.
+  const all: any = await researchCompany({ company: "Brightwater Bank", role: null, question: said, said, plan, deps: deps("You'd start on the finance team building forecasts, since you're entry level."), now: NOW, facts: [] });
+  assertNode.equal(all.frame ?? null, null);
+  const none = await enforceCompanyReplySupported(`${BUSINESS[0].text} [1]`, all, { judge: testSupportJudge, ask: said });
+  assertNode.ok(none.includes("My reading: none beyond the page facts above."), none);
+  assertNode.ok(!/finance team building|entry level/.test(none), none);
 });

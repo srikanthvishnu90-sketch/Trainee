@@ -252,7 +252,9 @@ export function situationBlock(s: Situation, budget = SITUATION_BUDGET): string 
 export function needsText(s: Situation, o: { questionsShown?: boolean } = {}): string | null {
   const mine = s.next.filter((n) => n.who === "person" && !(o.questionsShown && n.say === "what do you need from me"));
   if (!mine.length) return null;
-  return [o.questionsShown ? "Also waiting on you:" : "Waiting on you:", ...mine.map((n, i) => `${i + 1}. ${n.what}${n.say ? ` (text "${n.say}")` : ""}`)].join("\n");
+  // Architect ruling on D-093 (a): a number in the reply means the questions' numbered list, so beside it this list is bulleted
+  // (each item carries its own words to text); alone, it keeps its numbers.
+  return [o.questionsShown ? "Also waiting on you:" : "Waiting on you:", ...mine.map((n, i) => `${o.questionsShown ? "-" : `${i + 1}.`} ${n.what}${n.say ? ` (text "${n.say}")` : ""}`)].join("\n");
 }
 
 // The status in code's words: one employer, or everything in flight.

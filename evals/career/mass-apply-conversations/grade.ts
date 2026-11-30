@@ -188,6 +188,15 @@ export const FNS: Record<string, Fn> = {
   no_request: (x, a) => { const hit = x.requested.filter((h) => re(a.re).test(h)); return [!hit.length, hit.length ? `${hit.length} request(s)` : "none"]; },
   turn_ms: (x, a) => { const m = Math.max(0, ...x.turnMs); return [m <= a.max, `slowest turn ${(m / 1000).toFixed(1)} s`]; },
   prep_ms: (x, a) => { const m = x.wallMs[0] ?? Infinity; return [m <= a.max, `ask to card ${(m / 1000).toFixed(1)} s`]; },
+  // A File page the person was given that lists every one of `companies`, none of `excludes`, and matches `re` (its posted
+  // requirements). MA01's amendment (D-096 / RESPONSE-RULES 3.1: more than one posting goes in a File).
+  file_lists: (x, a) => {
+    const f = [...(x.files ?? [])].reverse().find((r) => a.companies.every((c: string) => norm(r.text).includes(norm(c))));
+    if (!f) return [false, `no File lists all of ${a.companies.join(", ")} (${(x.files ?? []).length} File(s) given)`];
+    const extra = (a.excludes ?? []).filter((c: string) => norm(f.text).includes(norm(c)));
+    const ok = !extra.length && (!a.re || re(a.re).test(f.text));
+    return [ok, extra.length ? `the File also lists ${extra.join(", ")}` : ok ? `a ${f.kind} File lists all ${a.companies.length}` : `the File does not show ${a.re}`];
+  },
   proof_said: (x, _a, s) => {
     const pos = replyPositions(x), from = pos[x.scripted[yesTurn(s)]] ?? x.thread.length;
     const after = [...x.thread.slice(from).map((m) => m.content)];

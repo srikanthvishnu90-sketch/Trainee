@@ -41,7 +41,7 @@ import { supabaseMailStore } from "../../supabase/functions/_shared/career_mail_
 import { supabaseConfirmStore } from "../../supabase/functions/_shared/career_apply_confirm.ts";
 import { receiptText } from "../../supabase/functions/_shared/career_apply_receipts.ts";
 import { RAMP_KEY, RAMP_LINK, rampSite } from "../helpers/ramp_form.ts";
-import { questionLine } from "../helpers/one_question.ts";
+import { numberedQuestions, questionLine } from "../helpers/one_question.ts";
 
 const assert = (v: unknown, m?: string) => assertNode.ok(v, m);
 const eq = (a: unknown, b: unknown, m?: string) => assertNode.deepStrictEqual(a, b, m);
@@ -214,8 +214,42 @@ Deno.test({
           const fresh = qs[qs.length - 1];
           assert(fresh, `after preparing, either a card or the questions are queued for their channel: ${await q1(`select string_agg(outcome || ' ' || detail, ' | ') from public.career_apply_prepare_attempts`)} / ${await q1(`select string_agg(state || ' ' || outcome::text, ' | ') from public.career_apply_prepare_requests`)}`);
           assert(Date.parse(fresh.deliver_at) <= Date.now(), "due now, not after the 30-minute hold");
-          assert(!/Reply with each number/.test(fresh.text) && /(?:One question|Question 1 of \d+) only you can answer/.test(fresh.text), `one question in the text: ${fresh.text}`);
+          // Architect amendment (D-093, owner 2026-11-16, "All at once"): the pushed text carries the open questions together,
+          // numbered (at most PUSH_MAX, the database's bound on one push), and one reply answers them by number; a lone question
+          // keeps its own form. The midway status check is made before that reply. Was: one question per text, each next asked
+          // after the answer.
+          assert(!/Reply with each number/.test(fresh.text) && /(?:One question|Question 1 of \d+) only you can answer|\d+ questions only you can answer are holding up/.test(fresh.text), `one question message in the text: ${fresh.text}`);
           let text = fresh.text, r: Awaited<ReturnType<typeof say>>;
+          let prepAgain = false;
+          for (let m = 0; m < 6 && numberedQuestions(text).length; m++) {
+            if (!OWNER_RUN && m === 0) {
+              const st = await say("where's my application to ramp?");
+              eq(st.intent, "career_apply_status", st.reply);
+              assert(/Ramp \(Software Engineering Intern, Frontend\): waiting on your answer to \d+ questions?; say "what do you need from me"\. Nothing was sent\./.test(st.reply), st.reply);
+              assert(!/I have no application to ramp on record/i.test(st.reply), `not "no application" while it is being prepared: ${st.reply}`);
+              const shown = await say("what do you need from me");
+              eq(shown.resultStatus, "shown", shown.reply);
+              text = shown.reply;
+            }
+            const lines: string[] = [];
+            for (const [num, q] of numberedQuestions(text)) {
+              const a = (persona.answers as { match: string; value: string }[]).find((x) => new RegExp(x.match, "i").test(q));
+              if (!a) {
+                if (OWNER_RUN) { console.log(`DRY RUN: a question the persona file does not answer:\n${q}`); waitingOnThem = true; return; }
+                throw Error(`the TEST persona answers every question asked: ${q}\n${text}`);
+              }
+              lines.push(`${num} ${a.value}`);
+            }
+            lastAt = Date.now();
+            r = await say(lines.join("\n"));
+            assert(/^Saved\./.test(r.reply) && !/doesn't fit|does not fit|isn't one of/i.test(r.reply), r.reply);
+            assert(!/on your computer/.test(r.reply), `no promise the phone can't keep: ${r.reply}`);
+            if (/I'm preparing your application again now with these answers/.test(r.reply)) { prepAgain = true; break; }
+            assert(r.reply.includes("\nNext: "), `what is still open is asked after the answer: ${r.reply}`);
+            eq(await q1(`select count(*) from public.career_apply_prepared where user_id = '${PERSON}'`), "0", "no card while a question is open");
+            text = r.reply;
+          }
+          if (prepAgain) { await settle(); continue; }
           for (let n = 0; n < 30; n++) {
             const { q, value } = answerFrom(text);
             if (value === null) {

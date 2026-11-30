@@ -23,7 +23,7 @@ import { newMeter } from "./model_gateway.ts";
 import { type EventStore, recordEvent } from "./agent/timeline.ts";
 import { type AskStore, type ConfirmStore, planConfirmations } from "./career_apply_confirm.ts";
 import { receiptText } from "./career_apply_receipts.ts";
-import { type OpenQuestion, questionsText } from "./career_apply_questions.ts";
+import { type OpenQuestion, PUSH_MAX, questionsText } from "./career_apply_questions.ts";
 import { cancelsInterview, extractInvite, type InterviewRow, interviewDrafts, interviewRow, inviteBrief, inviteRef, MOVES_INTERVIEW, whenLine } from "./career_invite.ts";
 import type { DigestStore, InterviewStore } from "./career_brief_store.ts";
 import { buildDigest, DEFAULT_DIGEST, digestDue } from "./career_digest.ts";
@@ -620,7 +620,7 @@ export async function runQuestions(o: {
     if (!fresh.length || Math.max(...open.map((q) => Date.parse(q.created_at))) > o.now - QUESTIONS_SETTLE_MS) continue;
     const quiet = { quiet_start: fresh[0].quiet_start ?? DEFAULT_PREFS.quiet_start, quiet_end: fresh[0].quiet_end ?? DEFAULT_PREFS.quiet_end };
     if (quietAt(o.now, fresh[0].tz || "America/New_York", quiet)) continue;
-    const t = questionsText(fresh, open.length);
+    const t = questionsText(fresh, open.length, undefined, null, PUSH_MAX);
     if (!t) continue;
     try {
       if (await o.push(userId, t.take.map((q) => q.id), t.text)) pushed++;

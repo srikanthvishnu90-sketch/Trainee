@@ -13,7 +13,7 @@
 // Nothing here approves, queues or sends an application: the card does, on the person's own tap of its exact contents.
 import { withLinks } from "./application_review.ts";
 import { batchFor, batchSummaryText, CARD_HARD_LIMIT, cardFor } from "./career_apply_cards.ts";
-import { type OpenQuestion, questionsText } from "./career_apply_questions.ts";
+import { type OpenQuestion, PUSH_MAX, questionsText } from "./career_apply_questions.ts";
 import { type Rpc, type SandboxHost, withRetry } from "./cloud_runner.ts";
 import { preparedCardProblem } from "./career_prepared_card.ts";
 
@@ -416,7 +416,7 @@ export async function handlePrepareBridge(op: string, body: any, d: PrepareBridg
         let questions = 0;
         if (!card) {
           const open = await d.rpc("career_apply_prepare_request_questions", { p_id: id, p_lease: lease });
-          const t = Array.isArray(open) && open.length ? questionsText(open as OpenQuestion[], open.length) : null;
+          const t = Array.isArray(open) && open.length ? questionsText(open as OpenQuestion[], open.length, undefined, null, PUSH_MAX) : null;
           if (t && await d.rpc("career_apply_questions_push_requested_for", { p_user: user, p_request: id, p_ids: t.take.map((q) => q.id),
             p_text: t.text, p_now: new Date(now).toISOString() })) { questions = t.take.length; push = "questions"; }
         }

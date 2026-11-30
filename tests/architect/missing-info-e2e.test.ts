@@ -39,7 +39,7 @@ import { supabaseFileStore } from "../../supabase/functions/trainee-file/store.t
 import { type Picked, resultsFile, whatOf } from "../../supabase/functions/_shared/role_results.ts";
 import { searchTextOf } from "../../supabase/functions/_shared/posting_constraints.ts";
 import { phonePost, signedIn } from "./file-session-fakes.ts";
-import { questionLine } from "../helpers/one_question.ts";
+import { numberedQuestions, questionLine } from "../helpers/one_question.ts";
 import { cardOf, plain, refIn } from "../helpers/results_world.ts";
 
 const assert = (v: unknown, m?: string) => assertNode.ok(v, m);
@@ -220,11 +220,13 @@ Deno.test({
       const cardHtml = async (f: Form) => { const html = await listHtml(); return cardOf(html, refOf(html, f)); };
       const wantedKeys = async () => (await json(`select posting_key, state from public.career_apply_wanted where user_id = '${PERSON}' order by posting_key`)).map((w: any) => `${w.posting_key}:${w.state}`);
       const ONE = /(?:One question|Question 1 of \d+) only you can answer/g;
-      // The chat shows ONE question; the whole reply names just that one.
+      // Architect amendment (D-093, owner 2026-11-16, "All at once"): the chat shows ONE question message: a lone question, or
+      // every open question numbered in one message. Was: one question per message.
+      const ALL = /\d+ questions only you can answer are holding up your applications/g;
       const shownQuestion = async () => {
         const r = await say("what do you need from me");
         eq(r.resultStatus, "shown", r.reply);
-        eq((r.reply.match(ONE) ?? []).length, 1, `one question per message: ${r.reply}`);
+        eq((r.reply.match(ONE) ?? []).length + (r.reply.match(ALL) ?? []).length, 1, `one question message: ${r.reply}`);
         return { reply: r.reply, line: questionLine(r.reply) };
       };
 
@@ -264,25 +266,25 @@ Deno.test({
         eq(done.filter((d) => d.outcome === "asked").length, 3, JSON.stringify(done));
         eq((await openQs()).map((q: any) => q.key).sort(), ["fact:email", "fact:first_name", "fact:last_name"], "one shared question each, never one per role");
         const q1 = await shownQuestion();
-        assert(/First name|Last name|Email/.test(q1.line) && ["First name", "Last name", "Email"].filter((w) => q1.reply.includes(w)).length === 1, `only one of the three questions is on screen: ${q1.reply}`);
+        // Architect amendment (D-093, owner 2026-11-16, "All at once"): the three are asked in ONE numbered message, each once.
+        // Was: only one of the three on screen, one per message.
+        assert(/^3 questions only you can answer/.test(q1.reply) && ["First name", "Last name", "Email"].every((w) => q1.reply.split("\n").filter((l) => /^\d\. /.test(l) && l.includes(w)).length === 1), `the three questions, once each, in one message: ${q1.reply}`);
         // A password, a code, an ID number is never taken as an answer; the question stays open and is asked again.
         for (const bad of ["my password is hunter2!", "my SSN is 123-45-6789"]) {
           const r = await say(bad);
           assert(/Nothing was saved|Still open/.test(r.reply) && !r.reply.includes("hunter2") && !r.reply.includes("123-45-6789"), `refused, not echoed: ${r.reply}`);
         }
         eq((await openQs()).length, 3, "nothing was saved from a refused answer");
-        // Each question is answered as it comes, one per message, in whatever order they are asked.
+        // Architect amendment (D-093): all three answered in ONE reply, each by its number, in whatever order they were listed.
+        // Was: each answered as it came, one per message, the next shown alone after each.
         const answers: [RegExp, string][] = [[/First name/, "Alex"], [/Last name/, "Testcase"], [/Email/, "alex.testcase@example.test"]];
-        let shown = q1.reply, kicksBefore = kicks.length, last = "";
-        for (let n = 0; n < 3; n++) {
-          const line = questionLine(shown);
-          const hit = answers.find(([re]) => re.test(line));
-          assert(hit, `a question the person can answer: ${shown}`);
-          const r = await say(hit![1]);
-          assert(/Saved/.test(r.reply), r.reply);
-          last = r.reply;
-          if (n < 2) { assert(/\nNext: /.test(r.reply) && (r.reply.match(ONE) ?? []).length === 1, `the next question alone: ${r.reply}`); shown = r.reply; }
-        }
+        const kicksBefore = kicks.length;
+        const listed = numberedQuestions(q1.reply);
+        eq(listed.length, 3, q1.reply);
+        const reply = listed.map(([n, l]) => { const hit = answers.find(([re]) => re.test(l)); assert(hit, `a question the person can answer: ${l}`); return `${n} ${hit![1]}`; }).join("\n");
+        const r = await say(reply);
+        assert(/Saved/.test(r.reply), r.reply);
+        const last = r.reply;
         assert(!/\nNext: /.test(last), `nothing left to ask: ${last}`);
         assert(kicks.length > kicksBefore, `the last answer started preparing again: ${last}`);
         assert(/preparing your application again now/i.test(last), last);
@@ -319,36 +321,30 @@ Deno.test({
         const own = all.filter((q: any) => q.key.startsWith("job:"));
         eq(own.map((q: any) => [q.label, q.company]), [[WHY, GLOBEX.company]], "the employer's own question is bound to that employer alone");
         assert(!all.some((q: any) => /Social Security/i.test(q.label)), "an ID number is never a stored question");
-        // By chat, in whatever order they come, one per message: the phone and sponsorship are answered (wrong or sensitive answers
-        // refused, the question stays); work authorization and Globex's own question are left for later ("skip": they stay open).
+        // Architect amendment (D-093): all four askable questions are in ONE numbered message; the phone and sponsorship are
+        // answered by their numbers (wrong or sensitive answers refused, the question stays); work authorization and Globex's
+        // own question are simply not answered, so they stay open. Was: one per message, the other two passed with "skip".
         let now = (await shownQuestion()).reply;
         const done = new Set<string>();
-        for (let n = 0; n < 8 && done.size < 2; n++) {
-          const line = questionLine(now);
-          if (/Phone/i.test(line)) {
-            for (const bad of ["my password is hunter2!", "my SSN is 123-45-6789", "the verification code is 482913"]) {
-              const r = await say(bad);
-              assert(/Nothing was saved|Still open/.test(r.reply) && !/hunter2|123-45-6789|482913/.test(r.reply), `refused, not echoed: ${r.reply}`);
-            }
-            eq((await json(`select 1 x from public.career_apply_questions where user_id = '${PERSON}' and state = 'answered' and label = 'Phone'`)).length, 0, "no phone saved from a refused answer");
-            now = (await say("312-555-0142")).reply;
-            assert(/Saved/.test(now), now);
-            done.add("phone");
-          } else if (line.includes(SPONSOR)) {
-            const maybe = await say("maybe");
-            assert(/Nothing was saved|Still open/.test(maybe.reply) && /yes or a no|one of/i.test(maybe.reply), `never guessed: ${maybe.reply}`);
-            now = (await say("no")).reply;
-            assert(/Saved/.test(now), now);
-            done.add("sponsorship");
-          } else {
-            const skipped = await say("skip");
-            eq(skipped.resultStatus, "answered_next", skipped.reply);
-            assert(/Left for later/.test(skipped.reply), skipped.reply);
-            now = skipped.reply;
-          }
-          if (/\nNext: /.test(now)) eq((now.match(ONE) ?? []).length, 1, `one question per message: ${now}`);
-          else if (done.size < 2) now = (await shownQuestion()).reply;
+        const numberOf = (text: string, re: RegExp) => numberedQuestions(text).find(([, l]) => re.test(l))?.[0];
+        assert(numberOf(now, /Phone/i) && numberOf(now, new RegExp(SPONSOR.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))), `phone and sponsorship are both in the one message: ${now}`);
+        for (const bad of ["my password is hunter2!", "my SSN is 123-45-6789", "the verification code is 482913"]) {
+          const r = await say(bad);
+          assert(/Nothing was saved|Still open/.test(r.reply) && !/hunter2|123-45-6789|482913/.test(r.reply), `refused, not echoed: ${r.reply}`);
         }
+        eq((await json(`select 1 x from public.career_apply_questions where user_id = '${PERSON}' and state = 'answered' and label = 'Phone'`)).length, 0, "no phone saved from a refused answer");
+        now = (await say(`${numberOf(now, /Phone/i)} 312-555-0142`)).reply;
+        assert(/Saved/.test(now), now);
+        done.add("phone");
+        // What is still open is shown again, numbered afresh: the sponsorship number is read from that newest list.
+        const sn = numberOf(now, new RegExp(SPONSOR.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+        assert(sn, `sponsorship still asked: ${now}`);
+        const maybe = await say(`${sn} maybe`);
+        assert(/Nothing was saved|Still open/.test(maybe.reply) && /yes or a no|one of/i.test(maybe.reply), `never guessed: ${maybe.reply}`);
+        now = (await say(`${sn} no`)).reply;
+        assert(/Saved/.test(now), now);
+        done.add("sponsorship");
+        eq((await openQs()).map((q: any) => q.label).sort(), [AUTH, WHY].sort(), "the two not answered stay open");
         eq([...done].sort(), ["phone", "sponsorship"]);
         await nothingSent("phone and sponsorship answered");
       });

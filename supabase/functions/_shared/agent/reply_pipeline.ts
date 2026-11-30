@@ -33,6 +33,7 @@ export interface EvidenceUnit { id: string; kind: EvidenceKind; text: string; ho
 export const evidenceTurn = (l: Ledger | null) => !!l && l.units.some((u) => (u.kind === "page" || u.kind === "chat") && u.source !== "an earlier reply in this chat");
 export class Ledger {
   units: EvidenceUnit[] = [];
+  savedDrafts: string[] = [];
   // The turn's clock (PROCESS rule 6): a year in a posting's title names the role only when it is this year or later.
   constructor(readonly now: number = Date.now()) {}
   add(kind: EvidenceKind, text: string, meta: { host?: string | null; url?: string | null; source?: string; places?: string[]; owner?: string | null; named?: string[]; posting?: boolean; dated?: string[]; empty?: boolean; uses?: boolean } = {}): string {
@@ -82,6 +83,14 @@ export class Ledger {
       const dl = [p?.deadline, p?.closes, p?.close_date].find((x) => typeof x === "string" && x.trim());
       const st = typeof p?.state === "string" ? p.state : null;
       if (st || dl) ids.push(this.add("chat", `${who}: the posting is ${st ?? "listed"}${dl ? `; it closes ${dl}` : ""}.`, { url, source: name, owner: company, named, posting: true, dated }));
+    }
+    // (R14, S3 sitting on 2f938b2cf, H022/H034: "Saved: \"I know SQL, Excel and Tableau\" and \"Did 2 years of reporting.\"" rested
+    // on no unit and was dropped every time, leaving its "Is that right?" behind. What add_profile_fact saved this turn is code's own
+    // record: one unit holds every draft saved so far this turn, in their words, with its state from the tool (D-024))
+    const saved = o.fact && typeof o.fact === "object" ? o.fact : null;
+    if (saved && typeof saved.text === "string" && saved.text.trim() && saved.status === "draft") {
+      this.savedDrafts.push(saved.text.trim());
+      ids.push(this.add("chat", `Saved this turn as ${this.savedDrafts.length > 1 ? "drafts" : "a draft"} in their own words, not usable until they confirm ${this.savedDrafts.length > 1 ? "them" : "it"}: ${this.savedDrafts.map((x) => `"${x.replace(/"/g, "'")}"`).join(" and ")}.`, { source: name, owner: null }));
     }
     // (S3 r12, architect ruling: an empty search states what it searched, so "0 nurse postings near Columbus" rests on it, and its
     // suggestions are units of their own kind)
@@ -272,7 +281,9 @@ export function unitNames(u: EvidenceUnit, weak = false): string[] {
     // (a single word that opens a sentence is often an ordinary word, "Registered nurses…", so it names no one; a run of two
     // or more, or a capitalised word inside a sentence, does)
     const start = /(?:^|[.!?:]\s+)$/.test(text.slice(0, m.index!));
-    const words = m[0].replace(/[.'’]+$/, "").split(/\s+/).filter((w) => !NOT_NAME.test(w.replace(/[.'’s]+$/, "")) && !NOT_NAME.test(w) && !PLACE.test(w));
+    // (R14, S3 sitting on 2f938b2cf, H022: "titles where I'd expect SQL … to be relevant" read "I'd" as an employer, carried it, and
+    // dropped every later sentence as "no cited unit is about I'd"; a first-person contraction names no one)
+    const words = m[0].replace(/[.'’]+$/, "").split(/\s+/).filter((w) => !NOT_NAME.test(w.replace(/[.'’s]+$/, "")) && !NOT_NAME.test(w) && !PLACE.test(w) && !/^I['’](?:d|m|ve|ll|s)$/i.test(w));
     // (with `weak`, an opening single word counts when what follows reads as an organisation's: "Citadel interns must…",
     // "Acme pays…", "Stripe's…"; "Registered nurses…" does not)
     // (round 7: an adverb or an appositive may sit between the name and its verb, "X typically requires", "X, a hedge fund,
@@ -313,7 +324,7 @@ const INDEFINITE = /^(?:nothing|nobody|none|noone|no-one|neither|either|everythi
 // "Also, interns…" are not)
 // R13 (dev H022: "Is that right?" after the facts it saved, asked to the judge as a claim and dropped): a bare confirmation question
 // states nothing; only these words, nothing else in the sentence.
-const CONFIRM_Q = /^(?:(?:is|does|did|was)\s+(?:that|this|it|all\s+(?:of\s+)?that)\s+(?:still\s+)?(?:sound\s+|look\s+|seem\s+)?(?:right|correct|accurate|ok|okay|good)|(?:sound|look)s?\s+(?:right|good|ok|okay)|right|correct|ok|okay|did\s+i\s+get\s+(?:that|it|this)\s+right|have\s+i\s+got\s+(?:that|it|this)\s+right)\s*\?$/iu;
+const CONFIRM_Q = /^(?:(?:are|were)\s+(?:both|those|these|they|all\s+(?:of\s+)?(?:those|these|them))(?:\s+(?:of\s+(?:those|them|these)))?\s+(?:still\s+)?(?:right|correct|accurate)|(?:is|does|did|was)\s+(?:that|this|it|all\s+(?:of\s+)?that)\s+(?:still\s+)?(?:sound\s+|look\s+|seem\s+)?(?:right|correct|accurate|ok|okay|good)|(?:sound|look)s?\s+(?:right|good|ok|okay)|right|correct|ok|okay|did\s+i\s+get\s+(?:that|it|this)\s+right|have\s+i\s+got\s+(?:that|it|this)\s+right)\s*\?$/iu;
 const PURPOSE_LEAD = /^to\s+[\p{L}' -]{2,60},\s+(?=\p{L})/iu;
 const LIST_LEAD = /^(?:(?:next|then|first|second|third|after\s+that|finally|also|and|last)[,:]?\s+)+/iu;
 export const instructionShape = (t: string) => {
@@ -666,6 +677,9 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
     // (S3 r12i, review of ad294137c: an outcome said of them in other words, "you heard back", "you got the job", "you're a finalist",
     // "you're moving to the final round", "they reached out to you", "you applied"; strictly additive: it only ever refuses a sentence)
     if (/\p{L}/u.test(text) && !own.has(text) && aboutThem(text) && OUTCOME_THEM.test(notYet(text)) && !/\?\s*["'”’)]*\s*$/.test(text)) { fail(a, b, text, "it states an outcome for the person, which nothing this turn holds"); return carryPast(text); }
+    // (R14: what add_profile_fact saved is a draft until their yes, D-024; a sentence that says a just-saved fact is confirmed or usable
+    // is refused in code, whatever unit it cites)
+    if (/^\W*(?:saved|i(?:['’]ve|\s+have)?\s+saved|noted|recorded)(?![\p{L}])/iu.test(text) && /(?<![\p{L}])(?:confirmed|verified|usable|ready to use|on file as confirmed)(?![\p{L}])/iu.test(text) && !/(?<![\p{L}])(?:not|until|unless|once|after|awaiting|before)(?![\p{L}])/iu.test(text)) { fail(a, b, text, "it says a fact saved as a draft this turn is confirmed"); return carryPast(text); }
     if (!/\p{L}/u.test(text) || own.has(text) || noClaim(text) || personQuestion(text, allowed) || countedQuestion(text) || CONFIRM_Q.test(text.trim())) return carryPast(text);
     if (rec(text) === true) return carryPast(text);
     // The record's verdict comes before the plain-sentence rule: a sentence about the record that the record contradicts fails.
@@ -848,6 +862,15 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
     if (off && /\p{L}/u.test(keptText.replace(/https?:\/\/\S+/g, ""))) { failures.push({ sentence: x, reason: `"${off}" counts items this reply no longer shows` }); bad.add(key); }
   }));
   lines.forEach((l, a) => l.forEach((x, b) => { if (LIST_MARK.test(x) && (b + 1 >= l.length || bad.has(`${a}:${b + 1}`) || LIST_MARK.test(l[b + 1] ?? ""))) bad.add(`${a}:${b}`); }));
+  // (R14, S3 sitting on 2f938b2cf, H022 and H034: "Is that right?" stood after "Saved: you know SQL, …" was dropped, and opened the
+  // reply. A bare confirmation question confirms the sentence written just before it: when that sentence is dropped, or there is
+  // none, the question goes too; it is never sent on its own)
+  const pieceKeys = lines.flatMap((l, a) => l.map((x, b) => ({ key: `${a}:${b}`, x }))).filter((p) => p.x && /\p{L}/u.test(p.x.replace(/https?:\/\/\S+/g, "")));
+  pieceKeys.forEach((p, k) => {
+    if (bad.has(p.key) || !CONFIRM_Q.test(p.x.trim())) return;
+    const prev = pieceKeys[k - 1];
+    if (!prev || bad.has(prev.key)) { failures.push({ sentence: p.x, reason: "it asks them to confirm a sentence this reply no longer shows" }); bad.add(p.key); }
+  });
   const text = lines.map((l, a) => l.filter((x, b) => x && !bad.has(`${a}:${b}`)).join(" ")).join("\n").replace(/\n{3,}/g, "\n\n").trim();
   const cites: string[] = [], citeOf: [string, string[]][] = [];
   lines.forEach((l, a) => l.forEach((x, b) => { if (x && !bad.has(`${a}:${b}`)) { kept.push(x); citeOf.push([x, citeAt.get(`${a}:${b}`) ?? []]); for (const id of citeAt.get(`${a}:${b}`) ?? []) if (!cites.includes(id)) cites.push(id); } }));
@@ -988,6 +1011,9 @@ export async function runReplyPipeline(draft: string, ledger: Ledger, o: { judge
   // Live-12 review (item 3; D-024, D-060): the tags go, the sources stay: each kept sentence's cited unit's link, on its own line, once.
   const links = [...new Set(cites.map((id) => ledger.get(id)?.url).filter((u): u is string => !!u))].filter((u) => !text.includes(u));
   if (links.length && !fallback) text = `${text}\n${links.join("\n")}`;
+  // (R14, S3 sitting on 2f938b2cf, H034: two kept sentences each carried the label, "General career knowledge, not postings: …
+  // General career knowledge, not postings: …"; the label is said once, and a later sentence keeps its content only)
+  { let seen = false; text = text.replace(/General career knowledge, not postings:\s*(\S)/g, (m, c: string) => { if (!seen) { seen = true; return m; } return c.toUpperCase(); }); }
   return { text: stripTags(text).trim(), repaired, dropped, calls, fallback, judgeCalls, judgeClaims, judgeCapped };
 }
 // The employers a tool named this turn (posting owners; never a line carried from an earlier reply).

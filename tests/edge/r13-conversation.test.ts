@@ -230,7 +230,16 @@ Deno.test("R13 C4: an instruction layer A places in one unit is judged as advice
 Deno.test("R13 H022: a bare confirmation question states nothing; an imperative after its purpose is advice, judged as advice", async () => {
   const l = new Ledger(); l.add("chat", "The search (search_jobs) for \"data analyst\" returned 0 postings.");
   const no = async (cs: unknown[]) => cs.map(() => "no" as const);
-  for (const t of ["Is that right?", "Does that sound right?", "Did I get that right?"]) ok(!(await verifyTagged(t, l, { judge: no, ask: "x" })).failures.length, t);
+  // (R14, coordinator ruling 2026-11-30: a confirmation question confirms the sentence before it; it stands only while that sentence
+  // stands, and is never sent alone. The question itself still states nothing the judge is asked about)
+  for (const q of ["Is that right?", "Does that sound right?", "Did I get that right?", "Are both right?"]) {
+    const v = await verifyTagged(`I found 0 postings for "data analyst" [E1]. ${q}`, l, { judge: yes, ask: "x" });
+    ok(!v.failures.length && v.text.endsWith(q), `${q}: ${JSON.stringify(v)}`);
+    const alone = await verifyTagged(q, l, { judge: yes, ask: "x" });
+    ok(alone.failures.length && !alone.text, `alone, ${q} goes: ${JSON.stringify(alone)}`);
+    const orphan = await verifyTagged(`Saved: you know Python. ${q}`, l, { judge: no, ask: "x" });
+    ok(!orphan.text.includes(q), `after its sentence is dropped, ${q} goes: ${JSON.stringify(orphan.text)}`);
+  }
   ok((await verifyTagged("Is that right that Stripe pays $90?", l, { judge: yes, ask: "x" })).failures.length);
   const w = "To watch for openings, say \"watch data analyst roles in [your city]\".";
   ok(!(await verifyTagged(w, l, { judge: yes, ask: "x" })).failures.length);
@@ -248,4 +257,23 @@ Deno.test("R13 (review of #891): a question carrying their application status or
   const l = new Ledger(); l.add("chat", "PayPal, Software Engineer Intern (Chicago, IL): requires U.S. work authorization without sponsorship", { owner: "PayPal" });
   for (const q of ["Can you work in the U.S. without sponsorship?", "Can you legally work in the U.S. without sponsorship, as the PayPal posting requires?"])
     ok(!(await verifyTagged(q, l, { judge: yes, ask: "what do you need from me to apply to paypal?" })).failures.length, q);
+});
+
+// ------------------------------------------------------------------------------------------------ R14 (S3 sitting on 2f938b2cf)
+Deno.test("R14: what add_profile_fact saved this turn is a unit; \"Saved: …\" stands on it, never as confirmed; \"I'd\" is no employer", async () => {
+  const l = new Ledger();
+  l.fromToolResult("add_profile_fact", { fact: { id: "F-001", text: "I know SQL, Excel and Tableau", status: "draft", needs_confirmation: true } });
+  l.fromToolResult("add_profile_fact", { fact: { id: "F-002", text: "Did 2 years of reporting", status: "draft", needs_confirmation: true } });
+  l.fromToolResult("search_jobs", { postings: [], searched: "data analyst" });
+  const said = ["I know SQL, Excel and Tableau and did 2 years of reporting"];
+  const t = "Saved: \"I know SQL, Excel and Tableau\" and \"Did 2 years of reporting.\" Is that right?";
+  const v = await verifyTagged(t, l, { judge: yes, ask: "which of my skills match a data analyst role?", said });
+  ok(!v.failures.length && v.text.includes("Is that right?"), JSON.stringify(v));
+  for (const bad of ["Saved and confirmed: \"I know SQL, Excel and Tableau\".", "Saved: \"I know Python\". Is that right?"]) {
+    const w = await verifyTagged(bad, l, { judge: yes, ask: "x", said });
+    ok(w.failures.length && !/Python|confirmed|Is that right/.test(w.text), `${bad} => ${w.text}`);
+  }
+  const s = new Ledger(); s.add("chat", "The search (search_jobs) for \"reporting analyst\" returned 0 postings.");
+  const d = await verifyTagged("I found 0 postings [E1]. I'd widen it to data analyst, titles where I'd expect SQL work to be relevant. You can also name employers to look at.", s, { judge: yes, ask: "x", said: ["I know SQL"] });
+  ok(!d.failures.some((f) => /about I'd/.test(f.reason)), JSON.stringify(d.failures));
 });

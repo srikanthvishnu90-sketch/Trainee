@@ -133,6 +133,8 @@ fi
 # 20261019020000_site_capture.sql is main's landing-page capture, already live (WO-081): its mark skips it there. Trunk's
 # channel delivery moved to 20261019020001 so the two never share a version.
 # 20261110120000 (release item 2): the VM drives Personio and Breezy by exact host. Rollback: supabase/rollbacks/20261110120000_career_apply_vm_boards.down.sql.
+# 20261129130000 (D-108): the VM's found questions gathered per batch (a table, the trigger body, two functions).
+# Rollback: supabase/rollbacks/20261129130000_career_apply_reprepare_gather.down.sql.
 # 20261112160000 (D-072 item 4, round 2): the hand-off's re-check and yes on the apply rows; a hand-off row leaves the queue only
 # through career_apply_vm_claim_handoff (the guard trigger). Rollback: supabase/rollbacks/20261112160000_career_apply_handoff_recheck.down.sql.
 # 20261113140000 (D-075): an approved hosted application stating a fact the person set aside or corrected is stopped (the chat's
@@ -319,6 +321,7 @@ MIGRATIONS=(
   20261116140000_career_apply_batch_file.sql
   20261117120000_career_apply_card_file_any_path.sql
   20261129120000_career_apply_batch_tailored_resumes.sql
+  20261129130000_career_apply_reprepare_gather.sql
 )
 MIGRATION_MARK=(
   "to_regclass('public.channel_threads') is not null"
@@ -502,6 +505,7 @@ MIGRATION_MARK=(
   "to_regprocedure('public.career_apply_card_push_batch_for(uuid,uuid,uuid[],text,text,timestamptz)') is not null and exists (select 1 from pg_proc where proname = 'career_apply_card_answer_for' and prosrc like '%FILE_CHANGED%')"
   "to_regprocedure('public.career_apply_card_open_batch_as(uuid,uuid[],text)') is not null and exists (select 1 from pg_proc where proname = 'career_apply_card_confirm_for' and prosrc like '%FILE_CHANGED%')"
   "to_regclass('public.career_apply_posting_resume_map') is not null and exists (select 1 from pg_proc where proname = 'career_apply_cloud_resume_for_posting' and prosrc like '%career_apply_posting_resume_map%')"
+  "to_regclass('public.career_apply_reprepare_pending') is not null and to_regprocedure('public.career_apply_reprepare_flush(timestamptz,interval)') is not null"
 )
 # The career chat (agent-chat's career entry) already reads these; checked, never applied here.
 EARLIER=(20261015010000_career_knowledge_base.sql 20261015020000_career_watch_kv.sql 20261015234000_career_task_intents_v1.sql

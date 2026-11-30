@@ -11,6 +11,7 @@ import { searchWords, wordStem } from "../career_ingest.ts";
 import { liveOnly, type LinkCheck } from "../link_check.ts";
 import { startWatching, validPrefs, validZone, type AlertStore } from "../career_alert_store.ts";
 import { DEFAULT_PREFS } from "../career_alerts.ts";
+import { chatWatchOf, deliveryLiveOf, stopWatchInState, watchOfState } from "../career_watch_alerts.ts";
 import { applyFloor } from "../career_floor.ts";
 import { closerSearch } from "./floor_reply.ts"; // S3 r12i (H035)
 import { addStanding, instructionShaped, type MemoryStore, plantedRefusal, quotedFrom, ungroundedWords } from "./memory.ts";
@@ -466,6 +467,7 @@ export function careerTools(deps: {
       const company = String(i.company ?? "").trim(), role = String(i.role ?? "").trim() || null, q = String(i.question ?? c.turn?.message ?? "");
       const r = await researchCompany({ company, role, question: q, focus: (FOCI as readonly string[]).includes(String(i.focus)) ? i.focus as Focus : "all", format: i.format === "inline" ? "inline" : "file", audience: i.audience ? String(i.audience) : null, now: c.now,
         facts: confirmed(profileOf(c).facts || []).map(factText), // the person's side of the brief: confirmed facts only (D-007)
+        said: c.turn?.typed ?? c.turn?.message ?? q, // Slop-6: what the person typed, for what the brief may say of their side
         deps: deps.market!, fileLinks: c.turn ? (c.turn.fileLinks ??= []) : undefined,
         plan: { queries: list(i.queries).slice(0, 3).concat(list(i.queries).length ? [] : [`${company} ${role ?? ""}`.trim()]), companies: company ? [company] : [], sites: list(i.sites) } });
       deps.market!.onResult?.(r);
@@ -989,7 +991,8 @@ export function careerTools(deps: {
       name: "get_job_alerts", effect: "read",
       description: "Read the person's job-alert settings: what is watched, how many instant alerts a day, when the report comes, and whether alerts are on.",
       input_schema: obj(),
-      run: async (_i, c) => { const r = await alertsOf().get(c.userId); return r ? { alerts: { ...r.prefs, timezone: r.tz } } : { alerts: null }; },
+      // SLOP-4: a watch the chat saved is read too, as what it is (career_watch_alerts.ts chatWatchOf): nothing assumed for it.
+      run: async (_i, c) => { const r = await alertsOf().get(c.userId); const w = chatWatchOf(watchOfState(c.state, c.userId), deliveryLiveOf(c.state)); return { alerts: r ? { ...r.prefs, timezone: r.tz } : null, ...(w ? { chat_watch: w } : {}) }; },
     },
     {
       name: "stop_job_alerts", effect: "write_own",
@@ -997,10 +1000,13 @@ export function careerTools(deps: {
       input_schema: obj(),
       run: async (_i, c) => {
         const store = alertsOf(), r = await store.get(c.userId);
-        if (!r) return { stopped: true, note: "no alerts were on" };
-        await store.save({ ...r, prefs: { ...r.prefs, on: false } });
-        if (r.prefs.on) await record(c, "alert_stopped", r.prefs.keywords.join(", "), { keywords: r.prefs.keywords });
-        return { stopped: true };
+        // SLOP-4: the watch the chat saved is stopped on the same turn, so the next turn's sync keeps the alerts off.
+        const w = chatWatchOf(watchOfState(c.state, c.userId), false), watchStopped = stopWatchInState(c.state, c.userId, c.now);
+        if (!r && !watchStopped) return { stopped: true, note: "no alerts were on" };
+        if (r) await store.save({ ...r, prefs: { ...r.prefs, on: false } });
+        const words = r?.prefs.on ? r.prefs.keywords : watchStopped && w ? w.watches.flatMap((x) => x.keywords.slice(0, 1)) : [];
+        if (words.length) await record(c, "alert_stopped", words.join(", "), { keywords: words });
+        return { stopped: true, ...(watchStopped ? { watches_kept: "the saved watches stay on the list, stopped; turning alerts back on resumes them" } : {}) };
       },
     },
     {

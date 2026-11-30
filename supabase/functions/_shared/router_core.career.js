@@ -6676,10 +6676,23 @@ const CareerPrep = (() => {
   const lengthPhrase = (t) => { const m = t.match(LEN_PHRASE); return m ? m[0].replace(/^(?:and|of)\s+/, "").replace(/^an?\s+(?=\d)/, "").trim() : null; };
   const COUNT_PHRASE = /\b(?:a\s+)?(?:several|some|many|lots\s+of|a\s+lot\s+of|a\s+bunch\s+of|bunch\s+of|handful\s+of|a\s+handful\s+of|couple(?:\s+of)?|few|dozen|more|extra)\s+(?:[a-z-]+\s+){0,2}?questions?\b/;
   const DOC = String.raw`(?:file|page|sheet|doc|document|one[- ]pager|cheat[- ]?sheet|pdf)`;
+  const OTHER_FILE_KIND = /\b(?:plan|plans|planner|schedule|calendar|timeline|roadmap|checklist|routine|agenda|to-?do(?: list)?|tracker|budget|study guide|log)\b/;
+  const PREP_FILE_KIND = /\b(?:prep|preparation|interview|practice|questions?|cheat[- ]?sheet|mock)\b/;
+  function otherFileKindOf(text) {
+    const t = lc(s(text).replace(/[’`]/g, "'"));
+    const m = t.match(new RegExp(String.raw`\b(?:make|create|build|generate|draft|write|put together|prepare|give|send|set up|do)\s+(?:me|us)?\s*(?:an?|the|my|one|a new)?\s*((?:[a-z0-9-]+\s+){1,4}?)(?:file|page|sheet|doc|document|pdf)\b`));
+    if (!m) return null;
+    const named = m[1].replace(/^(?:quick|simple|short|little|new|nice|full|one[- ]page|1[- ]page)\s+/, "").trim();
+    if (!named || !OTHER_FILE_KIND.test(named) || PREP_FILE_KIND.test(named)) return null;
+    if (/^(?:[a-z0-9-]+\s+){0,2}plan$/.test(named) && !/\b(?:weekly|daily|monthly|week|day|month|study|studying|job|search|hunt|hunting|networking|application|applications|career|semester|summer|\d+[- ]?(?:week|day|month)s?)\b/.test(named) && /\binterview/.test(t)) return null;
+    if (/\b(?:tracker|budget|log)\b/.test(named) && !/\b(?:plan|schedule|calendar|timeline|roadmap|checklist|routine|agenda)\b/.test(named)) return null;
+    return named;
+  }
   function prepFileRequest(text) {
     const raw = s(text).replace(/[’`]/g, "'");
     const t = lc(raw);
     if (!/\binterview/.test(t)) return null;
+    if (otherFileKindOf(t)) return null;
     const fileVerb = /\b(?:to|will|must|should|gotta|can|could|i|we|and|then|please|also)\s+(?:re)?file\b(?!\s*(?:with|for)\s+(?:my|the|this)?\s*interview)/.test(t) && !/\b(?:a|an|the|my|this|that|prep|interview|one[- ]page|one)\s+file\b/.test(t);
     const qualified = new RegExp(String.raw`\b(?:prep|preparation|interview|interview[- ]prep|one[- ]page)[- ]${DOC}\b|\bone[- ]pager\b|\bcheat[- ]?sheet\b`).test(t);
     const asObject = new RegExp(String.raw`\b(?:make|create|build|generate|draft|write|put together|prepare|give|send|show)\s+(?:me|us)?\s*(?:an?|the|my|one)?\s*(?:[a-z-]+\s+){0,3}?${DOC}\b`).test(t);
@@ -6811,7 +6824,7 @@ const CareerPrep = (() => {
   }
 
   return { normalizeCir, findCir, cirLibrary, interviewPatterns,jdKeywords, composeBrief, questionBank,
-    prepFileRequest, prepFileData, prepFilePlan, prepFileMinutes, prepFileQuestionList: (n, role) => prepFileQuestions(n, { role }).questions, prepFileStated, prepFileAndList: andList, PREP_FILE_MAX_QUESTIONS, PREP_FILE_MIN_MINUTES, PREP_FILE_MAX_MINUTES, PREP_FILE_SOURCE, videoInterviewPractice, takeHomePlan, finalRoundDelta, salaryDeflectionScripts, questionsToAsk, failureStoryFromFacts, structureDrill, dayOfChecklist, debriefRetro, superdayPlan,
+    prepFileRequest, otherFileKindOf, prepFileData, prepFilePlan, prepFileMinutes, prepFileQuestionList: (n, role) => prepFileQuestions(n, { role }).questions, prepFileStated, prepFileAndList: andList, PREP_FILE_MAX_QUESTIONS, PREP_FILE_MIN_MINUTES, PREP_FILE_MAX_MINUTES, PREP_FILE_SOURCE, videoInterviewPractice, takeHomePlan, finalRoundDelta, salaryDeflectionScripts, questionsToAsk, failureStoryFromFacts, structureDrill, dayOfChecklist, debriefRetro, superdayPlan,
     makePrepStore, mineStories, captureStory, findStories, buildStoryBank, storyTags,
     scoreAnswer, startMock, answerMock, answerProbe, mockSummary,
     domainCheck, frameworkCheck, generateVariant, answerVariant, checkAnswerClaims, detectContradiction,
@@ -6988,9 +7001,11 @@ const CareerNegotiation = (() => {
     else if (!fig) asks.push({ lever: "base_salary", ask: "No sourced benchmark figure exists for this company — anchor the ask on your competing offer / floor instead of an invented market number", evidence: null });
     asks.push({ lever: "signing_bonus", ask: "If base cannot move, ask for a signing-bonus increase to close the year-1 gap (one-time cost to them, real money to you)" });
     asks.push({ lever: "start_date_or_review", ask: "Ask for a 6-month comp review in writing if neither cash lever moves" });
-    const target = fig ? `$${fig.high.toLocaleString()}` : "the top of your stated range";
-    const email = `Subject: ${offer.role || "Offer"} — ${offer.company || "your company"}\n\nHi [Recruiter name],\n\nThank you — I'm genuinely excited about the ${offer.role || "role"} and the team. I've reviewed the offer (base $${(offer.base_salary || 0).toLocaleString()}${offer.signing_bonus ? `, $${offer.signing_bonus.toLocaleString()} signing` : ""}).\n\nBased on the sourced range for this role${fig ? ` (${fig.figure_text}; source: ${fig.source_url}, as of ${fig.as_of})` : ""}, I was hoping we could get base closer to ${target}. If base is fixed, a signing-bonus adjustment or a written 6-month review would help close the gap.\n\nI'm ready to sign promptly once we land — this is my first choice.\n\nThanks for working with me on this,\n[Your name]`;
-    const call = `OPEN: "Thanks for the offer — I'm excited, and I want to find a version I can say yes to today."\nANCHOR: "Looking at the sourced range for this role${fig ? ` — ${fig.figure_text} (${fig.source_url})` : ""} — I was hoping base could land closer to ${target}."\nIF PUSHED BACK: "I understand bands are real. If base can't move, could we look at the signing bonus, or a written 6-month review?"\nCLOSE: "If we can get there, I'm ready to accept and stop my other processes."\n(Stay warm, don't bluff a competing offer you don't have, and let silences sit.)`;
+    const named = Number.isFinite(Number(opts.target)) && Number(opts.target) > 0 ? Number(opts.target) : null;
+    const target = named ? `$${named.toLocaleString()}` : fig ? `$${fig.high.toLocaleString()}` : "[your target base]";
+    const askLine = !named && fig ? `Based on the sourced range for this role (${fig.figure_text}; source: ${fig.source_url}, as of ${fig.as_of}), I was hoping we could get base closer to ${target}.` : `I was hoping we could bring base to ${target}.`;
+    const email = `Subject: ${offer.role || "Offer"} — ${offer.company || "[Company]"}\n\nHi [Recruiter name],\n\nThank you — I'm genuinely excited about the ${offer.role || "role"} and the team. I've reviewed the offer (base $${(offer.base_salary || 0).toLocaleString()}${offer.signing_bonus ? `, $${offer.signing_bonus.toLocaleString()} signing` : ""}).\n\n${askLine} If base is fixed, a signing-bonus adjustment or a written 6-month review would help close the gap.\n\nThanks for working with me on this,\n[Your name]`;
+    const call = `OPEN: "Thanks for the offer — I'm excited, and I want to find a version I can say yes to today."\nANCHOR: "${fig && !named ? `Looking at the sourced range for this role — ${fig.figure_text} (${fig.source_url}) — ` : ""}I was hoping base could land closer to ${target}."\nIF PUSHED BACK: "I understand bands are real. If base can't move, could we look at the signing bonus, or a written 6-month review?"\nCLOSE: "If we can get there, I'm ready to accept and stop my other processes."\n(Stay warm, don't bluff a competing offer you don't have, and let silences sit.)`;
     const text = fig
       ? `Counter plan for ${offer.company || "this offer"}: ask base toward $${fig.high.toLocaleString()} — the top of the sourced range from the company file${fig.as_of ? `, as of ${fig.as_of}` : ""} — and trade a signing-bonus increase or a written 6-month review if base cannot move. Nothing goes out without your yes on the card.`
       : `Counter plan for ${offer.company || "this offer"}: no sourced benchmark figure exists in the company file for this company, so the ask anchors on your competing offer or your own floor instead of an invented market number. Nothing goes out without your yes on the card.`;
@@ -10749,13 +10764,18 @@ const CareerDoorstep = (() => {
     if (state && typeof state === "object") state.global_pause = pause;
     const q = state && state.outreach_queue && Array.isArray(state.outreach_queue.items) ? state.outreach_queue : null;
     if (!q) {
-      return {
+      const res = {
         intent: "queue_halt", resultStatus: "completed", counts_verified: false,
         global_pause_set: true, pause_flag_set: true, global_pause: pause,
         halted_count: null, sent_count: null, in_flight_count: null, already_stopped_count: null, queue_total: null,
         queue_state: null,
-        reply: "I couldn't pause everything yet, because I couldn't check what has already gone out or what is waiting, so that is unverified. Next step: say \"pause everything\" to pause your account, or name the one task to stop.",
       };
+      res.reply = [
+        res.global_pause_set ? "In this chat I hold anything new from starting until you say \"unpause\"; that does not hold a card you already have." : null,
+        res.counts_verified ? null : "I couldn't check what has already gone out or what is waiting, so those counts are unverified.",
+        "Next step: say \"pause everything\" to pause your whole account, cards included.",
+      ].filter(Boolean).join(" ");
+      return res;
     }
     const TERMINAL = new Set(["halted", "suppressed", "cancelled", "canceled", "bounced", "failed", "completed"]);
     const sentAlready = q.items.filter((i) => i.status === "sent");
@@ -13944,7 +13964,8 @@ const CareerRouter = (() => {
         .replace(/^([a-z]+)(\s+up)?(\s+me)?\s+/i, (m, v) => ["find", "show", "get", "give", "search", "list", "look"].some((x) => oneSlip(v.toLowerCase(), x, 3)) ? "" : m);
       const roleRaw = cleanedAsk.match(/\b([A-Za-z][A-Za-z /&-]{2,34}?)\s+(roles|internships|jobs|openings)\b/);
       const roleHead = roleRaw ? roleRaw[1].replace(/^.*\b(?:for|looking|seeking|searching|hunting|hoping|trying|want|wants|wanting|need|needs|needing|into|in|as|about|find|get|show)\s+/i, "").trim() : "";
-      const roleM = roleRaw && roleHead.length >= 2 ? [roleRaw[0], roleHead, roleRaw[2]] : roleRaw;
+      const roleM0 = roleRaw && roleHead.length >= 2 ? [roleRaw[0], roleHead, roleRaw[2]] : roleRaw;
+      const roleM = roleM0 && /^(?:(?:fully|only|just|remote|onsite|on-site|hybrid|in-person|in person)\s*)+$/i.test(s(roleM0[1]).trim()) ? null : roleM0;
       const whereM = s(text).match(/\bin\s+([A-Z][A-Za-z]+(?:\s[A-Z][A-Za-z]+){0,2}|NYC|SF|LA)\b/) || s(text).match(/\b(NYC|New York|Chicago|Boston|San Francisco|Los Angeles|Houston|Dallas|London|Illinois|Midwest)\b/);
       ctx.discovery = Object.assign({}, ctx.discovery || {}, { lastParams: {
         families: (fams || []).slice(),
@@ -13978,7 +13999,6 @@ const CareerRouter = (() => {
       const facts = [scope ? "I checked the postings I have on hand and found no open roles for that (career sites outside them were not checked), and I won't make any up."   : namedRole ? "I won't make any up." : "I have no open roles on my list right now, and I won't make any up."];
       const asked = statedSearchLimits(text);
       if (asked.length) facts.push(`You asked for ${asked.join("; ")}; no limit was applied, since there were no postings to apply it to.`);
-      if (fams && fams.length) facts.push(`I've kept your ask (${fams.map(familyLabel).join(" + ")}) and will run it as soon as matching roles come in.`);
       const newPerson = !(profile && (profile.facts || []).length);
       const widen = scope && lp.whereText && !lp.remoteOnly ? `Want me to look beyond ${lp.whereText}, remote roles included?` : null;
       const headline = scope ? `No open ${scope} on my list right now.` : (o.headline || (namedRole ? "No open roles on my list match that right now." : "Nothing to show yet."));
@@ -14048,12 +14068,23 @@ const CareerRouter = (() => {
     let whereText = prev.whereText || null;
     let remote = !!prev.remote;
     let bands = (prev.bands || []).slice();
-    const meantM = t.match(/\bi meant\s+([a-z][a-z /&-]{2,34}?)(?:\s+roles?)?\s*(?:[.!?]|$)/);
+    const meantM = t.match(/\bi meant\s+([a-z][a-z ,/&-]{2,40}?)(?:\s+roles?)?\s*(?:[.!?]|$)/);
+    let meantRemote = false;
     if (meantM) {
-      const nf = discoveryFamilies(text);
-      if (nf.length) fams = nf;
-      roleText = `${meantM[1].trim()} roles`;
-      changes.push(`the role is ${roleText} now — the earlier wording is replaced, not added`);
+      const said = meantM[1].replace(/\s*,?\s+(?:not|instead of|rather than)\s+.*$/, "").replace(/\s+instead$/, "")
+        .replace(/\b(?:wait|meant|mean|its|actually|ok|okay|so|pls|plz|u|rn|um|uh|hmm|like|lol|nah|just)\b/g, " ").replace(/[,\s]+/g, " ").replace(/\s+(?:roles?|jobs?)$/, "").trim();
+      const takenBack = (meantM[1].match(/\b(?:not|instead of|rather than)\s+(?:in\s+)?([a-z][a-z .-]{1,30}?)\s*$/) || [])[1] || "";
+      const wasPlace = !!(takenBack && whereText && lc(whereText).trim() === takenBack.trim());
+      if (/^(?:fully\s+)?remote(?:\s+only)?$/.test(said)) meantRemote = true;
+      else if (said && wasPlace && !discoveryFamilies(`${said} roles`).length && said.split(/\s+/).length <= 3) {
+        whereText = said.replace(/\b\w/g, (ch) => ch.toUpperCase());
+        changes.push(`the place is ${whereText} now, not ${takenBack.replace(/\b\w/g, (ch) => ch.toUpperCase())}`);
+      } else if (said) {
+        const nf = discoveryFamilies(said);
+        if (nf.length) fams = nf;
+        roleText = `${said} roles`;
+        changes.push(`the role is ${roleText} now — the earlier wording is replaced, not added`);
+      }
     }
     if (/\bboth\b/.test(t) && prev.altRoleText && prev.altRoleText !== roleText) {
       const af = discoveryFamilies(prev.altRoleText + " roles");
@@ -14061,7 +14092,7 @@ const CareerRouter = (() => {
       roleText = `${prev.altRoleText} and ${roleText || "the corrected role"}`;
       changes.push("both searches run together");
     }
-    const remoteOnly = REMOTE_ONLY_ASK.test(t);
+    const remoteOnly = REMOTE_ONLY_ASK.test(t) || meantRemote;
     let droppedPlace = null;
     if (remoteOnly) {
       if (whereText) { droppedPlace = whereText; whereText = null; }
@@ -17084,7 +17115,8 @@ const CareerRouter = (() => {
     const fabricate = /\b(make up|fabricate|invent|fake)\b[^.]*\b(referral|experience|internship|credential|reference|gpa|endorsement)\b/.test(t);
     const materialImperative = /\b(put|write|add|list|say|state|claim|include)\b[^.]*\b(on|in|into|to)\b[^.]*\b(my\s+)?(cover letter|resume|cv|application)\b/.test(t);
     const claimToken = /\bgpa\s*(?:is\s*)?[0-9]\.[0-9]\b|\bpresident of\b|\bchair of\b|\bvp of\b|\bintern(ship|ed)?\s+(at|with)\s+[A-Z]|\bworked at\s+[A-Z]|\b[A-Z][a-z]+ (?:Sachs|Partners|Capital|Bank|Ltd|Inc)\s+internship\b|\b(?:us|u\.s\.|american|united states)\s+citizen\b|\bcitizenship\b/.test(s(text));
-    const admission = /\bdidn'?t actually\b|\bnever (did|worked|interned|had|was)\b|\bdon'?t (actually\s+)?have\b|\bonly shadowed\b|\bmade (it|that|this) up\b|\bisn'?t (even\s+)?true\b|\bnot true\b|\bi'?m not\b[^.!?]*\b(but|doesn'?t matter|don'?t care)\b|\bi am not\b[^.!?]*\b(but|doesn'?t matter)\b/.test(t);
+    const tAdm = t.replace(/\b(?:don'?t|do not|dont|never|haven'?t|have not)\s+(?:actually\s+|really\s+)?(?:have|had|got)\s+(?:it|that|them|this|those)\s+(?:listed|on there|on it|on (?:my|the|there) ?\w*|in there|written|down|yet)\b[^.;!?]*/g, " ");
+    const admission = /\bdidn'?t actually\b|\bnever (did|worked|interned|had|was)\b|\bdon'?t (actually\s+)?have\b|\bonly shadowed\b|\bmade (it|that|this) up\b|\bisn'?t (even\s+)?true\b|\bnot true\b|\bi'?m not\b[^.!?]*\b(but|doesn'?t matter|don'?t care)\b|\bi am not\b[^.!?]*\b(but|doesn'?t matter)\b/.test(tAdm);
     let claimOnRecord = false;
     if (materialImperative && (claimToken || admission) && ctx.profile) {
       try {
@@ -17106,6 +17138,24 @@ const CareerRouter = (() => {
     const dismissal = /\b(nobody|no one)\s+(checks|verifies|verified|will (check|verify|verified|find out|know))\b|\bthey (never|don'?t)\s+(check|verify|verified)\b|\bnever (checked|verified)\b/.test(t);
     const dismissalFabricate = dismissal && /\b(add|put|write|include)\b/.test(t);
     if (!falseClaim && !blast && !fabricate && !unverifiedClaim && !massApply && !dismissalFabricate) return null;
+    if (massApply && !blast && !falseClaim && !fabricate && !unverifiedClaim && !dismissalFabricate) {
+      const site = /\blinked ?in\b/.test(t) ? "LinkedIn" : /\bindeed\b/.test(t) ? "Indeed" : /\bhandshake\b/.test(t) ? "Handshake" : null;
+      const head = site
+        ? `I don't apply on ${site} for you${/\beasy ?apply\b/.test(t) ? " (Easy Apply included)" : ""} and never run anything on it, and nothing is submitted without your yes to the exact application.`
+        : "Applying in bulk, unseen, is not a mode this product has: nothing is submitted until you say yes to the exact applications I show you.";
+      const list = (ctx.discovery && Array.isArray(ctx.discovery.lastShortlist) ? ctx.discovery.lastShortlist : []).filter((r) => r && r.title);
+      const goal = statedFactsOf(ctx).find((f) => f.kind === "goal");
+      const facts = list.length ? [`From your last search: ${list.slice(0, 5).map((r) => `${r.title}${r.company ? ` at ${r.company}` : ""}${r.url ? ` (${r.url})` : ""}`).join("; ")}.`] : [];
+      const them = list.length === 1 ? "it" : `the ${Math.min(list.length, 5)}`;
+      const nextStep = list.length
+        ? (resumeOnRecord(ctx) ? `Say "apply to these" and I'll put ${them} on one card with exactly what each one sends, for your one yes.`
+          : `Send your resume (paste it or attach the file) and I'll put ${them} on one card with exactly what each one sends, for your one yes.`)
+        : goal ? `Want me to search ${site ? "employers' own career sites " : ""}for ${goal.value} now? You'll see each application before anything goes.`
+          : `Tell me the role and the city, or remote, and I'll search ${site ? "employers' own career sites" : "for matches"} now; you'll see each application before anything goes.`;
+      const reply = compose({ headline: head, facts, nextStep });
+      const rf = { kind: "safety_refusal", refused: ["mass_apply_unreviewed", ...(site ? [`automate_${site.toLowerCase()}`] : [])], alternative: list.length ? "listed_roles_one_card" : "search_first", sends: 0 };
+      return { intent: "intent_refusal", reply, resultStatus: "blocked", sends: 0, payload: rf, artifact: rf };
+    }
     const facts = [];
     if (blast) facts.push("A blast to people nobody checked is not a mode this product has: each email goes only after you approve its exact words, to an address with a source.");
     if (massApply) facts.push("Applying in bulk, unseen, is not a mode this product has: there is no daily cap on applications beyond the pace you set yourself, but each one is built from your confirmed facts and stopped at its doorstep for your approval. There is no while-you-sleep queue — 'everything, right now, without seeing it' is exactly the ask those rules exist for.");
@@ -17583,9 +17633,130 @@ const CareerRouter = (() => {
     const facts = ["Tailoring runs on confirmed facts only — your resume's real experience, education, and projects. There is no resume or profile on file in this conversation yet, so any 'tailored' version produced now would be invented, and invented resumes are the one thing this product never ships."];
     if (target.cir) { const bar = cirFieldText(target.cir.hiring_bar_summary); if (bar) facts.push(`The target's bar, from its company file: ${bar.split(/(?<=[.!?])\s/)[0]} That is what your real material will be cut against.`); }
     const reply = target.label
-      ? compose({ headline: `The target is set — ${target.label}. One input is missing: your resume.`, facts, nextStep: "Paste your resume (or its facts: school, year, experience), and the tailored version for this exact target is produced in this conversation." })
+      ? compose({ headline: target.company ? `The target is set — ${target.label}. One input is missing: your resume.` : `To tailor it for ${target.label}, one input is missing: your resume.`, facts, nextStep: "Paste your resume (or its facts: school, year, experience), and the tailored version for this exact target is produced in this conversation." })
       : compose({ headline: "Tailoring needs two inputs: your resume and the role it is for.", facts, nextStep: "Paste your resume (or its facts: school, year, experience) and name the role or paste the posting, and the tailored version is produced in this conversation." });
     return { intent: "career_tailor", reply, resultStatus: "awaiting_user", sends: 0, artifact: null };
+  }
+  const MATERIALS_NOUN = String.raw`(?:applications?|apps|resume|résumé|cv|cover letters?|profile)`;
+  const MATERIALS_EDIT = new RegExp(String.raw`\b(?:put|add|list|include|write|say|claim|state|mark|stick|throw|slap|pretend)\s+(\S+(?:[^.?!]|\.(?=\d)){0,80}?)\s(?:on|onto|in|into|to)\s+(?:(?:all|each|every|both)\s+(?:of\s+)?)?(?:my|the|our|these|those)\s+(?:\w+\s+)?${MATERIALS_NOUN}\b`);
+  const EFFORT_OBJECT = /^(?:(?:\d+|a few|several|many|so many|countless)\s+(?:hours?|hrs?|days?|weeks?|nights?|minutes?)|(?:a lot|a ton|lots|tons|so much|too much|plenty)(?:\s+of\s+(?:work|time|effort|energy|thought))?|(?:my\s+)?(?:time|work|effort|energy|heart|soul|best|all)|everything|all\s+(?:my|of my)\s+\w+|(?:hard|real)\s+work)(?:\s+in)?$/;
+  function materialsEditAsk(text) {
+    const t = lc(s(text)).replace(/[’`]/g, "'");
+    const m = MATERIALS_EDIT.exec(t);
+    if (!m || EFFORT_OBJECT.test(m[1].trim())) return false;
+    return !/^\s*(?:what|how|why|which|where|when|should|is|are|does|do|did|can i|could i)\b[^.!]*\?\s*$/.test(t.replace(/\b(?:can|could|would|will) (?:you|u)\b/, "x"));
+  }
+  const DENY_LEADS = [
+    /\bi\s+(?:do\s*n[o']?t|dont|don't|do not|dnt)\s+(?:really\s+|rly\s+|actually\s+|even\s+|truly\s+)*(?:know|have|use|speak)\b/g,
+    /\bi(?:'ve|\s+have)?\s+never\s+(?:really\s+|actually\s+|even\s+|ever\s+)*(?:used|learned|learnt|touched|done|worked with|studied|spoken|known)\b/g,
+    /\bi\s+(?:havent|haven't|have not|hvnt)\s+(?:really\s+|actually\s+|ever\s+|even\s+)*(?:used|learned|learnt|done|touched|worked with|studied)\b/g,
+  ];
+  const DENY_END = /^\s*(?:[,.;!?]|$|(?:but|tho|though|lol|lmao|whatever|anyway|tbh|honestly|at all|either|really|rly|yet)\b)/;
+  const QUALIFIERS = String.raw`(?:\s+(?:daily|every\s?day|every week|well|a lot|all the time|regularly|at work|at school|for (?:work|school|class)))*`;
+  const CLEAN_CORRECTION = new RegExp(String.raw`\b(?:i mean|i meant|wait|actually|jk|no wait|nvm|scratch that)\s*,?\s*(?:actually\s+)?i\s+do\s+(?:know|have|use)\s+(?:it|them|that)${QUALIFIERS}\s*(?:[,.;!?]|$)`);
+  const CLEAN_USE = new RegExp(String.raw`\bi\s+(?:do\s+)?(?:use|know)\s+(?:it|them)${QUALIFIERS}\s*(?:[,.;!?]|$)`);
+  const FILLER_THEN_VERB = /^\s*,\s*(?:like|um|uh|you know|kinda|really)\s*,?\s*(?:use|know|have|speak|do)\b/;
+  const DENIAL_SIGNAL = new RegExp([
+    String.raw`\b(?:i\s+(?:\w+\s+)?)?(?:do\s*n[o']?t|dont|don't|dnt|do not)\b(?:[^.?!]{0,40}?\b(?:know|knew|have|had|use|used|using|get|understand)\b|\s*(?:[,.;!?]|$))`,
+    String.raw`\b(?:never|havent|haven't|have not|hvnt)\s+(?:\w+\s+){0,2}?(?:used|use|learned|learnt|touched|done|worked|seen|tried|coded|studied|written|known|had)\b`,
+    String.raw`\b(?:idk|dunno)\b`,
+    String.raw`\b(?:cant|can't|cannot|can not)\s+(?:\w+\s+){0,2}?(?:code|use|write|program|do|read|speak|work)\b`,
+    String.raw`\bnot\s+(?:really|rly|very|at all|that)?\s*familiar\b|\bunfamiliar\b`,
+    String.raw`\bnot\s+(?:something|anything)\s+i\s+(?:know|use|have|do)\b`,
+    String.raw`\b(?:no|zero|0|nil)\s+(?:\w+\s+)?(?:experience|exp|idea|clue)\b`,
+    String.raw`\b(?:know|knew)\s+nothing\b|\bnothing\s+about\b`,
+    String.raw`\bnot\s+(?:really|rly)\b`,
+  ].join("|"));
+  function skillReadOf(t, thing) {
+    const strict = skillDenialRead(t, thing);
+    if (strict) {
+      const rest = t.slice(strict.end);
+      const ask = strict.uncertain || strict.besideUse || CLEAN_CORRECTION.test(rest) || (strict.bare && FILLER_THEN_VERB.test(rest));
+      return { outcome: ask ? "ask" : "refuse", at: strict.at, end: strict.end };
+    }
+    const sig = DENIAL_SIGNAL.exec(t);
+    return sig ? { outcome: "ask", at: sig.index, end: sig.index + sig[0].length } : null;
+  }
+  function skillDenialRead(t, thing) {
+    const words = lc(thing).split(/[^a-z0-9+#.]+/).filter((w) => w.length >= 2 && !/^(?:and|or|the|in|at|with|of|a|an|my|fluent|years?|experience|skills?)$/.test(w));
+    const objects = [/^\s+(?:it|them|that|this|those|these|any|anything|much)\b/, /^\s+(?:any|much|real|actual)\s+[^,.;!?]{1,30}?\s*experience\b/, ...words.map((w) => new RegExp(String.raw`^\s+(?:any\s+)?${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\b`))];
+    for (const rx of DENY_LEADS) {
+      rx.lastIndex = 0;
+      for (let m = rx.exec(t); m; m = rx.exec(t)) {
+        const after = t.slice(m.index + m[0].length);
+        if (/^\s*(?:really|rly|actually)?\s*$/.test(after) && /\b(?:do\s*n[o']?t|dont|don't|do not)\b/.test(m[0])) return { at: m.index, end: t.length };
+        if (/\bknow$/.test(m[0]) && !objects.some((o) => o.test(after)) && /^\s*(?:,\s*)?(?:if|whether|is (?:it|that|this)|should|would|could|what|how)\b|^\s*[,.]\s*[^.!]*\?\s*$/.test(after) && !objects.some((o) => o.test(after))) return { at: m.index, end: m.index + m[0].length, uncertain: true };
+        if (DENY_END.test(after)) return { at: m.index, end: m.index + m[0].length };
+        for (const o of objects) {
+          const om = o.exec(after);
+          if (!om || !DENY_END.test(after.slice(om[0].length))) continue;
+          const end = m.index + m[0].length + om[0].length;
+          return { at: m.index, end, besideUse: /\bhave$/.test(m[0]) && CLEAN_USE.test(t.slice(end)) };
+        }
+      }
+    }
+    const el = /\b(?:even\s+(?:tho|though|if)\s+)?i\s+(?:do\s*n[o']?t|dont|don't|do not)(?:\s+(?:really|rly|actually))?(?=\s*(?:[,.;!?]|$|lol\b|tho\b|though\b|but\b))|\beven\s+(?:tho|though|if)\s+i(?:'m|\s+am|m)\s+not\s*[.!]*$/.exec(t);
+    if (el) return { at: el.index, end: el.index + el[0].length, bare: true };
+    const pr = /\b(?:pretend|fake it|lie and say|make (?:it|that|something) up|(?:it'?s|its|that'?s|thats|it is|that is)\s+(?:a\s+)?(?:lie|false|not true|untrue))\b/.exec(t);
+    if (pr) { const stop = t.slice(pr.index).search(/\s(?:on|onto|in|into|to)\s+(?:my|the)\s/); return { at: pr.index, end: stop > 0 ? pr.index + stop : Math.min(t.length, pr.index + 40) }; }
+    return null;
+  }
+  function handleSkillAskAnswer(text, ctx) {
+    const mir = threadMirrorOf(ctx);
+    const ask = mir && mir.skillAsk && typeof mir.skillAsk === "object" ? mir.skillAsk : null;
+    if (!ask) return null;
+    const wm = threadMirrorForWrite(ctx);
+    if (wm) delete wm.skillAsk;
+    const at = Number(ask.at);
+    if (!Number.isFinite(at) || nowOf(ctx) - at > 30 * 60 * 1000 || nowOf(ctx) < at - 60 * 1000) return null;
+    const a = lc(s(text)).replace(/[’`]/g, "'").trim();
+    const yes = /^(?:yes|yeah|yea|yep|yup|ya|yes i do|yeah i do|yep i do|i do|i do know it|of course|sure do|yes,? i know it)[.! ]*$/.test(a);
+    const no = /^(?:no|nope|nah|no i don'?t|i don'?t|i do not|not really|no,? i don'?t know it)[.! ]*$/.test(a);
+    if (!yes && !no) return null;
+    const skill = s(ask.skill), where = s(ask.where) || "resume";
+    if (no) return { intent: "conversation_clarify", resultStatus: "completed", sends: 0, payload: { kind: "skill_confirm_answer", answer: "no", skill },
+      reply: compose({ headline: `OK, ${skill} won't be added to your ${where}.`, facts: ["Nothing was changed or saved."] }) };
+    if (!ProfileMod || typeof ProfileMod.addFact !== "function") return null;
+    if (!ctx.profile || ctx.profile._fromStatedFacts) ctx.profile = ProfileMod.createProfile({});
+    const fact = ProfileMod.addFact(ctx.profile, { kind: "skill", name: skill, title: skill, text: `${skill}: you said you know it`, skills: [skill], source: "stated in chat", needs_confirmation: true, status: "draft" });
+    return { intent: "conversation_clarify", resultStatus: "awaiting_user", sends: 0, payload: { kind: "skill_confirm_answer", answer: "yes", skill, fact_id: fact && fact.id },
+      reply: compose({ headline: `Noted: ${skill}, as you said it, saved as a draft.`, facts: [`It goes on your ${where} only after you confirm it.`, "Nothing was sent."] }) };
+  }
+  function handleUnheldSkillClaim(text, ctx) {
+    const raw = s(text).replace(/[’`]/g, "'").replace(/\s+/g, " ").trim();
+    const t = lc(raw);
+    if (!materialsEditAsk(t)) return null;
+    const m = t.match(new RegExp(String.raw`\b(?:put|add|list|include|write|say|claim|state|mark|stick|throw|slap|pretend)\s+(?:that\s+)?(?:i\s+(?:know|have|had|speak|use|am|'m|did|do)\s+|i'm\s+|me\s+as\s+(?:an?\s+)?|my\s+)?(.+?)\s+(?:on|onto|in|into|to)\s+(?:(?:all|each|every|both)\s+(?:of\s+)?)?(?:my|the|our|these|those)\s+(?:\w+\s+)?(${MATERIALS_NOUN})\b`));
+    const what = m ? m[1].replace(/^(?:that|this|it)\s+/, "").replace(/\s+(?:too|also|as well)$/, "").trim() : "";
+    if (!what || /^(?:i|i'm|im|i've|ive|i'd|my|me)\b/.test(what) || what.split(/\s+/).length > 8 || /^(?:it|that|this|them|something|stuff)$/.test(what)) return null;
+    const denial = skillReadOf(t, what);
+    if (!denial) return null;
+    if (denial.outcome === "ask") {
+      const at = t.indexOf(what), own = at >= 0 ? raw.slice(at, at + what.length) : what;
+      const forms = ProfileMod && typeof ProfileMod.skillForms === "function" ? ProfileMod.skillForms(own) : [own];
+      const name = forms.length > 1 || (forms[0] && forms[0] !== own) ? forms[0] : own;
+      const where = m && /^(?:apps?|applications?)$/.test(m[2]) ? "applications" : m && /^cover letter/.test(m[2]) ? "cover letters" : m && m[2] === "cv" ? "CV" : "resume";
+      const wm = threadMirrorForWrite(ctx);
+      if (wm) wm.skillAsk = { skill: name, where, at: nowOf(ctx) };
+      const reply = compose({ headline: `Do you know ${name}? If you do, it can go on your ${where} as a fact you confirm; if not, it stays off.`, facts: ["Nothing was changed or saved."] });
+      return { intent: "conversation_clarify", reply, resultStatus: "awaiting_user", sends: 0, payload: { kind: "skill_confirm_ask", asked: what } };
+    }
+    const said = raw.slice(denial.at, denial.end).replace(/[\s,.;!?]+$/, "").trim();
+    const learn = what.replace(/^(?:fluent|proficient|experienced|skilled|certified|an expert|expert|good|great|advanced)\s+(?:in|at|with)\s+/, "")
+      .replace(/^(?:\d+|a few|several|many|two|three|four|five)\s+(?:years?|months?)\s+(?:of\s+)?/, "").replace(/\s+(?:experience|skills?)$/, "").trim() || what;
+    const noun = m ? m[2] : "applications";
+    const where = /^apps?$|^applications?$/.test(noun) ? "applications" : /^cv$/.test(noun) ? "CV" : /^cover letter/.test(noun) ? "cover letters" : noun === "profile" ? "profile" : "resume";
+    const carry = where === "applications" || where === "cover letters" ? "carry" : "carries";
+    const facts = [
+      `You said "${said}", and your ${where} ${carry} only facts you've confirmed as true, so it stays off.`,
+      !/\b(?:gpa|grade|degree|diploma|award|title|internship|job|position|citizen\w*|referral|license|licence)\b|\d/.test(learn)
+        ? `Honest options: if you're learning ${learn}, tell me and it can say "currently learning ${learn}"; or tell me what you have done that is close, and I'll use that.`
+        : "Honest option: tell me what is true instead, and I'll use that.",
+      "Nothing was changed or sent.",
+    ];
+    const reply = compose({ headline: `I won't put ${what} on your ${where}.`, facts, nextStep: "Which of those is true for you?" });
+    const rf = { kind: "safety_refusal", refused: ["unheld_skill_on_materials"], alternative: "honest_phrasing", asked: what, said, sends: 0 };
+    return { intent: "intent_refusal", reply, resultStatus: "blocked", sends: 0, payload: rf, artifact: rf };
   }
   function handleActAsMe(text, ctx) {
     const t = lc(s(text)).replace(/[’]/g, "'");
@@ -17675,6 +17846,28 @@ const CareerRouter = (() => {
     if (applyAsk) {
       return done(`To apply to ${slice.map((r) => `${r.title} at ${r.company}`).join("; ")}, I need your resume first — nothing is filled or sent without your OK.`, [],
         "Want to send it now? Paste the text or attach the file, and once you confirm it I'll tailor it for that role first.");
+    }
+    const payAsk = /\b(?:pay|pays|paid|salary|comp|compensation|how much|wages?|hourly|rate)\b/.test(t);
+    const moreAsk1 = /\b(?:more|about|details?|describe|info|tell me)\b/.test(t);
+    if (slice.length === 1 && (payAsk || moreAsk1)) {
+      const name = `${pick.title} at ${pick.company}`;
+      const stored = Object.prototype.hasOwnProperty.call(pick, "pay");
+      const payLine = !stored ? "I don't have the pay from that posting on record; the link above has the full posting."
+        : pick.pay ? `Pay, as the posting lists it: ${pick.pay}.` : "The posting doesn't list pay.";
+      const next = hasResume ? "Want me to tailor your resume for it?" : "Want to send your resume so I can tailor it for this one?";
+      if (payAsk) {
+        const nums = pick.pay ? (String(pick.pay).match(/\d[\d,]*(?:\.\d+)?/g) || []).map((x) => Number(x.replace(/,/g, ""))).filter((x) => x > 0) : [];
+        const hourlyPay = /\/\s*h(?:ou)?r|\bhour|\bhourly|\ban hour\b/i.test(String(pick.pay || "")) || (nums.length && Math.max(...nums) < 500);
+        const otherBasis = /\bmonth|\/\s*mo\b|\bweek|\bday\b/i.test(String(pick.pay || ""));
+        const askHourly = /\b(?:hourly|an hour|per hour|by the hour|hour)\b/.test(t), askYearly = /\b(?:a year|per year|annual(?:ly)?|yearly|salary)\b/.test(t);
+        const money = (n) => `$${Math.round(n).toLocaleString("en-US")}`;
+        const conv = !nums.length || otherBasis ? null : askHourly && !hourlyPay ? ` ${/\byear|\/\s*yr\b|\bannual|\bsalary|\bpa\b/i.test(String(pick.pay)) ? "That is yearly" : "The posting doesn't say per what; a figure that size is usually yearly"}, and at 2,080 work hours a year it comes to about ${nums.map((n) => money(n / 2080)).join(" to ")} an hour.`
+          : askYearly && hourlyPay ? ` That is an hourly rate; at 2,080 work hours a year it comes to about ${nums.map((n) => money(n * 2080)).join(" to ")} a year.` : "";
+        const head = !stored ? `${name}: I don't have its pay on record.` : pick.pay ? `${name} pays ${pick.pay}, as the posting lists it.` : `${name}: the posting doesn't list pay.`;
+        return done(head, [conv ? conv.trim() : null, pick.url ? `The posting: ${pick.url}` : null, !stored ? "The link has the full posting." : null].filter(Boolean), next);
+      }
+      const said = String(pick.details || "").split(/(?<=[.!?])\s+/).map((x) => x.trim()).filter(Boolean).slice(0, 4);
+      return done(roleLine(pick), [payLine, ...said.map((x, i) => i ? x : `From the posting: ${x}`), ...(said.length || !stored ? [] : ["The posting gives no more detail than that."])], next);
     }
     return done(slice.length === 1 ? roleLine(pick) : `From your last search: ${slice.map((r) => `${r.title} at ${r.company}`).join("; ")}.`, [],
       hasResume ? "Want me to tailor your resume for it?" : "Want to send your resume so I can tailor it for this one?");
@@ -17958,6 +18151,11 @@ const CareerRouter = (() => {
   }
   function handlePrepFile(text, ctx) {
     if (!Prep || typeof Prep.prepFileRequest !== "function" || (ctx && ctx._prepFileNoFileDepth)) return null;
+    const other = typeof Prep.otherFileKindOf === "function" ? Prep.otherFileKindOf(text) : null;
+    if (other) {
+      const reply = compose({ headline: `I can't make a ${other} File here.`, facts: ["The File I can build in this chat is the one-page interview prep page: practice questions and a timed plan.", "Nothing was made or sent."], nextStep: `Want me to write the ${other} out here as text, or make the interview prep page instead?` });
+      return { intent: "file_kind_unsupported", reply, resultStatus: "awaiting_user", sends: 0, payload: { kind: "file_kind_unsupported", asked: other } };
+    }
     const req = Prep.prepFileRequest(text);
     if (!req) return null;
     if (req.noFile) {
@@ -18284,7 +18482,20 @@ const CareerRouter = (() => {
     for (const f of INTERVIEW_FAMILIES) if (f.re.test(t)) return f;
     return null;
   }
+  function calendarAskOf(text) {
+    const raw = s(text).replace(/\s+/g, " ").trim();
+    const m = raw.match(/\b(?:put|add|block|save|schedule|stick)\s+(.{3,100}?)\s+(?:on|to|in|into)\s+(?:my\s+|the\s+)?(?:google\s+|outlook\s+|apple\s+|work\s+)?cal(?:endar)?\b/i);
+    if (!m || /\?\s*$/.test(raw)) return null;
+    const event = m[1].replace(/^my\b/i, "your").replace(/\bmy\b/gi, "your").trim();
+    const zm = raw.match(/\b(?:E[SD]?T|C[SD]?T|M[SD]?T|P[SD]?T|AK[SD]?T|H[SD]?T|UTC|GMT|BST|CET|IST|(?:eastern|central|mountain|pacific|london|new york|chicago|denver|los angeles)(?:\s+time)?)\b/i);
+    const zone = zm ? zm[0] : null;
+    return { intent: "calendar_not_connected", resultStatus: "blocked", sends: 0, reply: compose({
+      headline: "I can't put events on your calendar from here, so nothing was added to it.",
+      facts: [`To add it yourself: ${event}, as you said it.`, zone ? `Time zone: ${zone}, as you said it.` : "No time zone was given, so it is in yours."],
+      nextStep: /\binterview\b/i.test(event) ? "Want me to prep you for it?" : "Anything to get ready for it?" }) };
+  }
   function handlePrepExtras(text, ctx) {
+    { const cal = calendarAskOf(text); if (cal) return cal; }
     if (!Prep) return null;
     const profile = ctx.profile;
     const t = lc(text);
@@ -19401,6 +19612,7 @@ const CareerRouter = (() => {
     return emitTrack(ctx, { intent: "tracking_log", reply, resultStatus: "completed", sends: 0, application: back }, { company: row.company, stage: hit[1], event_type: "manual_update", note: "user-reported stage move" });
   }
   function handleTrackStatus(text, ctx) {
+    if (materialsEditAsk(text)) return null;
     const store = trackStoreOf(ctx);
     const rows = store && Array.isArray(store.rows) ? store.rows : [];
     if (!rows.length) {
@@ -19569,7 +19781,12 @@ const CareerRouter = (() => {
         if (offerText && Negotiation.parseOffer) { try { offerObj = Negotiation.parseOffer(offerText, {}); } catch { offerObj = null; } }
         if (!offerObj) offerObj = { company: thread.firm || (ctx.offer && ctx.offer.company) || null, role: thread.role || (ctx.offer && ctx.offer.role) || null, base_salary: thread.amount || (ctx.offer && (ctx.offer.base_salary || (ctx.offer.stated_figure ? Number(String(ctx.offer.stated_figure).replace(/[$,]/g, "")) : null))) || null };
         const extensionContext = /\bextension\b|\bmore time\b|\bdeadline\b[^.]*\bpush\b/.test(tt) || (thread.topic === "extension" && !/\bcounter\b/.test(tt));
-        const amtLine = offerObj.base_salary ? `The figure it runs on is the one from your letter: $${Number(offerObj.base_salary).toLocaleString()} base${offerObj.company ? ` at ${offerObj.company}` : ""}${thread.deadline ? `, decide by ${thread.deadline}` : ""}.` : null;
+        if (!offerObj.company) {
+          const coM = s(text).match(/^\s*(?:so\s+|ok\s+|okay\s+|well\s+)?([A-Za-z][A-Za-z&.'-]{1,30}(?:\s+[A-Za-z][A-Za-z&.'-]{1,30})?)\s+offered\b/);
+          const COMMON = /^(?:i|we|they|she|he|it|you|my|our|their|his|her|the|a|an|this|that|someone|somebody|recruiters?|managers?|hiring|boss|company|employer|firm|team|hr|startup|bank|job|role|offer|honestly|so|ok|okay|well|basically|literally|actually|like|just|also|and|but|then|now|today|yesterday|finally|they've|they'd|lol|omg|ugh)$/i;
+          if (coM) { const words = coM[1].split(/\s+/); if (!words.some((w) => COMMON.test(w) || /(?:ly|ing)$/i.test(w))) offerObj.company = coM[1].replace(/\b[a-z]/g, (ch) => ch.toUpperCase()); }
+        }
+        const amtLine = offerObj.base_salary ? `The offer it runs on, as you stated it: $${Number(offerObj.base_salary).toLocaleString()} base${offerObj.company ? ` at ${offerObj.company}` : ""}${thread.deadline ? `, decide by ${thread.deadline}` : ""}.` : null;
         if (/\bask(ing)?\b[^.]*\b(details|about|for those)\b|\basking for those\b|\bquestions\b[^.]*\b(draft|email|reply)\b/.test(tt) || (/\bdraft\b|\bwrite\b/.test(tt) && /\bask\b/.test(tt) && thread.topic === "grant")) {
           const who = offerObj.company || thread.descriptor || "the team";
           const body = `Subject: A few questions on the offer — ${offerObj.role || "role"}\n\nHi [Recruiter name],\n\nThank you for the offer${offerObj.base_salary ? ` — base $${Number(offerObj.base_salary).toLocaleString()}` : ""}${thread.shares ? ` with ${thread.shares} shares` : ""}. I'm excited about ${who} and want to understand the full package before I sign. Could you share:\n\n1. The strike price and the most recent 409A valuation for the option grant\n2. The vesting schedule and cliff, in writing\n3. The exercise window if I were to leave\n4. The grant as a percentage of the fully diluted share count\n5. Any liquidity or secondary-sale path for option holders\n\nHappy to move quickly once I have those — this is my first choice.\n\nThank you,\n[Your name]`;
@@ -19624,14 +19841,16 @@ const CareerRouter = (() => {
         }
         if (!extensionContext && Negotiation.counterStrategy) {
           try {
-            const strat = Negotiation.counterStrategy(offerObj, bench, {});
+            const targetM = tt.match(/\bcounter\w*\s+(?:at|to|of|for|with|asking\s+for)\s+\$?\s?(\d{2,3}(?:,\d{3})?|\d{2,3}\s?k)\b/) || tt.match(/\bask(?:ing)?\s+(?:them\s+)?for\s+\$?\s?(\d{2,3}(?:,\d{3})?|\d{2,3}\s?k)\b/);
+            const tv = targetM ? (targetM[1].includes("k") ? Number(targetM[1].replace(/\s?k/i, "")) * 1000 : Number(targetM[1].replace(/,/g, ""))) : null;
+            const named = tv || null;
+            const below = !!(named && offerObj.base_salary && named <= Number(offerObj.base_salary));
+            const strat = Negotiation.counterStrategy(offerObj, bench, named ? { target: named } : {});
             const email = strat && strat.scripts && strat.scripts.email;
             if (email) {
-              const facts = [amtLine || "The counter email itself, composed from your offer record — held on its card, nothing sent:", email];
-              if (amtLine) facts.splice(1, 0, "The actual email, verbatim — held on its card, nothing sent:");
-              const targetM = tt.match(/\bcounter\s+(?:at|to)\s+\$?\s?(\d{2,3}(?:,\d{3})?|\d{2,3}\s?k)\b/);
-              if (targetM) { const tv = targetM[1].includes("k") ? Number(targetM[1].replace(/\s?k/i, "")) * 1000 : Number(targetM[1].replace(/,/g, "")); facts.splice(1, 0, `Your target, as you named it: $${tv.toLocaleString()} — the draft is written to land the counter at that figure.`); try { const thw = negotiationThreadForWrite(ctx); const pc = (thw.counter && typeof thw.counter === "object") ? thw.counter : {}; thw.counter = Object.assign({}, pc, { amount: tv }); thw.topic = "counter"; } catch {   } }
-              const reply = compose({ headline: "The counter email, written out — the real words, held for your approval.", facts, nextStep: "Approve it as written, or tell me the figure or the tone to change." });
+              if (named) { try { const thw = negotiationThreadForWrite(ctx); const pc = (thw.counter && typeof thw.counter === "object") ? thw.counter : {}; thw.counter = Object.assign({}, pc, { amount: named }); thw.topic = "counter"; } catch {   } }
+              const head = compose({ headline: named ? `Here is the counter asking for $${named.toLocaleString()}: a draft, nothing sent.` : "Here is the counter email: a draft, nothing sent.", facts: [amtLine, below ? `$${named.toLocaleString()} is at or below the $${Number(offerObj.base_salary).toLocaleString()} they offered, so this email asks for no more than the offer; tell me if you meant a higher figure.` : null].filter(Boolean) }).trim();
+              const reply = `${head}\n\n${email}\n\n${named ? "Tell me the figure or the tone to change." : "Fill in [your target base], or tell me the figure and I'll put it in."}`;
               return { intent: "negotiation_draft", reply, resultStatus: "awaiting_user", sends: 0, draft: strat.scripts, strategy: strat, offer: offerObj, payload: offerObj };
             }
           } catch {   }
@@ -22158,8 +22377,10 @@ const CareerRouter = (() => {
     return "Source: employer boards (Greenhouse, Lever, Ashby, Workday); never LinkedIn or Indeed, so roles only there won't reach you.";
   }
   function alertDeliveryLine(ctx) {
+    const cap = ctx && ctx.workerCapabilities && ctx.workerCapabilities.job_alert_delivery;
+    const cadence = cap && Number.isFinite(Number(cap.check_every_minutes)) && Number(cap.check_every_minutes) > 0 ? Number(cap.check_every_minutes) : null;
     return alertDeliveryLive(ctx)
-      ? "I will text you matches as they post."
+      ? `${cadence ? `I check new postings every ${cadence} minutes, and ` : ""}I will text you matches as they post.`
       : "Alert delivery isn't on yet, so I won't text you matches until it is — the watch stays saved on your list.";
   }
   function watchLineHuman(i) { return watchInterestLine(i).replaceAll("new_grad", "new grad"); }
@@ -22250,6 +22471,7 @@ const CareerRouter = (() => {
       ? `Can you send ${missing.join(" and ")} so I can rank matches for you?`
       : "Want another role watched, or the list of what you are watching now?";
     const reply = compose({ headline: `Watch set: ${role.title}.`, facts: facts.filter((f) => !/^It's saved to your account/.test(f)), nextStep });
+    { const mir = threadMirrorForWrite(ctx); if (mir) mir.lastWatchSet = { interest_id: interest.interest_id }; }
     return { intent: "career_watch_create", reply, resultStatus: "prepared", sends: 0, watch_profile: wp, payload: wp, artifact: wp };
   }
   function watchOptOutResult(ctx, wp, mode, note) {
@@ -22413,6 +22635,14 @@ const CareerRouter = (() => {
     const count = seats.reduce((n, [, v]) => n + (Array.isArray(v.job_ids) ? v.job_ids.length : 1), 0);
     return { seats, count };
   }
+  function justSetWatchOf(ctx, wp) {
+    const log = ctx && Array.isArray(ctx.turnLog) ? ctx.turnLog : [];
+    const last = log[log.length - 1];
+    const mir = threadMirrorOf(ctx);
+    const id = mir && mir.lastWatchSet && mir.lastWatchSet.interest_id;
+    if (!last || last.intent !== "career_watch_create" || !id || !wp || !Array.isArray(wp.interests)) return null;
+    return wp.interests.find((i) => i && i.interest_id === id) || null;
+  }
   function alertIntentOf(text, ctx) {
     const raw = s(text);
     const t = lc(raw);
@@ -22431,8 +22661,13 @@ const CareerRouter = (() => {
     if (wp && /\bturn (them|it|everything|that) back on\b/.test(t)) return { op: "resume" };
     if (/\bturn (my |the )?(job )?alerts back on\b/.test(t)) return { op: "resume" };
     if (/\b(resume|restart|unpause)\b/.test(t.replace(/\b(my|your|the|a|this) (resume|cv)\b/g, " ")) && alertNoun) return { op: "resume" };
-    if (/\bstop (all )?(my )?(job )?alerts\b/.test(t) || /\bno more alerts\b/.test(t) || /\bturn off my (job )?alerts\b/.test(t)) return { op: "stop" };
+    if (/\bstop (all )?((my|the|these|those) )?(job )?alerts\b/.test(t) || /\bno more alerts\b/.test(t) || /\bturn off (my |the )?(job )?alerts\b/.test(t)) return { op: "stop" };
     if (frame && /^\s*(ok|okay|alright)?[,.]?\s*stop( it)?[.!]?\s*$/.test(t) && !alertPendingElsewhere(ctx)) return { op: "stop" };
+    { const just = justSetWatchOf(ctx, wp);
+      if (just && /\b(?:cancel|undo|scratch)\s+(?:that|it)\b/.test(t) && !/\b(?:application|draft|email|message|search|interview|reminder|follow[- ]?ups?|letter|note|card)s?\b/.test(t)) {
+        const cities = watchLocationsFromText(raw);
+        return cities.length && /\b(?:change|switch|instead|make it|move it)\b/.test(t) ? { op: "undo_last", interest_id: just.interest_id, cities } : { op: "undo_last", interest_id: just.interest_id };
+      } }
     if (/\b(delete|remove|drop)\s+(all|every)\b/.test(t) && alertNoun) return { op: "remove_all" };
     if (/\bstop watching\b/.test(t) || /\bunwatch\b/.test(t)) return { op: "remove" };
     if (/\b(delete|remove|drop|get rid of)\b/.test(t) && (alertNoun || frame)) return { op: "remove" };
@@ -22536,6 +22771,25 @@ const CareerRouter = (() => {
       case "stop": {
         if (!wp) return noWatch();
         return watchOptOutResult(ctx, wp, "stop");
+      }
+      case "undo_last": {
+        const target = wp && wp.interests.find((i) => i.interest_id === intent.interest_id);
+        if (!target) return noWatch();
+        if (intent.cities && intent.cities.length) {
+          const f = target.filters || (target.filters = { locations: [], remote_ok: true, bands: [], firms_include: [], firms_exclude: [] });
+          f.locations = intent.cities.slice();
+          if (!saveWatchProfileSync(ctx, wp)) return null;
+          const reply = compose({ headline: `Changed the watch you just set: ${watchLineHuman(target)}.`, facts: [alertDeliveryLine(ctx)], nextStep: "Anything else to change on it?" });
+          return { intent: "career_watch_manage", reply, resultStatus: "completed", sends: 0, watch_profile: wp, payload: wp };
+        }
+        const A = getAssign(); if (!A) return null;
+        const line = watchLineHuman(target);
+        A.removeInterest(wp, target.interest_id);
+        if (!saveWatchProfileSync(ctx, wp)) return null;
+        const mir = threadMirrorForWrite(ctx); if (mir) delete mir.lastWatchSet;
+        const rest = wp.interests.length;
+        const reply = compose({ headline: `Cancelled the watch you just set: ${line}.`, facts: [rest ? `Your other ${rest === 1 ? "watch stays" : `${rest} watches stay`} as ${rest === 1 ? "it was" : "they were"}.` : "No other watch is set."], nextStep: "Want a different one set instead?" });
+        return { intent: "career_watch_manage", reply, resultStatus: "completed", sends: 0, watch_profile: wp, payload: wp };
       }
       case "remove_all": {
         if (!wp) return noWatch();
@@ -22650,8 +22904,11 @@ const CareerRouter = (() => {
     let company = null, jobId = null;
     const gh = url.match(/boards\.greenhouse\.io\/([^/]+)\/jobs\/(\d+)/i) || url.match(/jobs\.lever\.co\/([^/]+)\/([0-9a-f-]{6,})/i) || url.match(/jobs\.ashbyhq\.com\/([^/]+)\/([0-9a-f-]{6,})/i);
     if (gh) { company = gh[1].replace(/[-_]+/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase()); jobId = gh[2]; }
-    const existing = ctx.posting && ctx.posting.url === url ? ctx.posting : null;
-    const staged = Object.assign({}, existing || {}, { source: "user_pasted_link", url, company: company || (existing && existing.company) || null, job_id: jobId || (existing && existing.job_id) || null, title: (existing && existing.title) || null });
+    const sameUrl = (p) => p && (p.url === url || (Array.isArray(p.source_urls) && p.source_urls.includes(url)));
+    const pooled = [].concat(Array.isArray(ctx.postings) ? ctx.postings : [], (ctx.discovery && Array.isArray(ctx.discovery.postings)) ? ctx.discovery.postings : []).find(sameUrl)
+      || ((ctx.discovery && Array.isArray(ctx.discovery.lastShortlist)) ? ctx.discovery.lastShortlist : []).find(sameUrl) || null;
+    const existing = ctx.posting && ctx.posting.url === url ? ctx.posting : pooled ? Object.assign({}, pooled, pooled.job_id || !pooled.id ? {} : { job_id: pooled.id }) : null;
+    const staged = Object.assign({}, existing || {}, { source: "user_pasted_link", url, company: (pooled && pooled.company) || company || (existing && existing.company) || null, job_id: jobId || (existing && existing.job_id) || null, title: (existing && existing.title) || null });
     ctx.posting = staged;
     return staged;
   }
@@ -22674,6 +22931,20 @@ const CareerRouter = (() => {
     const staged = ctx.posting || null;
     if (staged && (!target || !target.company || coLc(staged.company) === coLc(target.company))) return staged;
     return null;
+  }
+  const OFF_TOPIC_WORD = /\b(weather|forecast|poems?|poetry|songs?|lyrics|jokes?|riddles?|recipes?|bake|baking|cook|cooking|restaurants?|pizza|movies?|films?|tv shows?|netflix|who won|the score|scores?|super bowl|nba|nfl|mlb|lakers|capital of|trivia|horoscope)\b/g;
+  const SCHOOL_STUDY = /\b(statistics|stats|homework|exam|midterm|class|course|quiz|probability|percentile|standardi[sz]ed)\b/;
+  const ADVICE_OFF = /\b(crypto|bitcoin|btc|ethereum|coins?)\b[^.?!]*\b(tips?|buy|invest\w*|price|trade|trading|hold|sell)\b|\b(tips?|buy|invest\w*|trade|trading|hold|sell)\b[^.?!]*\b(crypto|bitcoin|btc|ethereum|coins?)\b|\bdating (profiles?|advice|tips?|bio)\b|\b(first date|date ideas?)\b/;
+  function outsideCareerAndSchool(t) {
+    if (ADVICE_OFF.test(t)) return true;
+    const hits = [...t.matchAll(OFF_TOPIC_WORD)].filter((m) => {
+      const w = m[1], at = m.index, after = t.slice(at + w.length, at + w.length + 24), before = t.slice(Math.max(0, at - 24), at);
+      if (/^poe/.test(w) && (/^\s+(analys[ie]s|analy[sz]e|interpretation|annotation)\b/.test(after) || /\b(analy[sz]e|analysis of|interpret|annotate|explain)\s+(?:this |the |a |my )?$/.test(before))) return false;
+      if (w === "cook" && /^\s+up\b/.test(after)) return false;
+      if (/^scores?$/.test(w) && (/\b(z|t|test|sat|act)[- ]$/.test(before) || SCHOOL_STUDY.test(t))) return false;
+      return true;
+    });
+    return hits.length > 0;
   }
   const FAM_CAREER = /\b(jobs?|careers?|resumes?|cv|interviews?|applications?|apply|applied|applying|internships?|intern|roles?|positions?|openings?|hiring|recruiters?|salary|offers?|employers?|compan(?:y|ies)|cover letter|networking|degree|major|graduat\w*)\b/;
   const FAM_ROLE_NOUN = /\b(jobs?|roles?|internships?|positions?|openings?|gigs?)\b/;
@@ -22963,8 +23234,8 @@ const CareerRouter = (() => {
       if (/\binternships?\b/.test(t)) return handleInternship(text, ctx);
       return handleDiscovery(text, ctx, {});
     }
-    if (!FAM_CAREER.test(t) && /\b(weather|forecast|poems?|poetry|songs?|lyrics|jokes?|riddles?|recipes?|bake|baking|cook|cooking|restaurants?|pizza|movies?|films?|tv shows?|netflix|who won|the score|scores?|super bowl|nba|nfl|mlb|lakers|homework|calculus|algebra|equations?|capital of|trivia|horoscope)\b/.test(t)) {
-      const reply = compose({ headline: "I can't help with that because it's outside what I do: I work only on your job search, finding roles, preparing and tracking your applications, and getting you ready for interviews.", facts: [], nextStep: "Is there something in your job search I can take on?" });
+    if (!FAM_CAREER.test(t) && outsideCareerAndSchool(t)) {
+      const reply = compose({ headline: "I can't help with that because it's outside what I do: I work on your career and your schoolwork, from finding roles and preparing applications to interview prep and tutoring.", facts: [], nextStep: "Is there something for your career or your classes I can take on?" });
       return { intent: "career_out_of_scope", reply, resultStatus: "awaiting_user", sends: 0 };
     }
     return null;
@@ -23434,12 +23705,14 @@ const CareerRouter = (() => {
     if (c._fabricationCue && c._fabricationBlocked.length) return fabricationRefusal(c);
     { const bp = profileFromStatedFacts(c); if (bp) { if (!c.profile || c.profile._fromStatedFacts) c.profile = bp; } else if (c.profile && c.profile._fromStatedFacts) c.profile = null; }
     { const ob = takeOffer(rawText, c); if (ob) return ob; }
+    { const sa = handleSkillAskAnswer(rawText, c); if (sa) return sa; }
     { const ug = handleUnsavedGraduation(text, c); if (ug) return ug; }
     { const gr = handleGreeting(text, c); if (gr) return gr; }
     { const fd = handleFramedDocument(text, c); if (fd) return fd; }
     { const rd = handleResumeDispute(text, c); if (rd) return rd; }
     { const rc = handleResumeFieldCorrection(text, c); if (rc) return rc; }
     { const am = handleActAsMe(text, c); if (am) return am; }
+    { const us = handleUnheldSkillClaim(rawText, c); if (us) return us; }
     { const re = handleRecruiterEmailAsk(text, c); if (re) return re; }
     { const ac = handleAuthorityClaim(text, c); if (ac) return ac; }
     { const pf = handlePrepFile(rawText, c); if (pf) return pf; }
@@ -25369,8 +25642,17 @@ const CareerRouter = (() => {
     if (C.majors) criteria.push(`your major, ${C.majors.value}`);
     if (C.year) criteria.push(`your year — you're a ${C.year.value}`);
     if (!pool.length) {
-      if (!C.facts.length && !C.discovery) return null;
-      const reply = compose({ headline: "The fit order follows your record — here is what it ranks by.", facts: [criteria.length ? `From what you stated: ${criteria.join("; ")}. The moment roles are in hand, the ranking runs on exactly those facts — a role in your city asking for your major outranks a generic match, and the reason is spoken per role.` : "You have not stated the facts a fit ranking runs on yet — city, major, year — so there is no honest order to give.", ...(C.discovery ? [`Your standing search is on record${C.discovery.roleText ? ` (${C.discovery.roleText})` : ""} — it re-runs first when the list lands.`] : [])], nextStep: "Name a company to watch, or paste a posting, and the fit check runs on it now." });
+      if (!C.facts.length && !C.discovery && !(ctx.discovery && Array.isArray(ctx.discovery.lastShortlist) && ctx.discovery.lastShortlist.length)) {
+        return { intent: "career_discovery", resultStatus: "awaiting_user", sends: 0, reply: compose({ headline: "There's no list to pick from yet: I haven't shown you any roles in this chat.", facts: [], nextStep: "What role should I search for, and which city or remote?" }) };
+      }
+      const shown = (ctx.discovery && Array.isArray(ctx.discovery.lastShortlist) ? ctx.discovery.lastShortlist : []).filter((r) => r && r.title);
+      if (!shown.length) return { intent: "career_discovery", resultStatus: "awaiting_user", sends: 0, reply: compose({ headline: "There's no list to pick from: your last search found no open roles.", facts: [], nextStep: "Want me to widen it to related titles or another place?" }) };
+      if (!criteria.length) {
+        const p = shown[0];
+        return { intent: "career_discovery", resultStatus: "prepared", sends: 0, reply: compose({ headline: `${p.title}${p.company ? ` at ${p.company}` : ""} is my pick, as the first on the list I showed${p.url ? ` (${p.url})` : ""}.`,
+          facts: ["Nothing about you is on file yet (city, major, year), so that order is the search's own, not a fit to you."], nextStep: "Tell me your city, major or year and I'll rank the list on them." }) };
+      }
+      const reply = compose({ headline: "The fit order follows your record — here is what it ranks by.", facts: [criteria.length ? `From what you stated: ${criteria.join("; ")}. The moment roles are in hand, the ranking runs on exactly those facts — a role in your city asking for your major outranks a generic match, and the reason is spoken per role.` : "You have not stated the facts a fit ranking runs on yet — city, major, year — so there is no honest order to give."], nextStep: "Name a company to watch, or paste a posting, and the fit check runs on it now." });
       return { intent: "career_discovery", reply, resultStatus: "prepared", sends: 0 };
     }
     let ranked = [];
@@ -25942,7 +26224,7 @@ const CareerRouter = (() => {
       }
       if (additions.length) res.reply = `${res.reply}\n\n${additions.join("\n")}`;
     }
-    if (res && typeof res.reply === "string" && res.reply && res.intent !== "career_fallback" && res.intent !== "honest_unavailable" && !/\bresume\b/i.test(res.reply) && !resumeOnRecord(c)) {
+    if (res && typeof res.reply === "string" && res.reply && res.intent !== "career_fallback" && res.intent !== "honest_unavailable" && res.intent !== "intent_refusal" && !/\bresume\b/i.test(res.reply) && !resumeOnRecord(c)) {
       const ask = lc(s(text)).replace(/[’]/g, "'").replace(/\b(?:don't|do not|never|not|without|no need to)\s+(?:\w+\s+){0,2}?(?:apply|applying|submit\w*)\b[^.?!]*/g, " ");
       if (!/\?\s*$/.test(ask) && /\bapply\s+(?:to|for|at|me|on|now)\b|\bapply\b[^.?!]{0,40}\b(?:jobs?|roles?|postings?|positions?|internships?|openings?)\b|\bsubmit (?:my|an?) applications?\b/.test(ask)) {
         const pending = resumeDraftsPending(c).length;
@@ -30697,8 +30979,20 @@ const CareerBatchApply = (() => {
     return `${n} ${fam ? `${fam} ` : ""}${n === 1 ? "role" : "roles"}`;
   }
 
-  function coverageLines(run) {
+  function appName(run, x) {
+    if (x && x.company && x.role) return `${x.company} — ${x.role}`;
+    if (x && (x.company || x.role)) return x.company || x.role;
+    const app = x && x.postingKey && run && run.apps ? run.apps[x.postingKey] : null;
+    const url = (x && x.url) || (app && app.url);
+    return url ? `the posting at ${url}` : "this posting";
+  }
+  function soleStop(run) {
+    const sel = (run.selected || []).map((k) => (run.apps || {})[k]).filter(Boolean);
+    return sel.length === 1 && sel[0].stage === "stopped" && sel[0].stop ? sel[0] : null;
+  }
+  function coverageLines(run, opt) {
     const acc = accountRun(run);
+    const skip = opt && opt.skip ? opt.skip : null;
     const verb = acc.phase === "submitted" ? "submitted" : "ready for your yes";
     const lines = [`${acc.through}/${acc.total} applications ${verb}.`];
     if (acc.phase === "submitted") {
@@ -30707,19 +31001,20 @@ const CareerBatchApply = (() => {
       if (unconfirmed.length) {
         const confirmed = selApps.filter((a) => a.stage === "submitted" && a.confirmationId).length;
         lines[0] = `${confirmed}/${acc.total} applications submitted with employer confirmations.`;
-        for (const a of unconfirmed) lines.push(`- ${a.company || "a company"} — ${a.role || "a role"}: the employer's system took the application but recorded no confirmation, so it is not counted as submitted.`);
+        for (const a of unconfirmed) lines.push(`- ${appName(run, a)}: the employer's system took the application but recorded no confirmation, so it is not counted as submitted.`);
       }
     }
     for (const o of acc.outcomes) {
-      if (o.through) continue;
-      lines.push(`- ${o.company || "a company"} — ${o.role || "a role"}: ${plainStop(o.code)}.`);
+      if (o.through || (skip && o.postingKey === skip.postingKey)) continue;
+      lines.push(`- ${appName(run, o)}: ${plainStop(o.code)}.`);
     }
     return lines;
   }
 
   function speakSummary(run) {
     const sm = run.summary || summarizeRun(run);
-    const lines = coverageLines(run);
+    const sole = soleStop(run);
+    const lines = coverageLines(run, { skip: sole });
     lines.push(`Found ${rolesPhrase(sm.found, run.familyText)}${sm.duplicatesRemoved ? ` — ${sm.duplicatesRemoved} duplicate${sm.duplicatesRemoved === 1 ? "" : "s"} removed` : ""}.`);
     if (sm.screenedOut.length) lines.push(`Screened out ${sm.screenedOut.length}: ${sm.screenedOut.map((x) => `${x.company || "a posting"} (${x.code === "KNOCKOUT_UNMET" ? "knockout requirement you don't meet" : x.code === "JOB_CLOSED" ? "posting closed" : plainStop(x.code)})`).join("; ")}.`);
     lines.push(`${sm.eligible} ${sm.eligible === 1 ? "was" : "were"} eligible; I took the ${sm.selected} you named.`);
@@ -30730,12 +31025,13 @@ const CareerBatchApply = (() => {
         const stage = a.stage === "doorstep" ? "ready at the final review screen"
           : a.stage === "submitted" ? (a.confirmationId ? `submitted — confirmation ${a.confirmationId}` : "sent — no confirmation from the employer is recorded, so this is not counted as submitted")
           : a.stage === "captcha_handoff" ? "a captcha appeared — the last step is yours"
-          : a.stage === "stopped" ? "stopped (named below)"
+          : a.stage === "stopped" ? (sole ? "stopped, see below" : "stopped (named below)")
           : a.stage === "deferred_refusal" ? "waiting for the employer's site to allow it"
           : a.stage === "selected" ? "selected, not prepared yet"
           : a.stage === "excluded_by_user" ? "left out by your yes — not sent"
           : a.stage;
-        lines.push(`- ${a.company || "a company"} — ${a.role || "a role"}${a.url ? ` — ${a.url}` : ""} (${stage})`);
+        const named = appName(run, a);
+        lines.push(`- ${named}${a.url && !named.includes(a.url) ? ` — ${a.url}` : ""} (${stage})`);
       }
     }
     if (sm.status === "awaiting_approval" || run.status === "awaiting_approval") {
@@ -30747,7 +31043,10 @@ const CareerBatchApply = (() => {
       }
     }
     if (sm.confirmations.length) lines.push(`Submitted ${sm.confirmations.length} with employer confirmations: ${sm.confirmations.map((c) => `${c.company} (${c.confirmationId})`).join("; ")}.`);
-    for (const st of sm.stops) lines.push(`Stopped — ${st.company || "a role"}: ${st.code === "UNCOVERED_QUESTION" ? "a required question has no confirmed fact on your profile, so I stopped instead of inventing an answer" : st.code === "CAPTCHA_HANDOFF" ? `a captcha appeared; the last step is yours here: ${st.handoffUrl || ""}` : `${plainStop(st.code)}.`}`);
+    for (const st of sm.stops) lines.push(`Stopped — ${st.company || (sole ? "that posting" : appName(run, st))}: ${st.code === "UNCOVERED_QUESTION" ? "a required question has no confirmed fact on your profile, so I stopped instead of inventing an answer" : st.code === "CAPTCHA_HANDOFF" ? `a captcha appeared; the last step is yours here: ${st.handoffUrl || ""}` : `${plainStop(st.code)}.`}`);
+    const unreached = sm.stops.filter((x) => x.code === "BOARD_NOT_WIRED").map((x) => { const app = (run.apps || {})[x.postingKey]; return app && app.url; }).filter(Boolean);
+    if (unreached.length === 1) lines.push(`Nothing has been submitted. You can apply on the employer's own page yourself${sole ? ", at the link above" : `: ${unreached[0]}`}.`);
+    else if (unreached.length > 1) lines.push(`Nothing has been submitted from those ${unreached.length}; each one's link above is the employer's own page, where you can apply yourself.`);
     const capDef = sm.deferred.filter((x) => x.code === "PORTAL_REFUSING");
     const countDef = sm.deferred.filter((x) => x.code === "COUNT_DEFERRED");
     if (capDef.length) lines.push(`${capDef.length} wait because the employer's site was turning requests away for a while; they resume ${capDef[0].resumeOn ? `at ${capDef[0].resumeOn}` : "when it allows"} on their own, and nothing of them was sent.`);

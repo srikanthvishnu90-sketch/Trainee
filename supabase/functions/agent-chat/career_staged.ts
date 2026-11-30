@@ -462,6 +462,9 @@ export function stagedDecision(o: { env: Env; message: string; ctx: Record<strin
   // Spec F.2: research with a no-action boundary is the brain's research turn, before any rule that keeps the router's intent.
   if (researchReplyOn(o.env) && researchOverAction(o.message)) return { brain: true, mode, intent, reason: "company_research" };
   if (routerKept(o.env).has(intent)) return { brain: false, mode, intent, reason: "kept_on_router" };
+  // SLOP-1 (internal slop test, 2026-11-30, S0017): a File of a kind code does not build ("a weekly plan File") is the brain's,
+  // which can make it with create_file (its link minted by code). The router's "I can't make that File here" is not passed: the brain can.
+  if (intent === "file_kind_unsupported") return { brain: true, mode, intent, reason: "file_kind_ask" };
   if (marketResearchAsk(o.env, o.message, intent)) return { brain: true, mode, intent, reason: "market_research" };
   // D-062 (MIRROR-PROCESS C6, C16, C19): the person's application history and tracker (read from their Gmail confirmations), and a
   // public alumni search, are the brain's: it has the tools (agent/capability_tools.ts); code guards what they return.
@@ -628,7 +631,7 @@ export const CODE_OWNED_INTENTS: ReadonlySet<string> = new Set([
   "career_discovery", "career_internship_discovery", "discovery_dead_board",
   // drafts and documents code builds
   "outreach_draft", "negotiation_draft", "negotiation_revision", "career_tailor", "career_tailor_diff", "tailor_needs_posting", "career_essay",
-  "career_document_delivery", "calendar_proposal", "graph_intro", "graph_blurb", "profile_export",
+  "career_document_delivery", "calendar_proposal", "calendar_not_connected", "graph_intro", "graph_blurb", "profile_export",
   // writes to the person's record, onboarding, and the account's controls
   "onboarding", "onboarding_answer", "career_onboarding_needs", "profile_correction", "intent_sensitive_correction", "sensitive_answer_ask", "career_resume_ingest",
   "career_resume_correction", "career_resume_update", "career_resume_disowned", "career_resume_dispute", "career_goal_record",

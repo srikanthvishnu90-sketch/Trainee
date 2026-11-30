@@ -119,6 +119,19 @@ edge_tests=(
   tests/edge/model-calls.test.ts
   tests/edge/model-errors.test.ts
   tests/edge/agent-guards.test.ts
+  tests/edge/slop-harness-grading.test.ts
+  tests/edge/slop-file-claim.test.ts
+  tests/edge/slop-unheld-skill.test.ts
+  tests/edge/slop-truth.test.ts
+  tests/edge/slop-search-correction.test.ts
+  tests/edge/slop-review-915.test.ts
+  tests/edge/slop-rereview-915.test.ts
+  tests/edge/slop-school-scope.test.ts
+  tests/edge/slop-state.test.ts
+  tests/edge/slop-fix-1b.test.ts
+  tests/edge/slop-skill-ruling.test.ts
+  tests/edge/slop-fix-1c.test.ts
+  tests/edge/slop-research-world.test.ts
   tests/edge/s3-r12-fixes.test.ts
   tests/edge/s3-r12c-h022.test.ts
   tests/edge/s3-r12c-h013.test.ts
@@ -132,6 +145,8 @@ edge_tests=(
   tests/edge/career-ingest.test.ts
   tests/edge/career-r13-planform.test.ts
   tests/edge/career-r13-review-892.test.ts
+  tests/edge/career-apply-last-word.test.ts
+  tests/edge/career-reprepare-flush.test.ts
   tests/edge/career-ingest-scale.test.ts
   tests/edge/career-ingest-bounded.test.ts
   tests/edge/career-alerts.test.ts

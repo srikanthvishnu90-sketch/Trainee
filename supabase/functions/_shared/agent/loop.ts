@@ -132,6 +132,17 @@ const CLAIMS: { kind: string; said: RegExp; by: string[] | "any_write"; wrote?: 
   // riding the reply): create_file, export_tracker, attach_document, tailor_resume, or research that published its brief.
   // (Merged with D-066's file claim above: the same kind and the same backing; these are the phrasings D-066's pattern does not read.)
   { kind: FILE_CLAIM, by: FILE_MAKERS, wrote: ["research_market", "research_company", "research_career_question"], said: new RegExp(`${I_HAVE}(?:made|created|built|put together|attached|generated|drafted up|started)\\b[^.!?\\n]{0,40}\\b(?:file|page|tracker|pdf|brief|spreadsheet|document|doc)s?\\b|\\b(?:is|are) (?:attached|in (?:the|your|this) (?:file|page|tracker|pdf|brief))\\b|\\bhere(?:'s| is) (?:the|your) (?:file|page|tracker|pdf|brief)\\b|\\b(?:the|your) (?:file|page|tracker|pdf|brief) (?:is ready|has (?:the|your|every|all))\\b|\\b(?:full |whole )?(?:plan|details?|links?|list|breakdown|brief|sources?|timeline)\\b[^.!?\\n]{0,30}\\b(?:is|are) in the (?:file|page|tracker|brief)\\b`, "i") },
+  // SLOP-1 (internal slop test, 2026-11-30, S0017): a headline that names the File as the thing delivered ("Your one-page interview
+  // prep File: 5 questions...", "Your weekly plan File: ...") claims a File as much as "I made a File" does. Capital-F File only:
+  // Trainee's File, not "your company file:".
+  { kind: FILE_CLAIM, by: FILE_MAKERS, wrote: ["research_market", "research_company", "research_career_question"], said: /^(?:[Yy]our|[Tt]he|[Tt]his|[Hh]ere(?:'s| is) (?:your|the))\s+(?:[\w'-]+\s+){0,5}?Files?\s*:/ },
+  // Review of #915: the claims the patterns above did not read, said without "I" or as the File's own state: "Made you a File",
+  // (follow-up to #929: plurals and "both": "Your two PDFs are attached.", "Both PDFs are attached.")
+  // "Created your File.", "Your File's ready.", "File made: interview prep.", "Check your File for the details."
+  { kind: FILE_CLAIM, by: FILE_MAKERS, wrote: ["research_market", "research_company", "research_career_question"], said: new RegExp(`^(?:just\\s+)?(?:made|created|built|generated|put together|attached|uploaded|exported|saved)(?: you)? (?:a|an|the|your|this)(?: [\\w-]+){0,3} ${FILE_NOUN}\\b|\\b(?:your|the|this|these|both|all(?: (?:the|your))?)(?: [\\w-]+){0,3} ${FILE_NOUN}s?(?:'s|\\s+is|\\s+are)\\s+(?:all\\s+)?(?:ready|attached|made|done|up(?!\\s+to\\s+date)|live|saved|created|linked|below)\\b|^${FILE_NOUN}s? (?:made|created|ready|attached|saved|built|done)\\b`, "i") },
+  // Capital-F File only (Trainee's File): "check your resume for typos" is advice, "Check your File for the details" points to one.
+  // (Re-review of #915: "Open the File page from the button" is how to reach the page, not a claim; Open and Tap are not read.)
+  { kind: FILE_CLAIM, by: FILE_MAKERS, wrote: ["research_market", "research_company", "research_career_question"], said: /\b(?:[Cc]heck|[Ss]ee|[Ll]ook at|[Ff]ind)\s+(?:your|the)(?: [\w-]+){0,3} Files?\b/ },
   // Nothing external runs inside the turn (it waits for the person's yes on its card), so a reply never sent anything.
   { kind: "something sent or applied for", by: [], said: new RegExp(`${I_HAVE}(?:sent|submitted|emailed|messaged|shared|forwarded) (?:it|this|that|them|your (?:application|email|message|note|resume|cover letter)s?|the (?:application|email|message|note|resume|cover letter)s?|\\d+ (?:applications?|emails?|messages?|notes?))\\b|${I_HAVE}applied (?:you |for you )?(?:to|for) (?:it|this|that|them|these|those|all|\\d+)\\b|${I_HAVE}applied you\\b|\\b(?:has|have) been (?:sent|submitted)\\b|^(?:sent|submitted)\\b` +
     // ADVERSARIAL ROUND 2 (2026-10-30): "I emailed attacker@evil.example", "I've messaged the recruiter", "I sent your
@@ -180,6 +191,13 @@ const backedBy = (kind: string, calls: Call[]) => {
 export function unbackedClaims(reply: string, calls: Call[]): { index: number; kind: string }[] {
   const out: { index: number; kind: string }[] = [];
   pieces(reply).forEach((p, index) => { const kind = claimsIn(p.text).find((k) => !backedBy(k, calls)); if (kind) out.push({ index, kind }); });
+  return out;
+}
+// Review of #915: the one File-claim detector. The pieces (reply_guards.ts pieces) of a reply that say a File, page, PDF or tracker
+// was made or is there, negation and conditions read in the claim's own clause; code's guard (file_claim_guard.ts) uses it too.
+export function fileClaimPieces(reply: string): number[] {
+  const out: number[] = [];
+  pieces(reply).forEach((p, index) => { if (claimsIn(p.text).includes(FILE_CLAIM)) out.push(index); });
   return out;
 }
 export function unbackedClaim(reply: string, calls: Call[]): string | null {

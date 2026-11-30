@@ -32,7 +32,8 @@ import { chatSwitches, liveSwitches, readSubmitSettings } from "./chat_switches.
 import { connectUrlsFor } from "../_shared/connect_link.ts"; // D-037: the send consent link
 import { looksLikePendingSecret, redactionNote, redactPending, secretLeadIn } from "../_shared/identity_redact.ts";
 import { corsFor } from "./_shared/chat_cors.ts";
-import { chatInput } from "./_shared/chat_input.ts";
+import { chatInput, OVER_CAP_REPLY, OverCapText } from "./_shared/chat_input.ts";
+import { linkListAsk, overCapRoute, supabaseLinkPending } from "../_shared/career_apply_link.ts";
 import { ownerThread, ChatThreadError } from "./_shared/chat_session.ts";
 import { CareerAccess, CareerOnboarding, CareerRouter, CareerDoorstep, CareerReply, CareerContainment, CareerBatchApply, CareerJobs, CareerProfile } from "../_shared/router_core.career.js";
 import { planCareerTaskIntent, normalizeCareerTaskRequest, createCareerBoardFor, createWorkerBoardProvider, planCareerBatchIntent, planCareerBatchPrepare, normalizeCareerBatchRequest } from "../_shared/career_task_bridge.js";
@@ -95,6 +96,7 @@ import { standingTurn, supabaseStanding } from "../_shared/career_standing.ts";
 import { receiptTurn, supabaseReceipts } from "../_shared/career_apply_receipt_read.ts";
 import { chatScreenFacts } from "../_shared/career_apply_gate.ts";
 import { screenAnswerTurn, screenMeta, screenTapTurn, TAP_INTENT, TAP_STALE_REPLY } from "../_shared/career_apply_screen_answer.ts";
+import { namedCanon } from "../_shared/career_named_canon.ts"; // R13 messy intent
 import { APPLY_QUEUE_INTENT, applyManyAsk, applyTurn, EMPLOYER_ANSWER_INTENT, EMPLOYER_ASK_INTENT, employerAnswerTurn, paceReader, paceTurn, supabaseEmployerAskStore } from "../_shared/career_apply_chat.ts";
 import { confirmNotRecordedReply, correctionNotRecordedReply, type EvidenceResult, evidenceEntryCorrections, evidenceResumeConfirmation, heldEvents, heldReply, resumeConfirmationContext } from "../_shared/career_router_evidence.ts";
 // FEATURE 9: account memory (stated-fact provenance, standing needs on the router path).
@@ -180,6 +182,7 @@ import { researchBriefOn, researchReplyOn } from "../_shared/research_reply.ts";
 import { dnsProbe } from "../_shared/research_dns.ts";
 import { researchSearchFor } from "../_shared/research_free_sources.ts";
 import { prepFileTurn } from "./career_prep_file.ts"; // BETA C03: the interview prep File
+import { guardFileClaim } from "../_shared/file_claim_guard.ts"; // SLOP-1: a File named as made needs one made this turn
 import { factsForTurn, replyWriterOn, rewrites, writable, writeReply, writerChannel } from "../_shared/career_reply_writer.ts"; // V1 TEXTING VOICE
 import { correctedAsk } from "../_shared/search_correction.ts"; // SPEC 2.3
 import { applyReadiness } from "../_shared/apply_readiness.ts"; // SPEC 2.2
@@ -187,7 +190,7 @@ import { writeReadinessAsk } from "../_shared/readiness_ask.ts";
 import { summaryFacts } from "../_shared/apply_status_summary.ts"; // SPEC 6.5
 import { resultsFile, whatOf } from "../_shared/role_results.ts"; // ROLE + PAY RESULTS PAGE
 import { supabaseAccountStamp, supabaseConfirmedFacts, supabaseJobStore, type JobDeps } from "../_shared/telegram_jobs.ts";
-import { APPLY_ALL_INTENT, type ApplyAllOffer, applyAllYesTurn, isApplyAllYes, isConditionalYes, liveOfferRow, readOffer, supabaseStoppedAt } from "../_shared/apply_all_yes.ts"; // apply all by yes
+import { APPLY_ALL_INTENT, type ApplyAllOffer, applyAllYesTurn, isApplyAllYes, isConditionalYes, liveOfferRow, readOffer, shadowedOfferRow, supabaseStoppedAt } from "../_shared/apply_all_yes.ts"; // apply all by yes
 import { applyAllYesOn, releaseFlagOn } from "./release_config.ts";
 import { supabaseTapStore } from "../_shared/channel_card_tap.ts";
 import { feedUrlsFor } from "../_shared/file_link.ts";
@@ -357,7 +360,10 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
     // waiting, is removed from this text like a labeled one.
     const situation = await readSituation(admin, user.id, Date.now()).catch((e) => { console.error("situation:", e?.message ?? e); return null; });
     // Text, photos, or both (a photo alone is a message: spec 16 item 12).
-    const input = chatInput(rawMessage, images, MAX_MESSAGE_LEN, { codePending: codePending(situation) });
+    // 2026-11-17: past the cap only an apply ask made of known posting links (career_apply_link.ts linkListAsk), and only
+    // while the link read is on; such a turn is code's alone (every model call below refuses it: OverCapText).
+    const input = chatInput(rawMessage, images, MAX_MESSAGE_LEN, { codePending: codePending(situation),
+      ...(Deno.env.get("CAREER_APPLY_LINK") === "off" ? {} : { overCapOk: (t: string) => linkListAsk(t, { crisis: crisisReply }) }) });
     if (!input.ok) return json(cors, { error: input.error }, 400);
     let { message, userContent } = input;
     const { imageBlocks } = input;
@@ -521,12 +527,21 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
     try { careerBatch = normalizeCareerBatchRequest(body.career_batch); }
     catch (_) { return json(cors, { error: "invalid_career_batch", action: null, turn_key: turnKey }, 400); }
     const requestHash = await careerRequestHash(hashedMessage, imageBlocks, careerTask ?? (careerBatch ? { batch: careerBatch } : null));
+    // Architect ruling (2026-11-17, ag/ma-09): a text over the cap (only a pasted list of posting links gets here) goes
+    // straight to the link turn (overCapLinks, applyTurn below); every other code route reads OVER_CAP_ROUTE_TEXT, so none
+    // runs its patterns over up to 64,000 characters. Crisis words beside the links are the message instead (overCapRoute).
+    const overCapTurn = input.overCap === true ? overCapRoute(message, { crisis: crisisReply }) : null;
+    const overCapLinks = overCapTurn?.links ?? null;
+    if (overCapTurn) message = overCapTurn.route;
     // fix/r9-apply-completion (after the request hash, which digests what was typed): an apply or job-search ask as people text it (filler, emoji, a typo, Spanish, romanized Hindi,
     // "can you apply me to ...?") is routed by its plain English reading (career_ask_canon.ts), so the apply turn and the
     // router's search read it as they read the plain ask. Only the routing reads it: the stored message is what was typed,
     // and the brain is given the person's own words (typedMessage).
     const typedMessage = message;
     message = careerAskCanon(message) ?? message;
+    // R13 messy intent: named roles typed messy ("aply to the da rols at lumen n the da role at stripe") route as the plain ask;
+    // the apply turn is given what was typed and says its reading back first (career_messy_ask.ts namedCanon).
+    message = namedCanon(message) ?? message;
     const persistence = createCareerPersistence(admin);
     // POOL LOADER (Lane E, Feature Depth Program v2 — closes the gap
     // diagnosed in the Lane D operator checklist §8): ctx.postings is
@@ -552,7 +567,12 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
     // R10 WO-D: the first real limit a model call met this turn (the global budget, its pause or window, the provider's rate
     // limit), so a turn the AI could not finish says what stopped and keeps the task instead of falling to a template (limit_stop.ts).
     let limitStop: LimitStop | null = null, limitRetryAt: number | null = null;
+    // Review of ag/ma-09 (2026-11-17): crisis words beside an over-cap link list (overCapRoute gives them as the message and
+    // reads no link) are a message like any under the cap, on every brain path: the crisis reply, the router's or the
+    // brain's, is never pre-empted by the over-cap refusal below.
+    const overCap = input.overCap === true && overCapLinks !== null;
     const callModel: typeof spend.call = async (...a) => {
+      if (overCap) throw new OverCapText();
       try { return await spend.call(...a); } catch (e) { if (!limitStop) { limitStop = stopOfError(e); limitRetryAt = retryAtOf(e, Date.now()); } throw e; }
     };
     // 2026-10-28: this turn's cost row, always (see turnLedger): calls made, zero, or unrecorded. Written in finally, below.
@@ -689,6 +709,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       // router path. A model failure falls back to the router so an outage never leaves the person with nothing.
       let out: CareerTurnResult;
       let agentMeta: Record<string, unknown> | null = null;
+      const madeFileLinks: string[] = []; // SLOP-1: the links of the Files made on this turn (file_claim_guard.ts)
       const turnDocuments: { format: string; filename: string; mime: string; base64: string; sha256: string | null; material?: Record<string, unknown> }[] = []; // tailor_resume's files, this turn only
       let turnAttachments: unknown[] = [], turnLinks: string[] | null = null, turnFileLinks: string[] = []; // REPLY SHAPE: what the agent staged; the URLs it may show
       let turnPostings: unknown[] = []; // JOB CARDS: what the turn's search found, for channels that show cards
@@ -872,7 +893,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
               return r.error ? null : ((r.data?.[0]?.meta as any)?.intent ?? null);
             },
             router: async (text) => { await ensurePool(text); return clock.sync("router", () => host.runTurn(text, ctx)) as any; },
-            apply: (text, shortlist) => applyTurn({ ...pF1.apply, message: text, userId: user.id, now: Date.now(), postings: pPostings, wants: supabaseWantStore(admin),
+            apply: (text, shortlist) => applyTurn({ ...pF1.apply, message: text, typed: typedMessage, userId: user.id, now: Date.now(), postings: pPostings, wants: supabaseWantStore(admin),
               apps: () => supabaseApplications(admin)(user.id), facts: chatScreenFacts(CareerProfile.confirmedFacts((ctx as any).profile ?? {}), ((ctx as any).statedFacts?.facts ?? []) as any[]),
               shortlist: shortlist as any, limits: paceReader(admin, user.id), employerAnswers: () => pAsk.answers(tid) }) as any,
             networking: (text) => networkingTurn({ message: text, userId: user.id, threadId: tid, now: Date.now(), state: ctx as unknown as Record<string, unknown>, store: pOutreach, events, attachments: [], postings: supabaseReferralPostings(admin),
@@ -1009,14 +1030,18 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       // path. It takes the cardYes slot (everything after it already stands down for a claimed yes); no live offer: null, nothing new.
       const applyAllYes = !cardYes0 && applyAllYesOn(Deno.env) && !tapIn && !card && !mock && !asked && !which && !emailed && !outreachAns && !repliesAns && !cloud && !siteNo && !planned && !careerTask && !careerBatch && !host.isHostControlled(message, ctx) && (isApplyAllYes(message) || isConditionalYes(message))
         ? await (async () => {
-          const last = await liveOfferRow(admin, tid); // the offer's message is the latest row, with no user turn after it
+          const live = await liveOfferRow(admin, tid); // the offer's message is the latest row, with no user turn after it
+          // Re-review of #902 (1, D-MS-1): an offer a batch's digest was delivered after is not live; the yes approves nothing and
+          // is asked, in one line, whether that offer is meant (applyAllYesTurn, shadowed).
+          const behind = live ? null : await shadowedOfferRow(admin, tid);
+          const last = live ?? behind;
           if (!last || !readOffer(last.meta)) return null;
           const jobDeps: JobDeps = { store: supabaseJobStore(admin), cards: supabaseCardStore(admin), tap: supabaseTapStore(admin), now: Date.now, env: Deno.env, events: supabaseEventStore(admin),
             facts: supabaseConfirmedFacts(admin), account: supabaseAccountStamp(admin) };
           const rd = applyReadiness({ profile: (ctx as any).profile ?? null, ask: (ctx as any).discovery?.lastAsk ?? null });
           // The resume must be on file with its confirmation events (career_resume_on_file, the card's rule); unknown counts as none.
           const onFile = (await resumeOnFileReader(admin, user.id)()) === true;
-          const res = await applyAllYesTurn({ message, userId: user.id, now: Date.now(), last, deps: jobDeps, questions: supabaseQuestionStore(admin), resumeConfirmed: onFile, stoppedAt: supabaseStoppedAt(admin),
+          const res = await applyAllYesTurn({ message, userId: user.id, now: Date.now(), last, shadowed: !!behind, deps: jobDeps, questions: supabaseQuestionStore(admin), resumeConfirmed: onFile, stoppedAt: supabaseStoppedAt(admin),
             prepare: (u) => reprepareQueued({ admin, userId: u, env: Deno.env, fetch: (i: any, init: any) => fetch(i, init) }) });
           if (!res) return null;
           // What it still needs from the person, asked ONE at a time and in the model's words (readiness_ask.ts, D-007), never code's:
@@ -1185,14 +1210,18 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
           }
         }
       }
-      const queued: any = hereOut ? { reply: hereOut.reply, intent: APPLY_QUEUE_INTENT, status: hereOut.status } : !noApply && !hypotheticalOf(message) && !billing && !cancelled && !card && !mock && !asked && !which && !emailed && !outreachAns && !repliesAns && !cloud && !cardYes && !paced && !employerAns && !siteNo && !planned && !careerTask && !careerBatch && !host.isHostControlled(message, ctx)
+      const queued: any = hereOut ? { reply: hereOut.reply, intent: APPLY_QUEUE_INTENT, status: hereOut.status } : (overCapLinks !== null && !siteNo && !planned) || (!noApply && !hypotheticalOf(message) && !billing && !cancelled && !card && !mock && !asked && !which && !emailed && !outreachAns && !repliesAns && !cloud && !cardYes && !paced && !employerAns && !siteNo && !planned && !careerTask && !careerBatch && !host.isHostControlled(message, ctx))
         ? await applyTurn({
           ...feature1.apply,
           // FEATURE E2E: a pasted posting link (or a role at a registered board) read from the ATS's public API on demand
           // and stored as the ingest stores it (career_apply_link.ts). CAREER_APPLY_LINK=off turns the read off.
           link: Deno.env.get("CAREER_APPLY_LINK") === "off" ? null
-            : { db: supabasePostingsDb(admin), fetchFeed: boardFetchFeed((i, init) => fetch(i, init).then(asAsked), { timeoutMs: 8000, personLink: true }) },
-          message: reach?.apply ?? tailorApply?.apply ?? message, userId: user.id, now: Date.now(), postings: supabasePostingsDb(admin), wants: supabaseWantStore(admin),
+            : { db: supabasePostingsDb(admin), fetchFeed: boardFetchFeed((i, init) => fetch(i, init).then(asAsked), { timeoutMs: 8000, personLink: true }),
+              // Links not read within the turn's budget are kept for "keep going" (career_apply_chat.ts LINK_READ_BUDGET_MS).
+              pending: supabaseLinkPending(admin) },
+          // An over-cap list is read by code as its links alone, so what was typed is passed only when the turn reads it as typed.
+          message: overCapLinks ?? reach?.apply ?? tailorApply?.apply ?? message, ...(overCapLinks !== null || reach?.apply || tailorApply?.apply ? {} : { typed: typedMessage }),
+          userId: user.id, now: Date.now(), postings: supabasePostingsDb(admin), wants: supabaseWantStore(admin),
           apps: () => supabaseApplications(admin)(user.id),
           facts: screenFacts,
           // The batch ask ("apply to these") reads the postings this thread last listed, as the router kept them.
@@ -1512,6 +1541,9 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
         if (offerAns.comparison) agentMeta = { ...(agentMeta || {}), offer_comparison: offerAns.comparison }; // LOOP 13: the F-15 File's data
       } else if (outreachStatus) {
         out = { reply: outreachStatus.reply, intent: outreachStatus.intent, resultStatus: outreachStatus.status, contained: false, handler: "outreach_status" };
+      } else if (overCap) {
+        // A text past the cap that no code turn above answered never goes on to the brain or the router (OverCapText).
+        out = { reply: OVER_CAP_REPLY, intent: "message_too_long", resultStatus: "refused", contained: false, handler: "over_cap" };
       } else if (!careerTask && !careerBatch && !researchReplyOn(Deno.env) && researchOverAction(message) && !host.isHostControlled(message, ctx)) {
         // R10 WO-H, spec F.2 (d): company research asked with a no-action boundary while research is switched off. The specific
         // blocker, said plainly; never the batch or people-list path the router's keywords pick, and no facts from memory.
@@ -1756,6 +1788,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
                   if (roleLines.length) made.parts[0] = [made.parts[0], ...roleLines].join("\n");
                   out = { ...out, reply: [made.parts[0], made.parts[1]].join("\n") + resumeLine, parts: [made.parts[0], ...(resumeLine ? [resumeLine.trim()] : []), made.parts[1]] };
                   agentMeta = { ...(agentMeta || {}), results_file: made.listId };
+                  if (made.url) madeFileLinks.push(made.url);
                   f5Offer = { offer: made.offer, ask: made.offerAsk, resumeLine: !!resumeLine };
                   // SPEC C.2 / D-049: the web chat gets the results page as its File card (the texting channels get it at delivery,
                   // file_card.ts withFileCards); counts from each listed role's own state, read now.
@@ -1915,8 +1948,22 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       if (out.handler !== "agent" && !careerTask && !careerBatch) {
         const pf = await prepFileTurn({ out: out as any, userId: user.id, files: createFileService({ store: supabaseFileKindStore(admin), env: Deno.env, now: Date.now }) })
           .catch((e) => { console.error("prep file:", (e as Error)?.message ?? e); return null; });
-        if (pf) { out = pf.out as typeof out; agentMeta = { ...(agentMeta || {}), ...pf.meta }; }
+        if (pf) { out = pf.out as typeof out; agentMeta = { ...(agentMeta || {}), ...pf.meta }; if (pf.link) madeFileLinks.push(pf.link); }
       }
+      // SLOP-1 (D-024; file_claim_guard.ts): a reply on code's path that names a File as made stands only when a File was made this
+      // turn and its link is in the reply; otherwise the claim is rewritten and the reply says no File was made. (The brain's replies
+      // are held to their tool calls in agent/loop.ts.)
+      // Review of #915: the same check runs again on the final text, after the reply writer (below). Re-review: a document that rides
+      // the turn (a tailored resume's PDF) backs only the sentence that describes it; every other File claim is still checked.
+      // Ruling on #929: the documents that ride this turn, counted (the guard and the writer key on these, not on reply wording).
+      const documentsThisTurn = () => { const r = (out as any).result; return Math.max(turnDocuments.length, Array.isArray(r?.documents) ? r.documents.length : 0, r?.artifact?.pdf ? 1 : 0); };
+      const fileClaimCheck = () => {
+        if (out.handler === "agent") return;
+        const documentDelivered = documentsThisTurn();
+        const g = guardFileClaim(out as any, madeFileLinks, { documentDelivered });
+        if (g.rewritten) { out = g.out as typeof out; agentMeta = { ...(agentMeta || {}), file_claim_rewritten: g.claims.map((c) => c.slice(0, 120)).slice(0, 3) }; }
+      };
+      fileClaimCheck();
       let taskIntent = null;
       let batchIntent = null;
       const pausedReadback = careerTask && ["status", "reconcile"].includes(careerTask.action) && out.intent === "career_paused" && !ctx._hostPatch;
@@ -2007,7 +2054,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
         const written = await writeReply({ on: true, message, handler: out.handler ?? null, channel: writerChannel((body as any)?.channel),
           facts: factsForTurn({ reply: out.reply, intent: out.intent, resultStatus: out.resultStatus ?? null, effects: turnEffects, situation,
             counts: (agentMeta as any)?.apply_summary ? summaryFacts((agentMeta as any).apply_summary) : null,
-            appliedOk: (agentMeta as any)?.apply_summary ? (agentMeta as any).apply_summary.applied_ok : null }),
+            appliedOk: (agentMeta as any)?.apply_summary ? (agentMeta as any).apply_summary.applied_ok : null, documents: documentsThisTurn() }),
           model: (payload) => callModel(wCfg, payload, { meter: wMeter, role: "chat" }) })
           .catch((e) => { console.error("reply writer: today's reply stands:", e?.message ?? e); return null; });
         if (written && written.text.trim()) {
@@ -2015,6 +2062,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
           agentMeta = { ...(agentMeta || {}), reply_writer: { source: written.source, rejected: written.rejected.slice(0, 8) } };
         }
         await ledger.record(wMeter);
+        fileClaimCheck(); // review of #915: the writer's text is held to the same File-claim rule (its factCheck refuses it first)
       }
       // REPLY SHAPE (_shared/channel_shape.ts): on Telegram with the writer on, the answer is one short paragraph, detail rides as
       // files and links as their own messages (the channel sends them in that order). A turn that shows an exact payload is untouched.
@@ -2047,7 +2095,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       }
       // ONBOARDING SCENARIOS (2026-10-29): a turn answered here, before or beside the host (a card, an apply, a connector, the
       // brain), still ends a pending resume ask's turn: a later bare yes is that turn's, not the resume's (career_host.js).
-      (host as any).noteTurn?.(ctx, out.intent);
+      (host as any).noteTurn?.(ctx, out.intent, out.resultStatus ?? null);
       for (const rec of ctx.containmentRecords ?? []) console.error("career containment:", JSON.stringify(rec));
       // CHANNEL-DOC-1: documents the turn produced (the tailored
       // resume PDF; the delivery handler's documents) are materialized

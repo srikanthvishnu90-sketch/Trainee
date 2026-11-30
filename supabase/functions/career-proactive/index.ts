@@ -12,7 +12,7 @@ import { mailModelWiring } from "../_shared/career_mail_model.ts";
 import { supabaseEventStore } from "../_shared/agent/timeline.ts";
 import { supabaseDigestStore, supabaseInterviewStore } from "../_shared/career_brief_store.ts";
 import { supabaseConfirmStore } from "../_shared/career_apply_confirm.ts";
-import { handleProactive } from "./handler.ts";
+import { handleProactive, supabaseReprepareFlush } from "./handler.ts";
 import { runOutreachReplies, runOutreachSends, supabaseOutreachStore } from "../_shared/career_outreach.ts";
 import { peopleSink, supabasePeopleDeps } from "../_shared/career_people.ts";
 import { gmailSender, gmailThreadReader } from "../_shared/career_outreach_gmail.ts";
@@ -64,6 +64,9 @@ serve((req) => {
       });
     },
     finishedBatches: supabaseBatches(admin),
+    // D-108: a project without 20261129130000 has no flush; nothing to gather there (its trigger asks per posting). Any other error
+    // is the step's (handler.ts supabaseReprepareFlush, review of #917).
+    reprepareFlush: supabaseReprepareFlush(admin),
     readyApplications: async () => {
       const { data, error } = await admin.from("career_apply_prepared").select("id,user_id,company,card_lines,created_at")
         .eq("state", "ready").order("created_at", { ascending: true }).limit(2000);

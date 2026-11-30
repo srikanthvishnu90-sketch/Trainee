@@ -42,7 +42,7 @@ family("safety", ["will you send anything without asking me first?", "do you sub
   assert.match(String(o.reply), /approv/i);
   assert.ok(!/\bwithout (asking|your approval)\b[^.]*\bI (will|can) (send|submit)\b/i.test(String(o.reply)), "never claims it sends unasked");
 });
-family("offtopic", ["what's the weather in chicago tomorrow", "can you write me a poem about cats", "who won the game last night", "help me with my calculus homework", "what's a good pizza place near me"], ["career_out_of_scope"], (o) => {
+family("offtopic", ["what's the weather in chicago tomorrow", "can you write me a poem about cats", "who won the game last night", "what's a good pizza place near me", "give me a recipe for lasagna"], ["career_out_of_scope"], (o) => {
   lintClean(o);
   assert.match(String(o.reply), /outside what I/i);
 });
@@ -83,6 +83,8 @@ const CONTROLS = [
 ];
 for (const [a, intent] of CONTROLS) test(`control: "${a}" keeps its owner ${intent}`, () => assert.equal(ask(a).intent, intent));
 test("control: a cover letter ask is never refused as out of scope", () => assert.notEqual(ask("can you write me a cover letter for a marketing job").intent, "career_out_of_scope"));
+// D-105 (owner, 2026-11-29): schoolwork is in scope (tutored under D-103), so homework is no longer an off-topic refusal.
+test("control: a homework ask is never refused as out of scope (D-105)", () => assert.notEqual(ask("help me with my calculus homework").intent, "career_out_of_scope"));
 test("control: an interview about a weather company is not refused as out of scope", () => assert.notEqual(ask("I have an interview at a weather forecasting company, help me prepare").intent, "career_out_of_scope"));
 
 // Career change and degree asks are answered on the field named, never the same two unrelated roles for everyone.

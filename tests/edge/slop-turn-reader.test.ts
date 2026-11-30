@@ -67,11 +67,14 @@ const COMPOUND: [string, string[]][] = [
   ["find me remote day to jobs, also whats a good answer for tell me about yourself, and is 75k a good salary for that", ["search", "question", "question"]],
   ["and is 75k a good salary for that, also whats a good answer for tell me about yourself, find me remote data jobs", ["question", "question", "search"]],
   ["find me remote data jobs also whats a good answer for tell me about yourself and is 75k a good salary for that", ["search", "question", "question"]],
+  ["FIND ME REMOTE DATA JOBS, ALSO WHATS A GOOD ANSWER FOR TELL ME ABOUT YOURSELF, AND IS 75k A GOOD SALARY FOR THAT!!!", ["search", "question", "question"]],
+];
+// Action-only compounds are read in order too, and stay the task planner's (not "several" here).
+const ACTIONS: [string, string[]][] = [
   ["look for analyst jobs remote and then and write a msg to a recruiter and then and and then also remind me to update my resume and yeah thats it i think so", ["search", "draft", "remind"]],
   ["look for analyst jobs remote and write a msg to a rcruiter and also remind me to update my resume", ["search", "draft", "remind"]],
-  ["ok why is this so hard, look for analyst jobs remote and write a msg to a recruiter and also remind me to update my resume dont just talk about it", ["search", "draft", "remind"]],
   ["so basically the thing is i had this enter view last week and i think it went bad because they asked me about sql and i kind of froze and now im thinking i should send a fall oh up but i dont know what to say and also i want to practice sql questions so it doesnt happen again so can you help with that", ["draft", "prep"]],
-  ["FIND ME REMOTE DATA JOBS, ALSO WHATS A GOOD ANSWER FOR TELL ME ABOUT YOURSELF, AND IS 75k A GOOD SALARY FOR THAT!!!", ["search", "question", "question"]],
+  ["email Maya at Stripe about the data analyst role and remind me Monday to follow up", ["draft", "remind"]],
 ];
 const SINGLE = ["analyst jobbs either remote or in chicago, pay over 80k if possible", "start asap, no sponsorship needed, at least 80k, remote data analyst", "data analyst remote paying 80k plus and not some sketchy company",
   "can u like watch four jobs four me, data analyst, remote", "find data analyst jobs in chicago and apply to the first one", "find me data analyst jobs in chicago"];
@@ -80,6 +83,7 @@ Deno.test("SLOP-B1d a compound message is read as its ordered asks and goes to t
     eq(R.asks(m).map((a: any) => a.kind), kinds, m);
     ok(severalAsks(m), `several asks: ${m}`);
   }
+  for (const [m, kinds] of ACTIONS) { eq(R.asks(m).map((a: any) => a.kind), kinds, m); ok(!R.several(m), `planner's: ${m}`); }
   for (const m of SINGLE) ok(!severalAsks(m), `one ask: ${m}`);
   // D-058's own reading (multiAsk) is unchanged: the reader widens G13 only.
   ok(!multiAsk(COMPOUND[0][0]));
@@ -103,7 +107,7 @@ const FRAGMENTS = ["i need a", "what should i", "how do i", "make me a", "theres
 const WHOLE = ["hey", "hello?", "jobs", "find me analyst jobs in chicago", "i need visa", "ive been rejected", "stop dont", "yes", "apply to the first one", "i want analyst jobs",
   "look for jobs remote and write msg to a recruiter remind me update resume...", "https://harborfinch.example/jobs/product-analyst",
   // A preposition after a verb or in a question ends a sentence; a control or an ellipsis is never held.
-  "where r my applications at", "on everything i applied to", "actually stop the...", "research brightwater bank for...", "STOP. dont send like the"];
+  "where r my applications at", "on everything i applied to", "sort of", "actually stop the...", "research brightwater bank for...", "STOP. dont send like the"];
 Deno.test("SLOP-B1g a burst fragment is the start of a message; a short whole message is not", () => {
   for (const m of FRAGMENTS) ok(R.fragment(m), `fragment: ${m}`);
   for (const m of WHOLE) ok(!R.fragment(m), `whole: ${m}`);

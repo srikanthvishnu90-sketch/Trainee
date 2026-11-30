@@ -14345,7 +14345,7 @@ const CareerRouter = (() => {
     // SLOP-B1: the turn reader's routing copy first (158 clean: emoji, filler, homophones, mishears, job-word typos), so "can u
     // like watch four jobs four me" routes as the watch it asks for. Routing copy only, as detypo: records keep the original.
     const TurnReader = (() => { try { return typeof CareerTurnReader !== "undefined" ? CareerTurnReader : req("./158-career-turn-reader.js"); } catch { return null; } })();
-    text = expandShorthand(detypo(TurnReader ? TurnReader.clean(text) : text)); // routing copy only — records keep the original (ROUTER DEAD ENDS 2026-10-31: shorthand too)
+    text = expandShorthand(detypo(TurnReader ? TurnReader.route(text) : text)); // routing copy only — records keep the original (ROUTER DEAD ENDS 2026-10-31: shorthand too)
     const t = lc(text);
     if (!t) return null;
     const profile = c.profile || null;

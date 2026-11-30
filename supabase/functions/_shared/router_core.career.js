@@ -13606,7 +13606,7 @@ const CareerTurnReader = (() => {
     if (la === lb) return a.slice(i + 1) === b.slice(i + 1) || (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
     return la > lb ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
   }
-  const VOCAB = [...HEADS, ...HEADS.map((h) => `${h}s`), ...FIELDS.filter((f) => f.length >= 7), ...JOB_NOUNS, ...JOB_NOUNS.map((n) => n.slice(0, -1))].filter((w) => w.length >= 4);
+  const VOCAB = [...HEADS, ...HEADS.map((h) => `${h}s`), ...FIELDS.filter((f) => f.length >= 7), ...JOB_NOUNS, ...JOB_NOUNS.map((n) => n.slice(0, -1))].filter((w) => w.length >= 6);
   function fixWord(w) {
     const lw = w.toLowerCase();
     if (lw.length < 5 || TITLE.has(lw) || NON_TITLE.has(lw) || REAL.has(lw) || VOCAB.includes(lw) || /(?:ed|ing|ly)$/.test(lw)) return w;
@@ -13616,16 +13616,17 @@ const CareerTurnReader = (() => {
   }
   const shouting = (t) => { const up = (t.match(/[A-Z]/g) || []).length, lo = (t.match(/[a-z]/g) || []).length; return up >= 10 && up > 4 * lo; };
   const pasted = (t) => /\n[^]*\n/.test(t) || t.length > 1500;
-  function clean(text) {
+  function clean(text, narrow) {
     if (pasted(s(text))) return s(text);
     let t = s(text).replace(PICTO, " ");
-    if (shouting(t)) t = t.toLowerCase().replace(/!{2,}/g, "!");
+    if (!narrow && shouting(t)) t = t.toLowerCase().replace(/!{2,}/g, "!");
     for (const [re, v] of MISHEAR) t = t.replace(re, v);
     for (const [re, v] of SHORT) t = t.replace(re, v);
     for (const [re, v] of HOMO) t = t.replace(re, v);
-    for (const re of FILLER) t = t.replace(re, " ");
+    for (const re of narrow ? FILLER.slice(4) : FILLER) t = t.replace(re, " ");
     for (const [re, v] of JOINS) t = t.replace(re, v);
-    t = t.replace(/[A-Za-z][A-Za-z-]{4,}/g, fixWord);
+    if (!narrow) t = t.replace(/[A-Za-z][A-Za-z-]{4,}/g, fixWord);
+    if (!/[\p{L}\p{N}]/u.test(t)) return s(text);
     return t.replace(/\s+([,.!?;:])/g, "$1").replace(/([,;:])(?:\s*[,;:])+/g, "$1").replace(/\s{2,}/g, " ").replace(/^[\s,;:]+|[\s,;:]+$/g, "").trim();
   }
 
@@ -13668,7 +13669,8 @@ const CareerTurnReader = (() => {
   function kindOf(seg0) {
     const seg = s(seg0).replace(HELD, " ");
     for (const [k, re] of KINDS) if (re.test(seg)) return k;
-    if (QUESTION.test(seg)) return "question";
+    const request = /^(?:and\s+|so\s+)?(?:can|could|would|will)\s+(?:you|u)\b/i.test(seg.trim());
+    if (QUESTION.test(seg) && !request) return "question";
     const words = WORDS(seg.toLowerCase().replace(/[^a-z0-9\s-]/g, " "));
     const own = seg.replace(/\bmy\s+(?:\w+\s+)?jobs?\b/gi, " ");
     if (JOB.test(own) && (ASKING.test(seg) || /\b(?:jobs|roles|internships|openings|positions|postings)\b/i.test(own) && (titleOf(words) || CONSTRAINT.test(seg)))) return "search";
@@ -13696,13 +13698,13 @@ const CareerTurnReader = (() => {
     const a = asks(text);
     if (a.length < 2) return false;
     const kinds = new Set(a.map((x) => x.kind));
-    return kinds.size >= 2 && !(kinds.size === 2 && kinds.has("search") && kinds.has("apply"));
+    return kinds.size >= 2 && kinds.has("question");
   }
 
   const LEAD_ONLY = /^(?:ok(?:ay)?\s+so|so|and|also|wait|hold on|one sec(?:ond)?|real quick|quick (?:thing|question|q)|(?:are\s+)?(?:u|you)\s+(?:there|around|up|awake)|anyone there)$/i;
   const DANGLING = /\b(?:a|an|the|my|your|ur|our|their|his|her|and|or|but|because|bc|if|when|while|i|we|never)$/i;
   const PREP_END = /\b(\w+)\s+(?:to|for|of|in|on|at|with|about|from|into|than|around)$/i;
-  const STRAND = /(?:ed|ing)$|^(?:talk|look|work|apply|go|come|listen|wait|reply|respond|belong|refer|care|think|ask|sign|log|send|get|move|relocate)$/i;
+  const STRAND = /(?:ed|ing)$|^(?:sort|kind|out|all|some|most|none|talk|look|work|apply|go|come|listen|wait|reply|respond|belong|refer|care|think|ask|sign|log|send|get|move|relocate)$/i;
   const WH_START = /^(?:where|what|whats|who|which|how|when|why)\b/i;
   const NEVER_HOLD = /\b(?:stop|cancel|pause|halt|quit|undo|delete|unsubscribe|don'?t|dont|do not)\b|(?:\.{2,}|…)\s*$|https?:\/\//i;
   const FRAGMENT_MAX_WORDS = 6;
@@ -13730,7 +13732,8 @@ const CareerTurnReader = (() => {
     return { held: false, text: joined, joined: !!fresh };
   }
 
-  return { clean, titleOf, asks, several, fragment, holdOrJoin, HOLD_MS, FRAGMENT_ACK };
+  const route = (text) => clean(text, true);
+  return { clean, route, titleOf, asks, several, fragment, holdOrJoin, HOLD_MS, FRAGMENT_ACK };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = CareerTurnReader;
@@ -23841,7 +23844,7 @@ const CareerRouter = (() => {
     const c = ctx || {};
     const rawText = text;
     const TurnReader = (() => { try { return typeof CareerTurnReader !== "undefined" ? CareerTurnReader : req("./158-career-turn-reader.js"); } catch { return null; } })();
-    text = expandShorthand(detypo(TurnReader ? TurnReader.clean(text) : text));
+    text = expandShorthand(detypo(TurnReader ? TurnReader.route(text) : text));
     const t = lc(text);
     if (!t) return null;
     const profile = c.profile || null;

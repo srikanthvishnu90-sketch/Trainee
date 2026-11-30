@@ -91,7 +91,7 @@ const CareerTurnReader = (() => {
   }
   // The words a slip is corrected to: job nouns, title heads and the long field words. Short field words are everyday words too
   // ("games", "media", "sales"), so a word one slip from them ("names") is never read as one.
-  const VOCAB = [...HEADS, ...HEADS.map((h) => `${h}s`), ...FIELDS.filter((f) => f.length >= 7), ...JOB_NOUNS, ...JOB_NOUNS.map((n) => n.slice(0, -1))].filter((w) => w.length >= 4);
+  const VOCAB = [...HEADS, ...HEADS.map((h) => `${h}s`), ...FIELDS.filter((f) => f.length >= 7), ...JOB_NOUNS, ...JOB_NOUNS.map((n) => n.slice(0, -1))].filter((w) => w.length >= 6); // "looks" is not "cooks"
   function fixWord(w) {
     const lw = w.toLowerCase();
     // An inflected word ("trained", "listed", "hiring") is an English word, never a slip of a title.
@@ -104,16 +104,21 @@ const CareerTurnReader = (() => {
   // A pasted document (a resume, a posting, an email: several lines, or past a long text's length) is read as written: its words
   // are records and evidence, never re-spelled.
   const pasted = (t) => /\n[^]*\n/.test(t) || t.length > 1500;
-  function clean(text) {
+  // The router's routing copy (route) is the narrow part: emoji, dictation mishears, job-word shorthand, homophones, "like" before a
+  // verb and dictation joins. Filler removal, re-cased shouting and one-slip spelling are the search reader's and the ask reader's
+  // only: the router reads its copy for records too (a "yes, but my GPA is ..." or a school name must reach it as typed).
+  function clean(text, narrow) {
     if (pasted(s(text))) return s(text);
     let t = s(text).replace(PICTO, " ");
-    if (shouting(t)) t = t.toLowerCase().replace(/!{2,}/g, "!");
+    if (!narrow && shouting(t)) t = t.toLowerCase().replace(/!{2,}/g, "!");
     for (const [re, v] of MISHEAR) t = t.replace(re, v);
     for (const [re, v] of SHORT) t = t.replace(re, v);
     for (const [re, v] of HOMO) t = t.replace(re, v);
-    for (const re of FILLER) t = t.replace(re, " ");
+    for (const re of narrow ? FILLER.slice(4) : FILLER) t = t.replace(re, " ");
     for (const [re, v] of JOINS) t = t.replace(re, v);
-    t = t.replace(/[A-Za-z][A-Za-z-]{4,}/g, fixWord);
+    if (!narrow) t = t.replace(/[A-Za-z][A-Za-z-]{4,}/g, fixWord);
+    // A message that is only emoji or filler ("👍", "hmmm") is itself the message: it is read as sent.
+    if (!/[\p{L}\p{N}]/u.test(t)) return s(text);
     return t.replace(/\s+([,.!?;:])/g, "$1").replace(/([,;:])(?:\s*[,;:])+/g, "$1").replace(/\s{2,}/g, " ").replace(/^[\s,;:]+|[\s,;:]+$/g, "").trim();
   }
 
@@ -160,7 +165,9 @@ const CareerTurnReader = (() => {
   function kindOf(seg0) {
     const seg = s(seg0).replace(HELD, " ");
     for (const [k, re] of KINDS) if (re.test(seg)) return k;
-    if (QUESTION.test(seg)) return "question";
+    // "can you try that search again?" asks for an action, not an answer: it is read by its verb, never as a question.
+    const request = /^(?:and\s+|so\s+)?(?:can|could|would|will)\s+(?:you|u)\b/i.test(seg.trim());
+    if (QUESTION.test(seg) && !request) return "question";
     const words = WORDS(seg.toLowerCase().replace(/[^a-z0-9\s-]/g, " "));
     // "at my job", "my current job": the person's own work, never a search.
     // A job noun asks for a search with a verb of asking, or as a plural with a title or a limit ("jobs in chicago for analysts");
@@ -197,8 +204,10 @@ const CareerTurnReader = (() => {
     if (a.length < 2) return false;
     // Asks of different kinds: several questions on one topic ("does a yes send it, or must I tap?") stay one ask here
     // (ask_language.ts reads two questions by its own rule).
+    // Only a compound that asks a question is read here: action-only compounds ("email Maya and remind me Monday", "look for X and
+    // write a msg") are the task planner's (career_planner.ts), and code's own flows keep them where it is off.
     const kinds = new Set(a.map((x) => x.kind));
-    return kinds.size >= 2 && !(kinds.size === 2 && kinds.has("search") && kinds.has("apply"));
+    return kinds.size >= 2 && kinds.has("question");
   }
 
   // ---------------------------------------------------------------------------------------------- bursts
@@ -207,7 +216,7 @@ const CareerTurnReader = (() => {
   // "where are my applications at"); after a noun it is cut off ("an interview with", "a cover letter for").
   const DANGLING = /\b(?:a|an|the|my|your|ur|our|their|his|her|and|or|but|because|bc|if|when|while|i|we|never)$/i;
   const PREP_END = /\b(\w+)\s+(?:to|for|of|in|on|at|with|about|from|into|than|around)$/i;
-  const STRAND = /(?:ed|ing)$|^(?:talk|look|work|apply|go|come|listen|wait|reply|respond|belong|refer|care|think|ask|sign|log|send|get|move|relocate)$/i;
+  const STRAND = /(?:ed|ing)$|^(?:sort|kind|out|all|some|most|none|talk|look|work|apply|go|come|listen|wait|reply|respond|belong|refer|care|think|ask|sign|log|send|get|move|relocate)$/i;
   const WH_START = /^(?:where|what|whats|who|which|how|when|why)\b/i;
   // Never held: a control ("stop", "cancel", "don't ..."), an ellipsis (trailing off is not a pause to type more), a link.
   const NEVER_HOLD = /\b(?:stop|cancel|pause|halt|quit|undo|delete|unsubscribe|don'?t|dont|do not)\b|(?:\.{2,}|…)\s*$|https?:\/\//i;
@@ -239,7 +248,8 @@ const CareerTurnReader = (() => {
     return { held: false, text: joined, joined: !!fresh };
   }
 
-  return { clean, titleOf, asks, several, fragment, holdOrJoin, HOLD_MS, FRAGMENT_ACK };
+  const route = (text) => clean(text, true);
+  return { clean, route, titleOf, asks, several, fragment, holdOrJoin, HOLD_MS, FRAGMENT_ACK };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = CareerTurnReader;

@@ -511,7 +511,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
     // "can you apply me to ...?") is routed by its plain English reading (career_ask_canon.ts), so the apply turn and the
     // router's search read it as they read the plain ask. Only the routing reads it: the stored message is what was typed,
     // and the brain is given the person's own words (typedMessage).
-    let typedMessage = message;
+    const typedMessage = message;
     message = careerAskCanon(message) ?? message;
     // R13 messy intent: named roles typed messy ("aply to the da rols at lumen n the da role at stripe") route as the plain ask;
     // the apply turn is given what was typed and says its reading back first (career_messy_ask.ts namedCanon).
@@ -664,11 +664,20 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       // upstream joins "i need a" / "cover letter for" / "northline health asap". A message that is only the start of one (158
       // CareerTurnReader.fragment) is held on the conversation and acknowledged in one line (below, in the planner's slot), and the
       // next message within HOLD_MS is read joined to it, by every turn below and by the brain. The stored rows stay as typed.
-      let fragmentHeld = false;
+      let fragmentHeld = false, heldNote = "";
       if (!careerTask && !careerBatch && !imageBlocks.length && !resumedNote && !host.isHostControlled(message, ctx)) {
         const read = CareerTurnReader.holdOrJoin(typedMessage, ctx, Date.now());
         fragmentHeld = read.held;
-        if (read.held || read.joined) { typedMessage = read.text; message = careerAskCanon(read.text) ?? read.text; }
+        // A short reply to a question Trainee just asked ("Is that right?" -> "sort of"), or to a prompt waiting for the person's answer
+        // (a resume awaiting their word), is that answer, never held: the prompt keeps the thread's last word.
+        if (fragmentHeld) {
+          const last = await admin.from("agent_messages").select("content,meta").eq("thread_id", tid).eq("role", "assistant").order("id", { ascending: false }).limit(1);
+          const row = last.data?.[0] as { content?: unknown; meta?: any } | undefined;
+          if (/\?\s*$/.test(String(row?.content ?? "")) || (row?.meta?.result_status === "awaiting_user" && row?.meta?.intent !== FRAGMENT_INTENT)) { fragmentHeld = false; delete (ctx as any).heldFragment; }
+        }
+        // Routing reads the joined message; the brain keeps the person's own words (typedMessage) with the joined reading as a note.
+        if (read.held || read.joined) message = careerAskCanon(read.text) ?? read.text;
+        if (read.joined) heldNote = `The person sent this message in parts; read together, their message is: "${read.text.slice(0, 1000)}"`;
       } else delete (ctx as any).heldFragment;
       // MASS APPLY STATE (2026-11-04; packages/domain/157-career-apply-ledger.js): the router's approval and submission
       // answers ("show my pending approvals", "was it actually submitted?") read the records this turn already read (the
@@ -1562,7 +1571,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
         const turn = await agentTurn({ message: typedMessage, history, restoreAsk, cardPending, hostHold: !!stopAsk, stores: ctx as unknown as Record<string, unknown>, userId: user.id, threadId: tid, now,
           model: (payload) => callModel(cfg, payload, { meter, role: "chat" }), postings: (q) => postingsDb.search(searchWords(q), 150), alerts: alertStore,
           mail: supabaseMailStore(admin), interviews: supabaseInterviewStore(admin), digest: supabaseDigestStore(admin),
-          events, tz, summary, ...(resumedTaskNote ? { summary: [summary, resumedTaskNote].filter(Boolean).join("\n\n") } : {}), hired: hiredSourceFromEnv(Deno.env, admin), confirmations: confirmEvents,
+          events, tz, summary, ...(resumedTaskNote || heldNote ? { summary: [summary, resumedTaskNote, heldNote].filter(Boolean).join("\n\n") } : {}), hired: hiredSourceFromEnv(Deno.env, admin), confirmations: confirmEvents,
           // WO-033: drafts from the person's lists (the model writes, the fact-lock checks), and Hunter when its key is set.
           outreach: { store: outreachStore, model: (payload) => callModel(cfg, payload, { meter, role: "chat" }) },
           conversations: repliesStore,

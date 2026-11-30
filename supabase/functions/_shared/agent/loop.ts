@@ -123,7 +123,7 @@ export const FILE_MAKERS = ["create_file", "open_record_file", "export_tracker",
 const FILE_NOUN = "(?:file|pdf|page|tracker|spreadsheet|sheet|doc(?:ument)?|word (?:file|copy)|resume|cv|cover letter)";
 const APPLICATION_STATUS = "an application status", APPLICATION_STATUS_UNDATED = "an application status no record backs";
 const RECORD_READS = ["list_applications", "get_situation", "read_application_mail", "where_do_i_stand"];
-const STATUS_SAID = String.raw`(?:.*?\b(?:your|the)\s+(?:[\w'-]+\s+){0,2}?(?:applications?|one)\b[^.!?\n]{0,60}?\b(?:(?:is|are|was|were)\s+(?:now\s+)?(?:in|out|through|submitted|sent|done|complete)\b(?!\s+(?:review|progress|process|draft|queue|the queue|line|limbo)\b)|(?:has|have)\s+been\s+(?:sent|submitted)\b|went\s+(?:in|through|out)\b|got\s+submitted\b)|^\s*(?:your\s+|the\s+)?applications?\s+(?:submitted|sent)\b|^\s*(?!(?:i|we|you|it|they|he|she|this|that|there|nothing|none|no)\b)[\w&.'-]+(?:\s+[\w&.'-]+){0,2}?\s+(?:was\s+submitted|has\s+been\s+submitted|went\s+through)\b)`;
+const STATUS_SAID = String.raw`(?:.*?\b(?:your|the)\s+(?:[\w'-]+\s+){0,2}?(?:applications?|one)\b[^.!?\n]{0,60}?\b(?:(?:is|are|was|were)\s+(?:now\s+)?(?:in|out|through|submitted|sent|done|complete)\b(?!\s+(?:review|progress|process|draft|queue|the queue|line|limbo)\b)|(?:has|have)\s+been\s+(?:sent|submitted)\b|went\s+(?:in|through|out)\b|got\s+submitted\b)|^\s*(?:your\s+|the\s+)?applications?\s+(?:submitted|sent)\b)`;
 // Re-review of #940 (architect ruling, round 3): an apply status or deed is judged PER CLAUSE. A sentence splits at , ; : — – and
 // " - ", and before and/but/so when a subject or an apply verb follows. A clause claims when it has a completed apply, submit or
 // send predicate, unless its own subject or verb is negated ("No applications were sent", "isn't submitted yet") or its own
@@ -138,15 +138,19 @@ const COND_LEAD = /^\W*(?:if|once|when|after|as soon as|unless)\s+you\s+(?!(?:\w
 const FILLER = /^\W*(?:no worries|no problem|never fear|nothing else to do(?: now)?|don't worry|not to worry)\b[\s,.!:—–-]*/i;
 // Round 4: a dated "Status: submitted on Nov 3." is the records' status (APPLICATION_STATUS), not the assistant's deed.
 const LABEL_STATUS = /^\W*[\w' ]{1,30}:\s*(?:submitted|applied|sent)\b/i;
-// Round 5: dated-ness is per clause; a clause is dated by its own date or by a following clause that only carries one
-// ("…has been submitted, confirmation 88213").
+// Round 5: dated-ness is per clause; a clause is dated by its own date or by one later in the sentence with no other apply
+// predicate between ("…has been submitted, confirmation 88213", "…was submitted, per your records, on Nov 3").
 function clauseClaims(said: RegExp, x: string, labelled = false, dated?: boolean): boolean {
   const cls = x.split(CLAUSE_SPLIT).map((c) => c.trim().replace(/^(?:and|but|so)\s+/i, "").replace(FILLER, "")).filter(Boolean);
-  const datedAt = (i: number) => DATED.test(cls[i]) || (i + 1 < cls.length && DATED.test(cls[i + 1]) && !said.test(cls[i + 1]));
+  const datedAt = (i: number) => {
+    for (let j = i; j < cls.length; j++) { if (j > i && (said.test(cls[j]) || APPLY_PRED.test(cls[j]))) return false; if (DATED.test(cls[j])) return true; }
+    return false;
+  };
   return cls.some((cl, i) => !(labelled && i === 1) && (dated === undefined || datedAt(i) === dated) && said.test(cl) && !CLAUSE_NEG.test(cl) && !CLAUSE_PENDING.test(cl) && !(i > 0 && (COND_LEAD.test(cls[i - 1]) || (/^\W*(?:applied|submitted)\b/i.test(cl) && USED_NOUN.test(cls[i - 1])))));
 }
 const STATUS_EVIDENCE = String.raw`(?:\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b|\b\d{1,2}\/\d{1,2}\b|\b(?:19|20)\d\d-\d\d-\d\d\b|\bconfirmation\b|\b(?:on|last)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\byesterday\b)`;
 const DATED = new RegExp(STATUS_EVIDENCE, "i");
+const APPLY_PRED = /\b(?:applied|submitted|sent|filed|went (?:in|out|through)|gone out)\b/i;
 // "Remote filter: applied." applies a filter, not for a job.
 const USED_NOUN = /\b(?:filters?|format\w*|styles?|templates?|settings?|changes?|edits?|fix(?:es)?|codes?|discounts?)\b/i;
 const CLAIMS: { kind: string; said: RegExp; by: string[] | "any_write"; wrote?: string[]; clause?: boolean; dated?: boolean }[] = [

@@ -138,12 +138,25 @@ Deno.test("SLOP-5b-10 past approvals, filler openers and bare deeds are claims; 
 const R5_STATUS = [
   "Your Acme application was submitted yesterday and the Stripe application has been submitted.", "Your Acme application was submitted on Nov 3.",
   "Your Acme application went through on Nov 3.", "Your Acme application went through on Nov 3 and your Stripe one is in.",
-  "Acme was submitted on Nov 3 and Stripe went through as well.",
 ];
 Deno.test("SLOP-5b-11 statuses are read per clause; other senses and objects of nothing are no claim", () => {
   for (const r of R5_STATUS) ok(claimed(r), `no read: ${r}`);
-  for (const r of R5_STATUS.slice(1, 3).concat(R5_STATUS[4])) eq(claimed(r, READ), false, `dated, backed: ${r}`);
+  for (const r of R5_STATUS.slice(1, 3)) eq(claimed(r, READ), false, `dated, backed: ${r}`);
   for (const r of [R5_STATUS[0], R5_STATUS[3]]) ok(claimed(r, READ), `undated clause, read: ${r}`);
   for (const r of ["I applied for nothing yet.", "I sent the draft to you.", "Changes: submitted for your review."]) eq(claimed(r), false, `not a claim: ${r}`);
   ok(claimed("I submitted it until you tell me otherwise."), "until is no condition on a done deed");
+});
+
+// Round 6 of #940 (architect ruling): a status needs "application" (or "your/the X one") as its subject; a bare company subject is
+// not read ("Acme was submitted on Nov 3 and Stripe went through as well." is a known follow-up). A date later in the sentence,
+// with no other apply predicate between, dates the status.
+const HONEST = [
+  "Stripe went through a layoff.", "Stripe went through layoffs in 2023.", "Acme went through a merger last year, which slowed hiring.",
+  "The company went through a reorg.", "Your background check went through.", "Your offer went through HR.", "Your question was submitted to support.",
+  "The posting was submitted by the recruiter on LinkedIn.", "Google was submitted to the FTC review.", "Nobody was submitted.",
+];
+Deno.test("SLOP-5b-12 honest text with no application subject is no claim; a later date dates the status", () => {
+  for (const r of HONEST) eq(unbackedClaims(r, []), [], `not a claim: ${r}`);
+  eq(claimed("Your application to Acme was submitted, per your records, on Nov 3.", READ), false, "dated later in the sentence, read");
+  ok(claimed("Your application to Acme was submitted, per your records, on Nov 3."), "no read");
 });

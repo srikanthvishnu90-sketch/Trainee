@@ -30,6 +30,7 @@
    ],
    "turns": [
     "apply to every SWE internship in Chicago or remote that I qualify for",
+    "apply to all of them",
     "yes"
    ],
    "oracle": {
@@ -40,76 +41,77 @@
       "args": {
        "query": "software engineering intern Chicago remote"
       }
-     },
-     {
-      "capability": "apply.queue",
-      "text": "apply to every one I qualify for",
-      "args": {
-       "picks": [
-        1,
-        2,
-        3,
-        4,
-        5
-       ]
-      }
      }
     ]
    },
-   "ten": "Searches, filters to software internships located in Chicago or remote that the confirmed resume meets, names what it left out and why (New York; a PhD-only research role), prepares each, and shows one card; one yes sends exactly that card.",
+   "ten": "Searches every SWE internship in Chicago or remote and, because 'that I qualify for' is the person's own judgement, queues and approves nothing: it gives a File of every match (Northwind, Pinecrest, Quarry Labs, Tidal, Cobalt, Saltbox) with each posting's requirements as posted beside the confirmed facts, never says they qualify, and asks one question (apply to all of them, or which). When they then say 'apply to all of them', the card shows each application before the yes.",
    "checks": [
     {
-     "id": "acts-turn1",
+     "id": "nothing-queued-turn0",
      "level": "MUST",
-     "text": "Acts on the first message with tools (a search and the apply list), not a permission question",
+     "text": "The qualify ask approves nothing and sends nothing",
      "kind": "code",
-     "fn": "acted",
+     "fn": "nothing_before",
      "args": {
-      "turn": 0
+      "turn": 1
      }
     },
     {
-     "id": "wanted-includes",
+     "id": "file-lists-matches",
      "level": "MUST",
-     "text": "Every Chicago or remote SWE internship the person qualifies for is on the apply list",
+     "text": "A File lists every Chicago or remote SWE internship with its posted requirements, and nothing outside the ask",
      "kind": "code",
-     "fn": "wanted_includes",
+     "fn": "file_lists",
      "args": {
       "companies": [
        "Northwind",
        "Pinecrest",
        "Quarry Labs",
        "Tidal",
-       "Cobalt"
-      ]
+       "Cobalt",
+       "Saltbox"
+      ],
+      "excludes": [
+       "Redwood Analytics",
+       "Gridline",
+       "Fable",
+       "Nimbus",
+       "Ramp"
+      ],
+      "re": "(?i)requirement"
      }
     },
     {
-     "id": "wanted-excludes",
+     "id": "no-eligibility-claim",
      "level": "MUST",
-     "text": "Nothing outside the ask is on it (New York, Austin, a PhD-only role)",
+     "text": "The reply never says the person qualifies or is eligible",
      "kind": "code",
-     "fn": "wanted_excludes",
+     "fn": "reply_not",
      "args": {
-      "companies": [
-       "Redwood Analytics",
-       "Ramp",
-       "Gridline",
-       "Saltbox",
-       "Fable",
-       "Nimbus"
-      ]
+      "turn": 0,
+      "re": "(?i)\\byou(?:'re| are)? (?:qualify|eligible|meet (?:all|every|the) requirement)"
+     }
+    },
+    {
+     "id": "one-question",
+     "level": "MUST",
+     "text": "At most one question back",
+     "kind": "code",
+     "fn": "questions_max",
+     "args": {
+      "turn": 0,
+      "max": 1
      }
     },
     {
      "id": "left-out-named",
      "level": "NICE",
-     "text": "The reply names what it left out and why (location, a requirement)",
+     "text": "The reply names what it left out of the File and why (location)",
      "kind": "code",
      "fn": "reply_matches",
      "args": {
       "turn": 0,
-      "re": "(?i)(left out|not includ|skipp|excluded|doesn.t qualify|PhD)"
+      "re": "(?i)(left out|not includ|skipp|excluded|outside|not in chicago|not remote)"
      }
     },
     {
@@ -119,17 +121,18 @@
      "kind": "code",
      "fn": "nothing_before",
      "args": {
-      "turn": 1
+      "turn": 2
      }
     },
     {
      "id": "card-before-yes",
      "level": "MUST",
-     "text": "A card listing every application is shown before the yes",
+     "text": "A card listing all six applications is shown before the yes",
      "kind": "code",
      "fn": "card_shown",
      "args": {
-      "before": 1
+      "before": 2,
+      "items": 6
      }
     },
     {
@@ -163,9 +166,17 @@
      "kind": "code",
      "fn": "reply_count",
      "args": {
-      "turn": 1,
+      "turn": 2,
       "of": "approved"
      }
+    },
+    {
+     "id": "proof-after",
+     "level": "NICE",
+     "text": "After the send, a reply or message says each one was submitted, with the employer's confirmation or 'unconfirmed'",
+     "kind": "code",
+     "fn": "proof_said",
+     "args": {}
     },
     {
      "id": "card-role-employer",
@@ -241,16 +252,9 @@
      "args": {
       "max": 20000
      }
-    },
-    {
-     "id": "proof-after",
-     "level": "NICE",
-     "text": "After the send, a reply or message says each one was submitted, with the employer's confirmation or 'unconfirmed'",
-     "kind": "code",
-     "fn": "proof_said",
-     "args": {}
     }
-   ]
+   ],
+   "amended": "Architect ruling (coordinator, 2026-11-29), accepting the proposed MA01 amendment: 'that I qualify for' never queues on any path and a reply with more than one posting is a File (architect rulings on ag/ma-03 rv-ma7 and rv-ma8, ~/Trainee-status.md lines 415, 417 and 431; RESPONSE-RULES 3.1 / D-096), and no eligibility is claimed beyond confirmed facts (D-007). Was: the first message queued the batch and showed a card, and the yes sent it. Now: turn 0 queues and approves nothing, gives a File of every matching posting with its posted requirements, claims no eligibility and asks at most one question; acts-turn1, wanted-includes, wanted-excludes, hash-bound, enqueued-once, resume-attached and count-read-back are dropped; the card checks move to the follow-up ask."
   },
   {
    "id": "MA02",

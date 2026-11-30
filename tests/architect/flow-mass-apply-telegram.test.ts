@@ -45,7 +45,7 @@ import { supabaseInboundStore } from "../../supabase/functions/trainee-inbound/s
 import { supabaseChannelStore } from "../../supabase/functions/_shared/channel_store.ts";
 import { adaptersFromEnv } from "../../supabase/functions/_shared/channel_registry.ts";
 import { deliverDue } from "../../supabase/functions/_shared/channel.ts";
-import { questionLine } from "../helpers/one_question.ts";
+import { numberedQuestions, questionLine } from "../helpers/one_question.ts";
 import { atsWorld, type Family, type Posting } from "../helpers/ats_world.ts";
 
 const assert = (v: unknown, m?: string) => assertNode.ok(v, m);
@@ -293,6 +293,20 @@ Deno.test({
             continue;
           }
           let reply = await text("what do you need from me");
+          // Architect amendment (D-093, owner 2026-11-16, "All at once"): the open questions come together in ONE numbered
+          // message and one reply answers them by number; each is still asked once. Was: one per message.
+          const many = numberedQuestions(reply);
+          if (many.length) {
+            const lines = many.map(([num, q]) => {
+              const hit = PERSONA.find(([re]) => re.test(q));
+              if (!hit) throw Error(`the TEST persona answers every question asked: ${q}\n${reply}`);
+              asked.push(q);
+              return `${num} ${hit[1]}`;
+            });
+            reply = await text(lines.join("\n"));
+            assert(/Saved/.test(reply) && !/doesn't fit|does not fit|isn't one of/i.test(reply), reply);
+            continue;
+          }
           for (let i = 0; i < 60; i++) {
             const q = questionLine(reply);
             const hit = PERSONA.find(([re]) => re.test(q));

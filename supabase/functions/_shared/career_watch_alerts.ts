@@ -162,3 +162,37 @@ export function alertWithinLimits(prefs: Pick<AlertPrefs, "min_fit" | "max_insta
   if (typeof fit === "number" && typeof prefs.min_fit === "number" && fit < prefs.min_fit) return false;
   return sentToday < Math.min(MAX_INSTANT_PER_DAY, Math.floor(Number(prefs.max_instant_per_day) || 0));
 }
+
+// SLOP-4 (S0154, S0515): one record of the person's alerts. A watch the chat router saved (152's watch profile, on the turn's
+// state as alertWatchState) is what the alerts run will send from once this turn is saved (syncWatchAlerts), so the brain reads
+// it and stops it there too: before, its tools read only career_alert_prefs, said "no alerts" over a standing watch, and a stop
+// written only there was turned back on by the next turn's sync from the unchanged watch.
+export function watchOfState(state: Record<string, unknown> | null | undefined, userId: string): any | null {
+  const box = state && typeof state === "object" ? (state as any).alertWatchState : null;
+  const wp = box && typeof box === "object" && !Array.isArray(box) ? box[WATCH_PROFILE_KEY(userId)] : null;
+  return wp && wp.type === "career_watch_profile" ? wp : null;
+}
+// SLOP-4 review: a chat watch is shown as what it is: the watches, whether they are on, and whether delivery is on (the host's
+// own capability), with no caps, report hour or time zone assumed for them. Null when no watch stands.
+export interface ChatWatch { watches: { keywords: string[]; locations: string[]; remote_ok: boolean }[]; alerts_on: boolean; delivery: "on" | "not on: nothing is texted yet" }
+export function chatWatchOf(wp: any, deliveryLive: boolean): ChatWatch | null {
+  const interests = interestsFromWatch(wp);
+  if (!interests.length) return null;
+  return { watches: interests.map((i) => ({ keywords: i.keywords, locations: i.locations, remote_ok: i.remote_ok })), alerts_on: !wp?.opt_out?.global, delivery: deliveryLive ? "on" : "not on: nothing is texted yet" };
+}
+export function chatWatchLine(w: ChatWatch | null): string {
+  if (!w) return "";
+  const list = w.watches.map((x) => `${x.keywords[0] ?? "a role"}${x.locations.length ? ` in ${x.locations.join(" or ")}` : ""}${x.remote_ok ? " (remote included)" : ""}`).join("; ");
+  // S0515: the brain retracted a true "watch set" ("no alert is on, so nothing to cancel") because it read only the prefs row.
+  return `Job watches saved in chat: ${list}; ${w.alerts_on ? "on" : "stopped"}; delivery ${w.delivery}. No caps, report time or time zone are set for them. They stand in their account now: an earlier reply saying it was set is true; never say no watch or alert exists.`;
+}
+export const deliveryLiveOf = (state: unknown): boolean => { const d = (state as any)?.workerCapabilities?.job_alert_delivery; return !!(d && (d.live === true || d.status === "LIVE")); };
+// Stop the router's watch on the turn's state (all watches kept, alerts off: 152's global opt-out, as "stop my job alerts"
+// does in the chat). True when a watch was on and is now stopped.
+export function stopWatchInState(state: Record<string, unknown> | null | undefined, userId: string, now: number): boolean {
+  const wp = watchOfState(state, userId);
+  if (!wp || wp.opt_out?.global === true || !interestsFromWatch(wp).length) return false;
+  wp.opt_out = { global: true, companies: Array.isArray(wp.opt_out?.companies) ? wp.opt_out.companies : [] };
+  wp.updated_at = new Date(now).toISOString();
+  return true;
+}

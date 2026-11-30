@@ -631,7 +631,7 @@ export const CODE_OWNED_INTENTS: ReadonlySet<string> = new Set([
   "career_discovery", "career_internship_discovery", "discovery_dead_board",
   // drafts and documents code builds
   "outreach_draft", "negotiation_draft", "negotiation_revision", "career_tailor", "career_tailor_diff", "tailor_needs_posting", "career_essay",
-  "career_document_delivery", "calendar_proposal", "graph_intro", "graph_blurb", "profile_export",
+  "career_document_delivery", "calendar_proposal", "calendar_not_connected", "graph_intro", "graph_blurb", "profile_export",
   // writes to the person's record, onboarding, and the account's controls
   "onboarding", "onboarding_answer", "career_onboarding_needs", "profile_correction", "intent_sensitive_correction", "sensitive_answer_ask", "career_resume_ingest",
   "career_resume_correction", "career_resume_update", "career_resume_disowned", "career_resume_dispute", "career_goal_record",

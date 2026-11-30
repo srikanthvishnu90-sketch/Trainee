@@ -125,6 +125,7 @@ edge_tests=(
   tests/edge/slop-review-915.test.ts
   tests/edge/slop-rereview-915.test.ts
   tests/edge/slop-school-scope.test.ts
+  tests/edge/slop-state.test.ts
   tests/edge/slop-fix-1b.test.ts
   tests/edge/slop-skill-ruling.test.ts
   tests/edge/slop-research-world.test.ts

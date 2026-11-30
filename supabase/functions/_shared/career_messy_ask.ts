@@ -181,13 +181,17 @@ export const hedgeOf = (message: string) => HEDGE.test(tidyWords(message));
 // subject or auxiliary before it. "can you apply ...", "pls aply ..." act; "im thinkin bout applying ...", "applying to 50 might
 // be good", "been meaning to apply", "i mite apply" are hedges or statements (said back and offered; nothing queued). HEDGE
 // stays as a second gate.
-// Round 3 of #901 (should-fix): a yes, "let's", "i want you to", "help me" and the person's own "i want to" lead an act, too.
-const ACT_LEAD = /^(?:(?:ok(?:ay)?|k|yes|yeah|yea|yep|yup|sure|pls|plz|please|lowkey|yo|hey|so|and|also|just|go|now|rn|then|alright|aight|go\s+ahead\s+and|let'?s|can\s+(?:you|u)(?:\s+help\s+me)?|could\s+(?:you|u)(?:\s+help\s+me)?|would\s+(?:you|u)|will\s+(?:you|u)|(?:please\s+)?help\s+me|i\s+(?:want|need)\s+(?:you|u)\s+to|i'?d\s+like\s+(?:you|u)\s+to|i\s+would\s+like\s+(?:you|u)\s+to|i\s+want\s+to|i'?d\s+like\s+to|i\s+would\s+like\s+to|i\s+need\s+to)\b[\s,]*)+/;
+// Round 3 of #901 (should-fix): a yes, "let's", "i want you to", "help me" and the person's own "i want to" lead an act, too;
+// so does a change of mind back on ("ok actually apply me to this: <link>"); a cancel ("actually don't") is cancelOf's first.
+// Filler and a label before the ask ("um", "hey trainee,", "one more thing:", "go ahead and") lead an act as well.
+const ACT_LEAD = /^(?:(?:ok(?:ay)?|k|actually|yes|yeah|yea|yep|yup|sure|pls|plz|please|lowkey|um+|uh+|hi|ngl|bro|bruh|hey\s+trainee|hey|yo|so|and|also|just|one\s+more\s+thing|qu+i+ck\s+question|go\s+ahead\s+and|go|now|rn|then|alright|aight|let'?s|can\s+(?:you|u)(?:\s+help\s+me)?|could\s+(?:you|u)(?:\s+help\s+me)?|would\s+(?:you|u)|will\s+(?:you|u)|(?:please\s+)?help\s+me|i\s+(?:want|need)\s+(?:you|u)\s+to|i'?d\s+like\s+(?:you|u)\s+to|i\s+would\s+like\s+(?:you|u)\s+to|i\s+want\s+to|i'?d\s+like\s+to|i\s+would\s+like\s+to|i\s+need\s+to)\b[\s,:]*)+/;
 const ACT_VERB = /^(?:mass[\s-]+)?(?:apply|submit|send|shoot|fire\s+off|find|search|look\s+(?:for|up)|get\s+me|grab|pull\s+up)\b(?!\s*(?:ing|ed)\b)/;
 // Whether the message mentions applying at all (so a statement about it is a hedge, not someone else's turn).
 const APPLY_WORD = /\b(?:apply|applying|submit(?:ting)?|send(?:ing)?\s+(?:out\s+)?(?:my\s+)?(?:apps|applications|resumes?))\b/;
+// A pasted link is the posting, never a word of the ask ("<link> apply for me" is "apply for me").
+const LINKS = /\bhttps?:\/\/\S+/gi;
 export function actShaped(message: string): boolean {
-  const t = tidyWords(message).replace(/^[^a-z0-9]+/, "");
+  const t = tidyWords(String(message ?? "").replace(LINKS, " ")).replace(/^[^a-z0-9]+/, "");
   return ACT_VERB.test(t.replace(ACT_LEAD, ""));
 }
 export const applyMention = (message: string) => APPLY_WORD.test(tidyWords(message));
@@ -195,7 +199,7 @@ export const applyMention = (message: string) => APPLY_WORD.test(tidyWords(messa
 // ("im thinkin bout applying", "been meaning to apply", "i mite apply", "applying to 50 might be good").
 const STATEMENT_LEAD = /^(?:i|im|i'm|ive|i've|i'd|id|ill|i'll|me|my|we|we're|been|gonna|wanna|might|may|mite|should|would|could|maybe|applying|thinking|considering|planning|probably|prob|idk|not\s+sure|kinda|sorta|tempted)\b/;
 export function statementShaped(message: string): boolean {
-  const t = tidyWords(message).replace(/^[^a-z0-9]+/, "").replace(ACT_LEAD, "");
+  const t = tidyWords(String(message ?? "").replace(LINKS, " ")).replace(/^[^a-z0-9]+/, "").replace(ACT_LEAD, "");
   return APPLY_WORD.test(t) && STATEMENT_LEAD.test(t);
 }
 // The clause of a message that holds its first apply word, cut at a comma, a semicolon, an end mark or "and"/"then". A compound
@@ -252,7 +256,7 @@ export function readMassAsk(message: string, _o: { listOnThread?: boolean } = {}
     if (find[2]) n = /^\d+$/.test(find[2]) ? Number(find[2]) : NUM_WORDS[find[2]] ?? undefined;
   } else {
     // "apply button broken, apply to 20 ...": the apply that takes "to" / "for" is the ask; "apply" as a noun is not.
-    const v = /\b(?:mass\s+)?(?:apply|applying)(?:\s+me)?\s+(?:to|for)\s+(.+)$/.exec(t) ?? /\b(?:mass\s+)?(?:apply|applying)(?:\s+me)?(?:\s+(?:to|for|at))?\s+(.+)$|\b(?:send|shoot|fire|submit)\s+(?:out\s+)?(?:my\s+)?(?:apps|applications|resumes?)\s+(?:out\s+)?(?:to|for|at)\s+(.+)$/.exec(t);
+    const v = /\b(?:mass\s+)?(?:apply|applying)(?:\s+me|\s+for\s+me)?\s+(?:to|for)\s+(.+)$/.exec(t) ?? /\b(?:mass\s+)?(?:apply|applying)(?:\s+me)?(?:\s+(?:to|for|at))?\s+(.+)$|\b(?:send|shoot|fire|submit)\s+(?:out\s+)?(?:my\s+)?(?:apps|applications|resumes?)\s+(?:out\s+)?(?:to|for|at)\s+(.+)$/.exec(t);
     if (!v) return null;
     const before = t.slice(0, v.index);
     if (/\b(?:don'?t|do\s+not|never|not|no)\s*$/.test(before)) return null;

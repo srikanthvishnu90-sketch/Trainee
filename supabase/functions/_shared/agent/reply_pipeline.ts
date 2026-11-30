@@ -794,9 +794,10 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
     let paired = false, pairAsks: { k: number; claim: string; source: string }[] = [];
     // (R13b: a count word that counts the clause's own list, "All four of your skills match: SQL, Excel, Tableau and 2 years …", is
     // read without it; any other count stays a figure)
-    const pc = countFree(c.clause), hpc = hardParts(pc);
+    // (and "typical/common data analyst work" is the field's general wording, no quantity of a figure)
+    const pc = countFree(c.clause), hpc = hardParts(pc), quantOf = hardParts(pc.replace(/(?<![\p{L}])(?:typical|typically|common|commonly|usual|usually|general|generally)(?![\p{L}])/giu, " ")).quant;
     if (o.judge && !c.subject && (saidSubject(c.clause) || mapsOwn(c.clause, c.claim)) && !saidBarred(c.clause) && !saidBarred(c.claim) && !NOT_PAIR.test(c.clause) && !POSTING_CLAIM.test(c.clause.replace(NO_POSTING, " ").replace(YOU_SAID, " ")) &&
-      !hpc.quant.length && !hpc.years.length && hpc.numbers.length === (pc.match(/\d+(?:[.,]\d+)?/g) ?? []).length) {
+      !quantOf.length && !hpc.years.length && hpc.numbers.length === (pc.match(/\d+(?:[.,]\d+)?/g) ?? []).length) {
       // (R13b: the field's half is what the field commonly involves, a uses unit, asked first; a list of starting titles states no part of it)
       const roleHalf = ((us) => us.some((u) => u.uses) ? us.filter((u) => u.uses) : us)(ledger.units.filter((u) => u.kind === "suggestion"));
       const own = (u: EvidenceUnit) => wholeNumbersIn(pc, u.text) && !missingSpecifics(pc, [u], true).some((m) => /\d/.test(m) || !jobTitleWord(m, pc)) &&

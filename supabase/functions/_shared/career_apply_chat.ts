@@ -495,6 +495,8 @@ export type ApplyChatResult = {
   ask?: EmployerQuestion[];
   // The posting screen (career_apply_gate.ts): what was screened out and why, and the facts asked once.
   screen?: GateResult;
+  // D-110 (4): the draft-only side asks of the same message (an outreach draft), for the handler's networking turn.
+  side?: string[];
 };
 
 // SERIAL-1420 (b) / SERIAL-1430: the person's pace from the database, in its three states (career_apply_pace_state): none
@@ -898,6 +900,18 @@ export function fitFileView(title: string, rows: { e: ShortlistEntry; p: any }[]
     })),
   };
 }
+// D-110 (4): the handler's side-ask wiring (handler-career.ts), as pure code. The networking turn is handed the outreach half of a
+// compound ask (R9-G's reach), else a messy ask's side ask, else the message; its drafts are shown beside the queue reply, and a
+// side ask it did not take is said back as not done. Nothing is sent either way: each send needs its own yes.
+export function sideDraftInput(queued: ApplyChatResult | null | undefined, reach: { outreach: string } | null | undefined, message: string): string {
+  return queued && reach ? reach.outreach : queued?.side?.length ? queued.side[0] : message;
+}
+export function sideReply(queued: { reply: string; side?: string[] }, networking: { reply: string; parts?: string[] | null } | null): { reply: string; parts?: string[] } | null {
+  if (!queued.side?.length) return null;
+  if (!networking) return { reply: `${queued.reply} I couldn't draft "${queued.side.join("; ")}" in this message, so nothing was drafted or sent; say it on its own and I'll draft it.` };
+  const parts = networking.parts ? [queued.reply, ...networking.parts] : null;
+  return { reply: `${queued.reply}\n\n${networking.reply}`, ...(parts ? { parts } : {}) };
+}
 export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<ApplyChatResult> {
   const intent = APPLY_QUEUE_INTENT;
   const threadList = (o.shortlist ?? []).filter((e) => e && (e.url || e.id));
@@ -907,8 +921,11 @@ export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<App
   // `said` is redrawn once the employers to skip are found among the postings (review of #901: "skipping Amazon (you wrote amzon)").
   // D-007 (round 4 of #901): "confirmed" only when every fact read is; a stated fact is said as not confirmed.
   const factsAs = factsWordOf(o.facts ?? []);
+  // D-110 (4), N7 of the review of #913: a side ask on a path that queues nothing is said back as not done, never dropped; there is
+  // no "each one" to draft to, so nothing is handed on to the networking turn.
+  const held = (x: ApplyChatResult): ApplyChatResult => r0.also.length ? { ...x, reply: `${x.reply} I haven't done "${r0.also.join("; ")}": nothing was queued, so say it on its own and I'll do it.` } : x;
   let said = `I read that as: ${restateOf(r, { listSize: fromList && r.list ? threadList.length : undefined, factsAs })}.`;
-  if (r.list && !fromList) return { reply: `${said} There's no list of postings in this thread yet, so nothing was queued. Say "find <role> jobs in <place>" and I'll list them.`, status: "no_list", intent, queued: [], refused: [] };
+  if (r.list && !fromList) return held({ reply: `${said} There's no list of postings in this thread yet, so nothing was queued. Say "find <role> jobs in <place>" and I'll list them.`, status: "no_list", intent, queued: [], refused: [] });
   const raw = new Map<string, any>();
   const recOf = async (e: ShortlistEntry) => {
     const k = String(e.id ?? "");
@@ -942,7 +959,7 @@ export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<App
       if (!what) continue;
       let found;
       try { found = await postingsFor(o, { ...what, ...(r.sponsor ? { sponsor: true as const } : {}) }); }
-      catch { return { reply: `${said} I couldn't search the postings just now, so nothing was queued. Ask again in a minute.`, status: "unreadable", intent, queued: [], refused: [] }; }
+      catch { return held({ reply: `${said} I couldn't search the postings just now, so nothing was queued. Ask again in a minute.`, status: "unreadable", intent, queued: [], refused: [] }); }
       for (const [k, v] of found.raw ?? []) raw.set(k, v);
       perPlace.push(found.list.filter((e) => { const k = String(e.id ?? e.url); if (seen.has(k)) return false; seen.add(k); return true; }));
       noSp.push(...found.noSponsor);
@@ -992,7 +1009,7 @@ export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<App
   if (r.skipApplied) {
     let apps: TrackedApp[];
     try { apps = trackedFromRows(await o.apps()); }
-    catch { return { reply: `${said} I couldn't read your applications just now, so I couldn't leave out the ones you applied to; nothing was queued. Ask again in a minute.`, status: "unreadable", intent, queued: [], refused: [] }; }
+    catch { return held({ reply: `${said} I couldn't read your applications just now, so I couldn't leave out the ones you applied to; nothing was queued. Ask again in a minute.`, status: "unreadable", intent, queued: [], refused: [] }); }
     await leave("you already applied to", (e) => apps.some((a) => (a.url && e.url && samePostingUrl(a.url, e.url)) || (sameCompany(a.company, String(e.company ?? "")) && lower(a.role) === lower(e.title))))();
   }
   const notMatched: string[] = [];
@@ -1005,14 +1022,14 @@ export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<App
   const where = r.places.map((p) => p.name).join(" or ");
   if (!cands.length) {
     const cant = r.unread.length ? ` I can't read ${r.unread.map((u) => `"${u}"`).join(" or ")} as a filter yet.` : "";
-    return { reply: `${said}${cant} ${fromList ? `None of the ${threadList.length} on the list I showed fits that` : `I have no open ${r.role} on file${where ? ` in ${where}` : ""}`}${leftOut ? ` (${leftOut.replace(/\.$/, "")})` : ""}, so nothing was queued. Say "find <role> jobs in <place>" to look wider.`, status: "none", intent, queued: [], refused: [] };
+    return held({ reply: `${said}${cant} ${fromList ? `None of the ${threadList.length} on the list I showed fits that` : `I have no open ${r.role} on file${where ? ` in ${where}` : ""}`}${leftOut ? ` (${leftOut.replace(/\.$/, "")})` : ""}, so nothing was queued. Say "find <role> jobs in <place>" to look wider.`, status: "none", intent, queued: [], refused: [] });
   }
   // Round 5 (N1, N5): the ask to say back is whole and grammatical: "apply to all of them" on the list, "every <role>" singular.
   const one = (x: string) => x.replace(/\b(roles|jobs|positions|postings|openings)\b/, (w) => w.replace(/s$/, "")).replace(/\binternships\b/, "internship");
   const plain = r.list ? (r.n ? `apply to the first ${r.n} of them` : "apply to all of them") : `apply to every ${one(r.role)}${where && !fromList ? ` in ${where}` : ""}`;
   const found = `${fromList ? `${cands.length} of the ${threadList.length} on the list I showed fit` : `I found ${cands.length} open on file`}${r.n && cands.length < r.n ? `, not ${r.n}` : ""}.`;
   if (twoWays.length) {
-    return { reply: `${said} ${twoWays.join(" and ")} could be either employer, so I haven't queued anything. ${found} ${shownList(cands)}. Which one should I leave out?`, status: "none", intent, queued: [], refused: [] };
+    return held({ reply: `${said} ${twoWays.join(" and ")} could be either employer, so I haven't queued anything. ${found} ${shownList(cands)}. Which one should I leave out?`, status: "none", intent, queued: [], refused: [] });
   }
   // Review of #901: a name to skip that none of these postings' employers is near: nothing queued, one question.
   // Round 5 (N4): an employer to skip that none of these postings is at leaves nothing out: said, and the ask proceeds, as the
@@ -1020,7 +1037,7 @@ export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<App
   if (unknownNames.length) leftOut = `None of the matches is at ${unknownNames.map((n) => lower(n).replace(/\b\w/g, (c) => c.toUpperCase())).join(" or ")}.${leftOut ? ` ${leftOut}` : ""}`;
   // Review of #901: a hedge ("thinking about applying to 50 ..."): said back, the matches shown, an offer; nothing queued.
   if (r.hedge) {
-    return { reply: `${said} ${found} ${leftOut ? `${leftOut} ` : ""}${shownList(cands)}. Nothing is queued. Want me to apply to these? Say "${r.n ? plain.replace(/^apply to every /, `apply to ${r.n} `) : plain}" and I'll queue them for your card.`, status: "none", intent, queued: [], refused: [] };
+    return held({ reply: `${said} ${found} ${leftOut ? `${leftOut} ` : ""}${shownList(cands)}. Nothing is queued. Want me to apply to these? Say "${r.n ? plain.replace(/^apply to every /, `apply to ${r.n} `) : plain}" and I'll queue them for your card.`, status: "none", intent, queued: [], refused: [] });
   }
   // A fit ask: the matches and what each posting asks for, never an eligibility claim, never queued (MA01 ruling).
   if (r.qualify) {
@@ -1035,31 +1052,41 @@ export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<App
       fit.length ? `${fit.length} of the ${cands.length} match ${factsAs} on what the postings list (I haven't checked every requirement against you)` :
       `None of the ${cands.length} is a clear match for ${factsAs}; here they are with what each posting asks for`;
     const pick = shown.slice(0, 3).map((e) => `the ${e.title} role at ${e.company}`).join(" and ");
-    return { reply: `${said} ${found} ${leftOut ? `${leftOut} ` : ""}${lead}: ${shownList(shown, 8, req)}.${file ? `\n${file}\n` : " "}Nothing is queued on a fit ask. Say "apply to ${pick}" for the ones you want, or "${plain}" for all ${cands.length}.`, status: "none", intent, queued: [], refused: [] };
+    return held({ reply: `${said} ${found} ${leftOut ? `${leftOut} ` : ""}${lead}: ${shownList(shown, 8, req)}.${file ? `\n${file}\n` : " "}Nothing is queued on a fit ask. Say "apply to ${pick}" for the ones you want, or "${plain}" for all ${cands.length}.`, status: "none", intent, queued: [], refused: [] });
   }
   // A limit the postings can't show: search and show, at most one question, nothing queued.
   // Round 4 of #901: a clause it can't read, and nothing else in question: one short line, nothing queued.
   if (r.unread.length && !r.kinds.length) {
-    return { reply: `${said} I can't read ${r.unread.map((u) => `"${u}"`).join(" or ")} as a filter yet, so I haven't queued anything. Say "${plain}" to queue the ${cands.length} I found without it.`, status: "none", intent, queued: [], refused: [] };
+    return held({ reply: `${said} I can't read ${r.unread.map((u) => `"${u}"`).join(" or ")} as a filter yet, so I haven't queued anything. Say "${plain}" to queue the ${cands.length} I found without it.`, status: "none", intent, queued: [], refused: [] });
   }
   if (r.kinds.length || r.unread.length) {
     const unread = r.unread.map((u) => `I can't read "${u}" as a filter yet`).join("; ");
     const kinds = r.kinds.length ? `${unread ? "; and " : ""}I can't tell ${r.kinds.join(" or ")} apart from the postings` : "";
     const ask = r.kinds.length ? ` Which of these employers should I leave out as ${r.kinds.join(" or ")}?` : ` Say "${plain}" to queue all ${cands.length} without it.`;
-    return { reply: `${said} ${unread}${kinds}, so I haven't queued anything. ${found} ${leftOut ? `${leftOut} ` : ""}${shownList(cands)}.${ask}`, status: "none", intent, queued: [], refused: [] };
+    return held({ reply: `${said} ${unread}${kinds}, so I haven't queued anything. ${found} ${leftOut ? `${leftOut} ` : ""}${shownList(cands)}.${ask}`, status: "none", intent, queued: [], refused: [] });
   }
-  // D-110 (4): a second ask in the same message: tailoring is part of each preparation; cover letters are said plainly to be
-  // unavailable. Anything else is named back, not done.
+  // D-110 (4): a second ask in the same message. Every draft-only side task is done now: tailoring is part of each preparation;
+  // an outreach draft ("message the recruiters") is the networking turn's, which the handler runs on `side` (drafts shown,
+  // nothing sent; any send needs its own yes). Cover letters are said plainly to be unavailable. Anything else is named back.
+  const OUTREACH = /\b(?:message|msg|email|e-mail|text|dm|reach\s+out|write\s+to|draft\s+(?:a\s+)?(?:note|message|email)s?)\b/;
+  const side = r.also.filter((a) => OUTREACH.test(a) && !/\bcover\s*letters?\b/.test(a));
   const lines: string[] = [];
   if (r.also.some((a) => /\btailor/.test(a))) lines.push("Each application gets a resume tailored to it when it's prepared.");
   if (r.also.some((a) => /\bcover\s*letters?\b/.test(a))) lines.push("Cover letters aren't available yet, so none were written.");
-  const rest = r.also.filter((a) => !/\btailor/.test(a) && !/\bcover\s*letters?\b/.test(a));
+  const rest = r.also.filter((a) => !/\btailor/.test(a) && !/\bcover\s*letters?\b/.test(a) && !side.includes(a));
   if (rest.length) lines.push(`I haven't done "${rest.join("; ")}" in this message; send it on its own and I'll do it.`);
   const also = lines.length ? ` ${lines.join(" ")}` : "";
   // Round 5 (N3): entries from the thread's list were listed earlier; they are checked open again before they are queued.
   const res = (await applyManyTurn(o, { list: cands, missing: [], note: `${said} ${found} ${leftOut ? `${leftOut} ` : ""}`, ...(r.n ? { n: r.n } : {}), ...(fromList ? { recheck: true } : {}) }))!;
   // A turn that stops before the queue (no resume on file, the pace unread) still says its reading first.
-  return { ...res, reply: `${res.reply.startsWith(said) ? "" : `${said} `}${res.reply}${also}`.trim() };
+  // N7: "each one" / "them" in an outreach side ask is the employers of what was just queued, so the networking turn can draft to them.
+  const firms = [...new Set((res.queued ?? []).map((q) => String(q.company ?? "").replace(/\s*\(TEST\)\s*$/i, "").trim()).filter(Boolean))];
+  const firmsSaid = firms.length > 1 ? `${firms.slice(0, -1).join(", ")} and ${firms.at(-1)}` : firms[0] ?? "";
+  if (side.length && firms.length) side.splice(0, side.length, ...side.map((x) => x.replace(/\b(?:each\s+(?:one|of\s+them|company|employer)|every\s+one(?:\s+of\s+them)?|all\s+of\s+them|each|them|those(?:\s+companies)?|these(?:\s+companies)?|those\s+places)\b/i, firmsSaid)));
+  if (side.length && res.queued?.length) return { ...res, side, reply: `${res.reply.startsWith(said) ? "" : `${said} `}${res.reply}${also}`.trim() };
+  // Nothing queued (no resume on file, the pace unread): an outreach side ask is said back as not done, never dropped.
+  const sideHeld = side.length && !res.queued?.length ? ` I haven't done "${side.join("; ")}": nothing was queued, so say it on its own and I'll do it.` : "";
+  return { ...res, reply: `${res.reply.startsWith(said) ? "" : `${said} `}${res.reply}${also}${sideHeld}`.trim() };
 }
 export async function applyManyTurn(o: ApplyChatDeps, given?: { list: ShortlistEntry[]; missing: Missing[]; note: string; n?: number; recheck?: boolean }): Promise<ApplyChatResult | null> {
   let ask: ManyAsk | null = given ? { kind: "all" } : applyManyAsk(o.message);

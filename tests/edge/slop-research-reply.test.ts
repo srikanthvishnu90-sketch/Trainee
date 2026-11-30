@@ -347,3 +347,12 @@ Deno.test("SLOP-6 review 5/3: a dropped sentence after the first takes the whole
   // a single sentence still keeps its company clauses
   assertNode.ok(/growth is slow/.test(String(await readingOf("Quarry is not hiring broadly, since you'd join a frozen team, and growth is slow."))));
 });
+
+// ---------------------------------------------------------------------------------------------- review 6 of #939 (181cf6909)
+Deno.test("SLOP-6 review 6: bare 'you can' and 'you should' + a non-tip verb are assumptions; their tips stand", () => {
+  const none = { role: null, interview: false };
+  for (const s of ["You can start in reporting.", "You can earn $28/hr.", "You should expect to start in reporting.", "You should lead with your SQL project."])
+    assertNode.equal(assumesPerson(s, none), true, s);
+  for (const s of ["You can find their 10-K on the SEC site.", "You should visit their newsroom.", "You should read their latest annual report."])
+    assertNode.equal(assumesPerson(s, none), false, s);
+});

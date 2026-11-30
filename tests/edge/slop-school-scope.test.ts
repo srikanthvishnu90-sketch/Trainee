@@ -64,6 +64,7 @@ Deno.test("D-105 and D-103: the brain prompt's scope is career and school, and s
   assertNode.match(p, /quiz them on the material/, "take my quiz gets a quiz of the student instead");
   assertNode.match(p, /never ask for a school login/, "no school login");
   assertNode.match(p, /Never submit, upload or post anything to Canvas/, "nothing submitted");
+  assertNode.match(p, /When you decline the graded part, still do one allowed\s+piece in the same reply/, "a refusal of graded work still teaches now");
 });
 
 // SLOP-4 research (salary_research, company_research): a misheard pay word is read as pay, a pay ask is answered first, and

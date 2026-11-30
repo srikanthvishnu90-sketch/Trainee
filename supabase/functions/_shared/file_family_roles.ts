@@ -26,6 +26,9 @@ export interface ShortlistInput {
   // live: drawn from the live roles feed (shortlistOfFeed), with today's page's controls: a prepared role's Submit and Select carry its
   // exact payload tag, so they approve exactly what its card shows. Without it (the spec's F-05), every form prepares and nothing sends.
   live?: boolean; paused?: boolean; notes?: Record<string, string>;
+  // D-110 (2): a stored fit list (career_apply_chat.ts fitFileView): no form on it at all (no Prepare, Select, Dismiss or Pause);
+  // the postings are links, and acting is the chat's ("apply to ..."), where each application still needs its own yes.
+  readOnly?: boolean;
 }
 
 // The library's words for results_spec's states (p-54/p-56): chip label and tone, and the hero count's words. Same keys, same counts.
@@ -46,7 +49,7 @@ const checkedIso = (r: ShortRole): string | null => {
 const WINDOW_PREFIX = /^\s*student window:\s*/i;
 
 function roleCard(r: ShortRole, rid: string, f: ShortlistInput, c: Ctx): string {
-  const sp = specOf(r), v = vocab(sp.key), link = webUrl(r.job.url), host = link ? hostOf(link) : "", label = `${r.job.title} at ${r.job.company}`;
+  const sp = specOf(r), v = f.readOnly ? { chip: "Listed, not prepared", tone: "neutral" as Tone } : vocab(sp.key), link = webUrl(r.job.url), host = link ? hostOf(link) : "", label = `${r.job.title} at ${r.job.company}`;
   const pay = r.payShown ? `${r.payShown} employer-stated` : "pay not listed (marked unknown)";
   const at = checkedIso(r);
   const meta = claimHtml([r.place || "location unknown", pay].join(" - "), { label: "checked", href: r.job.url, at }, c);
@@ -57,15 +60,15 @@ function roleCard(r: ShortRole, rid: string, f: ShortlistInput, c: Ctx): string 
   const gap = r.job.gaps?.[0] ?? r.payNote ?? (r.openQs ? `${r.openQs} employer ${r.openQs === 1 ? "question needs" : "questions need"} your answer.` : null);
   const fit = r.blocked
     ? `<div class="ff-fit ff-restr"><p class="ff-p"><strong>${esc(r.restriction ?? "Restriction")}:</strong> ${esc(r.blocked)} - this must resolve before any preparation.</p></div>`
-    : r.why?.length || gap ? `<div class="ff-fit"><p class="ff-p">${r.why?.length ? `<strong>Why it fits:</strong> ${esc(r.why[0])} ` : ""}${gap ? `Gap: ${esc(gap)}` : ""}</p></div>` : "";
+    : r.why?.length || gap ? `<div class="ff-fit"><p class="ff-p">${r.why?.length ? `<strong>${f.readOnly ? "Beside your facts:" : "Why it fits:"}</strong> ${esc(r.why[0])} ` : ""}${gap ? `Gap: ${esc(gap)}` : ""}</p></div>` : "";
   const unc = r.uncertain ? `<p class="ff-p"><strong>Uncertain:</strong> ${esc(r.uncertain)}</p>` : "";
-  const approvable = !r.status && !r.byHand && !r.blocked, paused = !!f.paused, tag = f.live ? r.tag ?? "none" : "none";
+  const approvable = !r.status && !r.byHand && !r.blocked && !f.readOnly, paused = !!f.paused, tag = f.live ? r.tag ?? "none" : "none";
   // The row: one main action, Review fit (when there is more to read than the callout), and the "..." overflow (p-55).
   const more: string[] = [];
   // Select carries the exact payload tag its card shows (none: prepare only), as the live page's Select does (results_page.ts).
   if (approvable && !paused && (f.live || !r.tag)) more.push(`<label class="ff-pick"><input type="checkbox" form="ff-sel" name="pick" value="${esc(`${r.ref}:${tag}`)}" aria-label="Select ${esc(label)}"> Select</label>`);
   if (link && !r.blocked && !r.byHand) more.push(actHtml({ label: `View posting on ${host}`, effect: "open", href: link, ghost: true, aria: `View posting: ${label} on ${host}` }));
-  more.push(`<form method="post" class="ff-act">${hidden({ t: f.token, action: "dismiss", ref: r.ref })}<button type="submit" class="ff-btn ff-ghost" data-effect="decide" aria-label="Dismiss ${esc(label)}">Dismiss</button><span class="ff-off">Hides this role from your list. Private and reversible; no application is touched.</span></form>`);
+  if (!f.readOnly) more.push(`<form method="post" class="ff-act">${hidden({ t: f.token, action: "dismiss", ref: r.ref })}<button type="submit" class="ff-btn ff-ghost" data-effect="decide" aria-label="Dismiss ${esc(label)}">Dismiss</button><span class="ff-off">Hides this role from your list. Private and reversible; no application is touched.</span></form>`);
   let main = "";
   // What will be sent: only a prepared application has one, and it is exactly what its Submit approves (its payload tag).
   const sends = approvable && r.tag && r.send?.length ? `<details class="ff-fitd"><summary class="ff-btn ff-sec">${f.live ? "What will be sent" : "Review application"}</summary><dl class="ff-kv">${r.send.map((x) => `<div class="ff-kvr"><dt>${esc(x.label)}</dt><dd>${x.needs ? `<span class="ff-v ff-unk" data-unconfirmed="1">Needs you</span>` : esc(x.value)}</dd></div>`).join("")}${f.live ? `<div class="ff-kvr"><dt>Application</dt><dd class="ff-id">${esc(r.tag)}</dd></div></dl>` : `</dl><p class="ff-p ff-mute">Nothing is sent from this File.</p>`}</details>` : "";
@@ -86,7 +89,7 @@ function roleCard(r: ShortRole, rid: string, f: ShortlistInput, c: Ctx): string 
 
 export function rolesShortlistFile(f: ShortlistInput): FamilyFile {
   const ids = roleIds(f.rows.map((r) => r.ref)), batch = batchIdOf(f.rows.map((r) => r.ref));
-  const counts = stateCountsOf(f.rows).filter((x) => x.n > 0).map((x) => ({ n: x.n, label: vocab(x.key).count }));
+  const counts = f.readOnly ? [{ n: f.rows.length, label: "listed, not prepared" }] : stateCountsOf(f.rows).filter((x) => x.n > 0).map((x) => ({ n: x.n, label: vocab(x.key).count }));
   const groups = new Map<string, ShortRole[]>();
   for (const r of f.rows) groups.set(r.job.company, [...(groups.get(r.job.company) ?? []), r]);
   const blocks: Block[] = [];
@@ -98,12 +101,13 @@ export function rolesShortlistFile(f: ShortlistInput): FamilyFile {
   if (f.targets?.length) blocks.push({ b: "group", label: "Targets - companies, no verified opening" },
     ...f.targets.map((t): Block => ({ b: "card", parts: [{ p: "tile", icon: "target", title: t.company, text: `${t.note} No open requisition verified - not counted as an opportunity. Never shows an Apply button.`, act: t.watch ?? undefined }] })));
   // The bar's words follow what a tick can do: with a prepared role pickable it approves (each exactly as its card shows), else it prepares.
-  const pickable = f.paused ? [] : f.rows.filter((r) => !r.status && !r.byHand && !r.blocked && (f.live || !r.tag)), approves = !!f.live && pickable.some((r) => r.tag);
+  const pickable = f.paused || f.readOnly ? [] : f.rows.filter((r) => !r.status && !r.byHand && !r.blocked && (f.live || !r.tag)), approves = !!f.live && pickable.some((r) => r.tag);
   return {
-    family: "F-05", boundary: `Private workspace - batch ${batch}`, back: f.back ?? null, menu: [{ label: "Pause this page", effect: "decide", post: { token: f.token, action: "pause" } }],
+    family: "F-05", boundary: `Private workspace - batch ${batch}`, back: f.back ?? null, menu: f.readOnly ? undefined : [{ label: "Pause this page", effect: "decide", post: { token: f.token, action: "pause" } }],
     hero: { kicker: `Roles File - batch ${batch}${f.review ? ` - ${f.review}` : ""}`, title: f.title, meta: [{ label: "Updated", at: f.updatedAt }, { label: "Sources checked:", value: f.sourcesChecked }], counts },
     blocks,
-    actions: !pickable.length ? { caption: f.paused ? "Paused on this page: nothing new starts from this File." : "Nothing is submitted from this File." }
+    actions: f.readOnly ? { caption: "Nothing is prepared, approved or sent from this File. To apply to any of these, say so in the chat; each application still needs your yes on its card." }
+      : !pickable.length ? { caption: f.paused ? "Paused on this page: nothing new starts from this File." : "Nothing is submitted from this File." }
       : approves ? { primary: { label: "Apply to selected roles", effect: "approve", post: { token: f.token, action: "applysel", id: "ff-sel" } }, caption: "Tick roles in their ⋯ menu first. Prepared ones are approved exactly as their What will be sent shows; the rest are prepared or say what they need." }
       : { primary: { label: "Prepare selected roles", effect: "prepare", post: { token: f.token, action: "applysel", id: "ff-sel" } }, caption: "Preparation creates materials for your review. Nothing is submitted." },
   };

@@ -446,6 +446,9 @@ export interface ApplyChatDeps {
   message: string; userId: string; now: number;
   // R13 messy intent: what the person typed, when the handler routes by a plainer reading of it (said back before the batch).
   typed?: string;
+  // R13 messy intent: the File of a fit ask's matches, each with what its posting asks for (code-built; absent, the chat lists them).
+  // D-110 (2): made as the F-05 family's stored view (fitFileView) through FileService.createFamily; returns the File's link.
+  roleFile?: (title: string, view: unknown) => Promise<string | null>;
   postings: { search(words: string[], limit: number): Promise<any[]> };
   wants: WantStore;
   apps: () => Promise<AppRow[]>;
@@ -872,6 +875,29 @@ const requirementsOf = (p: any): string => {
 function shownList(es: ShortlistEntry[], max = 8, extra?: (e: ShortlistEntry) => string): string {
   return `${es.slice(0, max).map((e, i) => `${i + 1}. ${nameOf(e)}${e.location ? ` (${e.location})` : ""}${extra ? ` - ${extra(e)}` : ""}`).join("; ")}${es.length > max ? `; and ${es.length - max} more` : ""}`;
 }
+// D-110 (2): the F-05 view of a fit ask's matches (file_family_roles.ts ShortlistInput). Each role shows what its posting asks for
+// beside the person's confirmed facts, says it was not checked against every requirement, and offers nothing that prepares or
+// sends (the stored F-05 answers no post). Built by code from the postings on file and the confirmed facts only (D-007).
+export function fitFileView(title: string, rows: { e: ShortlistEntry; p: any }[], facts: any[], now: number): Record<string, unknown> {
+  // D-007 (round 4 of #901): the chat's facts hold what the person stated in chat (chatScreenFacts marks them `stated`), shown
+  // apart from the confirmed ones and never called confirmed.
+  const { confirmed: c, stated: st } = splitFacts(facts);
+  const confirmed = c.slice(0, 4), stated = st.slice(0, 4);
+  const mine = `${confirmed.length ? `Your confirmed facts: ${confirmed.join("; ")}.` : "None of your facts are confirmed yet."}${stated.length ? ` You said (not confirmed): ${stated.join("; ")}.` : ""}`;
+  return {
+    token: "", title, review: null, updatedAt: new Date(now).toISOString(), sourcesChecked: "Postings on file", back: null, readOnly: true,
+    rows: rows.map(({ e, p }, i) => ({
+      ref: `fit${i + 1}`, logo: null, snippet: "", full: null, status: null, tag: null, resume: null, byHand: false,
+      payShown: null, payGroup: "unlisted", payNote: null, payConv: null, place: String(e.location ?? p?.location ?? "location unknown"),
+      checkedAt: p?.last_seen_at ?? null,
+      job: { job_id: String(e.id ?? ""), company: String(e.company ?? ""), title: String(e.title ?? ""), location: String(e.location ?? ""), url: String(e.url ?? ""), pay: null, level: null,
+        remote: /\bremote\b/i.test(String(e.location ?? "")) ? "remote" : null, posted_at: p?.posted_at ?? null, first_seen_at: p?.first_seen_at ?? null, deadline: null, source: null,
+        reasons: [], gaps: [], company_domain: null },
+      why: [`The posting asks for: ${requirementsOf(p)}. ${mine}`],
+      uncertain: "Not checked against every requirement: this is what the posting lists beside your facts, not a finding that you qualify.",
+    })),
+  };
+}
 export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<ApplyChatResult> {
   const intent = APPLY_QUEUE_INTENT;
   const threadList = (o.shortlist ?? []).filter((e) => e && (e.url || e.id));
@@ -1003,11 +1029,13 @@ export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<App
     if (sp) fit = cands.filter((e) => { try { const p = raw.get(String(e.id ?? "")); const f = fitOf({ ...(p ?? {}), title: p?.title ?? e.title, company: p?.company ?? e.company, location: p?.location ?? e.location }, sp); return !f.excluded && (f.bucket === "Match" || f.bucket === "Safety"); } catch { return false; } });
     const shown = (fit.length ? fit : cands).slice(0, r.n ?? undefined);
     const req = (e: ShortlistEntry) => `needs: ${requirementsOf(raw.get(String(e.id ?? "")))}`;
+    const fileTitle = `Fit check: ${restateOf({ ...r, qualify: false })}`.slice(0, 80);
+    const file = o.roleFile ? await o.roleFile(fileTitle, fitFileView(fileTitle, shown.map((e) => ({ e, p: raw.get(String(e.id ?? "")) })), o.facts ?? [], o.now)).catch(() => null) : null;
     const lead = !sp ? `None of your facts are confirmed yet, so I can't tell which of the ${cands.length} match them; here they are with what each posting asks for` :
       fit.length ? `${fit.length} of the ${cands.length} match ${factsAs} on what the postings list (I haven't checked every requirement against you)` :
       `None of the ${cands.length} is a clear match for ${factsAs}; here they are with what each posting asks for`;
     const pick = shown.slice(0, 3).map((e) => `the ${e.title} role at ${e.company}`).join(" and ");
-    return { reply: `${said} ${found} ${leftOut ? `${leftOut} ` : ""}${lead}: ${shownList(shown, 8, req)}. Nothing is queued on a fit ask. Say "apply to ${pick}" for the ones you want, or "${plain}" for all ${cands.length}.`, status: "none", intent, queued: [], refused: [] };
+    return { reply: `${said} ${found} ${leftOut ? `${leftOut} ` : ""}${lead}: ${shownList(shown, 8, req)}.${file ? `\n${file}\n` : " "}Nothing is queued on a fit ask. Say "apply to ${pick}" for the ones you want, or "${plain}" for all ${cands.length}.`, status: "none", intent, queued: [], refused: [] };
   }
   // A limit the postings can't show: search and show, at most one question, nothing queued.
   // Round 4 of #901: a clause it can't read, and nothing else in question: one short line, nothing queued.

@@ -1166,7 +1166,11 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
           link: Deno.env.get("CAREER_APPLY_LINK") === "off" ? null
             : { db: supabasePostingsDb(admin), fetchFeed: boardFetchFeed((i, init) => fetch(i, init).then(asAsked), { timeoutMs: 8000, personLink: true }) },
           message: reach?.apply ?? tailorApply?.apply ?? message, ...(reach?.apply || tailorApply?.apply ? {} : { typed: typedMessage }),
-          userId: user.id, now: Date.now(), postings: supabasePostingsDb(admin), wants: supabaseWantStore(admin),
+          // D-110 (2): a fit ask's matches as the F-05 File (a stored view that prepares and sends nothing).
+          roleFile: async (title: string, view: unknown) => {
+            const r = await createFileService({ store: supabaseFileKindStore(admin), env: Deno.env, now: Date.now }).createFamily!(user.id, "F-05", title, view);
+            return r.ok ? (r.url ?? r.webApp ?? null) : null;
+          }, userId: user.id, now: Date.now(), postings: supabasePostingsDb(admin), wants: supabaseWantStore(admin),
           apps: () => supabaseApplications(admin)(user.id),
           facts: screenFacts,
           // The batch ask ("apply to these") reads the postings this thread last listed, as the router kept them.

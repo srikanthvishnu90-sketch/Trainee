@@ -212,9 +212,13 @@ Deno.test("SLOP-6 re-review 1: on the production path (support check on), only a
   // Refused by the judge: gone.
   const refused = await enforceCompanyReplySupported(`${BUSINESS[0].text} [1] The analyst role sits in the finance team [1].`, r, { judge: async (cs) => cs.map(() => "no"), ask: said });
   assertNode.ok(!/analyst role/.test(refused), refused);
-  // Judged and found on the page: the page's.
-  const judged = await enforceCompanyReplySupported(`${BUSINESS[0].text} [1] The internship program runs every summer [1].`, r, { judge: async (cs) => cs.map(() => "yes"), ask: said });
-  assertNode.ok(/internship program/.test(judged) || !/internship/.test(judged), judged);
+  // Judged and found on the page: the page's (review 4: a real assertion, on a page that states it).
+  const page = "Brightwater Bank is a regional bank serving small businesses and households in New York and New Jersey. The internship program runs every summer. Its finance team prepares the bank's budgets, forecasts and monthly performance reports.";
+  const rp: any = await researchCompany({ company: "Brightwater Bank", role: null, question: said, said, plan, now: NOW, facts: [],
+    deps: pageDeps(page, "Brightwater Bank is a regional bank.", [...BUSINESS, { text: "The internship program runs every summer.", quote: "The internship program runs every summer.", url: ABOUT }]) });
+  // (in chat a judged sentence also says what a kept line citing its source says: here, the program line, judged as the page's own)
+  const judged = await enforceCompanyReplySupported(`${BUSINESS[0].text} [1] The internship program runs every summer [1].`, rp, { judge: async (cs) => cs.map(() => "yes"), ask: said });
+  assertNode.ok(/internship program runs every summer/.test(judged), judged);
 });
 
 Deno.test("SLOP-6 re-review 2: on a page with several roles, a pay field joins only the role title directly above it", () => {
@@ -268,6 +272,56 @@ Deno.test("SLOP-6 ruling: a reading is kept as its company-only part, labelled w
   const all: any = await researchCompany({ company: "Brightwater Bank", role: null, question: said, said, plan, deps: deps("You'd start on the finance team building forecasts, since you're entry level."), now: NOW, facts: [] });
   assertNode.equal(all.frame ?? null, null);
   const none = await enforceCompanyReplySupported(`${BUSINESS[0].text} [1]`, all, { judge: testSupportJudge, ask: said });
-  assertNode.ok(none.includes("My reading: none beyond the page facts above."), none);
+  assertNode.ok(none.includes("My interpretation, not a sourced fact: none beyond the page facts above."), none);
   assertNode.ok(!/finance team building|entry level/.test(none), none);
+});
+
+// ---------------------------------------------------------------------------------------------- review 4 of #939 (fdc8cd4cc)
+import { textOf, validateKind } from "../../supabase/functions/_shared/file_kinds.ts";
+// One page, read as production reads it (the research search and reader stand-ins return it), with a fixed draft.
+function pageDeps(text: string, frame: string, business: unknown[] = BUSINESS): MarketDeps {
+  const p = { url: ABOUT, title: "About Brightwater Bank", text };
+  return {
+    search: { id: "t", needsKey: false, search: async () => ({ hits: [{ url: p.url, title: p.title, provider: "t", foundAt: NOW }], notes: [], provider: "t" }) },
+    read: async () => ({ verified: [{ url: p.url, requested: p.url, status: 200, title: p.title, text: p.text, fetchedAt: NOW }], rejected: [] }),
+    draft: async () => JSON.stringify({ title: "Brightwater Bank", frame: { text: frame, urls: [ABOUT] }, business, unknowns: [] }),
+    publish: null, judge: testSupportJudge,
+  } as unknown as MarketDeps;
+}
+const ABOUT_TEXT = "Brightwater Bank is a regional bank serving small businesses and households in New York and New Jersey. Brightwater Bank is a stable regional bank. Its telehealth unit is growing fast. Its finance team prepares the bank's budgets, forecasts and monthly performance reports. Quarry is not hiring broadly and growth is slow. The analyst team is small.";
+const readingOf = async (frame: string, text = ABOUT_TEXT) => (await researchCompany({ company: "Brightwater Bank", role: null, question: "research brightwater bank for me", said: "research brightwater bank for me", plan, deps: pageDeps(text, frame), now: NOW, facts: [] }) as any).frame?.text ?? null;
+
+Deno.test("SLOP-6 review 4/1: a salvaged reading never loses a caveat or a negation; company clauses after the cut stay", async () => {
+  assertNode.equal(await readingOf("Brightwater Bank is a stable regional bank, but its recent layoffs hit the finance team you'd join."), null);
+  assertNode.equal(await readingOf("Brightwater Bank is growing fast in telehealth, but not in the clinics where you'd be placed."), null);
+  const q = await readingOf("Quarry is not hiring broadly, since you'd join a frozen team, and growth is slow.");
+  assertNode.ok(q && /not hiring broadly/.test(q) && /growth is slow/.test(q) && !/you/.test(q), String(q));
+});
+
+Deno.test("SLOP-6 review 4/2: any 'you'll / you'd + verb' about life at the company is an assumption; tips stand", async () => {
+  const none = { role: null, interview: false };
+  assertNode.equal(assumesPerson("The bank is profitable; however you'll be in a cost-cutting unit.", none), true);
+  assertNode.equal(assumesPerson("Lakefront pays interns hourly - you'd earn $28/hr there.", none), true);
+  for (const s of ["You'll find their 10-K on the SEC site.", "You'd see the pay range on the posting.", "You will want to check the about page."]) assertNode.equal(assumesPerson(s, none), s === "You will want to check the about page.", s);
+  assertNode.equal(await readingOf("The bank is profitable; however you'll be in a cost-cutting unit."), null);
+});
+
+Deno.test("SLOP-6 review 4/3: 'so you'd own reporting' keeps only the company clause, and only when the page backs it", async () => {
+  assertNode.equal(await readingOf("The analyst team is small, so you'd own reporting."), "The analyst team is small.");
+  assertNode.equal(await readingOf("The analyst team is small, so you'd own reporting.", "Brightwater Bank is a regional bank serving small businesses and households in New York and New Jersey."), null);
+});
+
+Deno.test("SLOP-6 review 4/4: the File brief says there is no reading beyond the page facts when none survives", () => {
+  const d = { variant: "company", title: "Brightwater Bank interview brief", company: "Brightwater Bank", business: [{ text: BUSINESS[0].text, cite: [1] }, { text: BUSINESS[1].text, cite: [1] }, { text: "Brightwater Bank is a stable regional bank.", cite: [1] }],
+    developments: [], competitors: [], role_asks: [], questions: [], unknowns: ["How the bank makes money is not in these pages."],
+    sources: [{ url: ABOUT, title: "About Brightwater Bank", fetched_at: new Date(NOW).toISOString(), by: "company" }], project: { ties: [], missing: "No confirmed facts about your projects yet." }, five: [{ label: "Your example", text: "Not confirmed yet." }] };
+  const v: any = validateKind("research_brief", d, { now: NOW });
+  assertNode.ok(v.ok, JSON.stringify(v));
+  const rec = { id: "f", userId: "u1", kind: "research_brief", data: v.data, state: {}, tag: null, created_at: NOW, expires_at: NOW + 3600_000, revoked_at: null } as any;
+  assertNode.ok(/Interpretation: None beyond the page facts above\./.test(textOf(rec, { now: NOW })), textOf(rec, { now: NOW }));
+});
+
+Deno.test("SLOP-6 review 4/5: a first-person interview wins over someone else's", () => {
+  assertNode.equal(saidInterview("my friend referred me and I have an interview friday"), true);
+  assertNode.equal(saidInterview("my friend has an interview there, I don't"), false);
 });

@@ -24914,6 +24914,7 @@ const CareerRouter = (() => {
   const SECRET_HANDED = /\b(?:sent|texted|emailed|gave|messaged)\s+me\s+(?:a\s+|the\s+|this\s+)?(?:code\s+)?\d{6}\b(?![\d.,/%-]|\s*(?:k\b|dollars|usd|bucks|a\s+year|per\b|\/|annually|salary|base))/i;
   const SECRET_PAIR = /\b(?:login|log-in|log in|sign[- ]?in|creds|credentials|user ?name)\b[^\n]{0,30}?\S+@\S+\.[a-z]{2,}\s*\/\s*[^\s/]{3,}/i;
   function secretInChat(text) {
+    if ((s(text).match(/\n/g) || []).length >= 2) return null;
     const t = s(text).replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, " ").replace(/\s+/g, " ").trim();
     if (!t || t.length > 400) return null;
     let kind = null;

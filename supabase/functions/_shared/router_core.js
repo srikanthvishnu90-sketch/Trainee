@@ -53839,6 +53839,9 @@ const CareerRouter = (() => {
   // "login: alex@x.com / bluebird77": an email and a value after a slash, in a sign-in message.
   const SECRET_PAIR = /\b(?:login|log-in|log in|sign[- ]?in|creds|credentials|user ?name)\b[^\n]{0,30}?\S+@\S+\.[a-z]{2,}\s*\/\s*[^\s/]{3,}/i;
   function secretInChat(text) {
+    // A pasted document (a resume with a password typed into it, already removed at the input) keeps its own turn: only a chat
+    // message of a line or two is answered here.
+    if ((s(text).match(/\n/g) || []).length >= 2) return null;
     const t = s(text).replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, " ").replace(/\s+/g, " ").trim();
     if (!t || t.length > 400) return null;
     let kind = null;

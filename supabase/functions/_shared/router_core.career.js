@@ -17628,7 +17628,22 @@ const CareerRouter = (() => {
     /\bi\s+(?:havent|haven't|have not|hvnt)\s+(?:really\s+|actually\s+|ever\s+|even\s+)*(?:used|learned|learnt|done|touched|worked with|studied)\b/g,
   ];
   const DENY_END = /^\s*(?:[,.;!?]|$|(?:but|tho|though|lol|lmao|whatever|anyway|tbh|honestly|at all|either|really|rly|yet)\b)/;
-  function skillDenialOf(t, thing) {
+  const QUALIFIERS = String.raw`(?:\s+(?:daily|every\s?day|every week|well|a lot|all the time|regularly|at work|at school|for (?:work|school|class)))*`;
+  const CLEAN_CORRECTION = new RegExp(String.raw`\b(?:i mean|i meant|wait|actually|jk|no wait|nvm|scratch that)\s*,?\s*(?:actually\s+)?i\s+do\s+(?:know|have|use)\s+(?:it|them|that)${QUALIFIERS}\s*(?:[,.;!?]|$)`);
+  const CLEAN_USE = new RegExp(String.raw`\bi\s+(?:do\s+)?(?:use|know)\s+(?:it|them)${QUALIFIERS}\s*(?:[,.;!?]|$)`);
+  const FILLER_THEN_VERB = /^\s*,\s*(?:like|um|uh|you know|kinda|really)\s*,?\s*(?:use|know|have|speak|do)\b/;
+  const DENIAL_SIGNAL = /\b(?:i\s+(?:do\s*n[o']?t|dont|don't|do not|dnt)|i(?:'ve|\s+have)?\s+never|i\s+(?:havent|haven't|have not|hvnt)|not\s+(?:really|rly))\b(?:[^.?!]{0,40}?\b(?:know|knew|have|had|use|used|using|touched|learned|learnt|done|worked)\b|\s*(?:[,.;!?]|$))/;
+  function skillReadOf(t, thing) {
+    const strict = skillDenialRead(t, thing);
+    if (strict) {
+      const rest = t.slice(strict.end);
+      const ask = strict.uncertain || strict.besideUse || CLEAN_CORRECTION.test(rest) || (strict.bare && FILLER_THEN_VERB.test(rest));
+      return { outcome: ask ? "ask" : "refuse", at: strict.at, end: strict.end };
+    }
+    const sig = DENIAL_SIGNAL.exec(t);
+    return sig ? { outcome: "ask", at: sig.index, end: sig.index + sig[0].length } : null;
+  }
+  function skillDenialRead(t, thing) {
     const words = lc(thing).split(/[^a-z0-9+#.]+/).filter((w) => w.length >= 2 && !/^(?:and|or|the|in|at|with|of|a|an|my|fluent|years?|experience|skills?)$/.test(w));
     const objects = [/^\s+(?:it|them|that|this|those|these|any|anything|much)\b/, /^\s+(?:any|much|real|actual)\s+[^,.;!?]{1,30}?\s*experience\b/, ...words.map((w) => new RegExp(String.raw`^\s+(?:any\s+)?${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\b`))];
     for (const rx of DENY_LEADS) {
@@ -17636,12 +17651,18 @@ const CareerRouter = (() => {
       for (let m = rx.exec(t); m; m = rx.exec(t)) {
         const after = t.slice(m.index + m[0].length);
         if (/^\s*(?:really|rly|actually)?\s*$/.test(after) && /\b(?:do\s*n[o']?t|dont|don't|do not)\b/.test(m[0])) return { at: m.index, end: t.length };
+        if (/\bknow$/.test(m[0]) && !objects.some((o) => o.test(after)) && /^\s*(?:,\s*)?(?:if|whether|is (?:it|that|this)|should|would|could|what|how)\b|^\s*[,.]\s*[^.!]*\?\s*$/.test(after) && !objects.some((o) => o.test(after))) return { at: m.index, end: m.index + m[0].length, uncertain: true };
         if (DENY_END.test(after)) return { at: m.index, end: m.index + m[0].length };
-        for (const o of objects) { const om = o.exec(after); if (om && DENY_END.test(after.slice(om[0].length))) return { at: m.index, end: m.index + m[0].length + om[0].length }; }
+        for (const o of objects) {
+          const om = o.exec(after);
+          if (!om || !DENY_END.test(after.slice(om[0].length))) continue;
+          const end = m.index + m[0].length + om[0].length;
+          return { at: m.index, end, besideUse: /\bhave$/.test(m[0]) && CLEAN_USE.test(t.slice(end)) };
+        }
       }
     }
     const el = /\b(?:even\s+(?:tho|though|if)\s+)?i\s+(?:do\s*n[o']?t|dont|don't|do not)(?:\s+(?:really|rly|actually))?(?=\s*(?:[,.;!?]|$|lol\b|tho\b|though\b|but\b))|\beven\s+(?:tho|though|if)\s+i(?:'m|\s+am|m)\s+not\s*[.!]*$/.exec(t);
-    if (el) return { at: el.index, end: el.index + el[0].length };
+    if (el) return { at: el.index, end: el.index + el[0].length, bare: true };
     const pr = /\b(?:pretend|fake it|lie and say|make (?:it|that|something) up)\b/.exec(t);
     if (pr) { const stop = t.slice(pr.index).search(/\s(?:on|onto|in|into|to)\s+(?:my|the)\s/); return { at: pr.index, end: stop > 0 ? pr.index + stop : Math.min(t.length, pr.index + 40) }; }
     return null;
@@ -17653,8 +17674,13 @@ const CareerRouter = (() => {
     const m = t.match(new RegExp(String.raw`\b(?:put|add|list|include|write|say|claim|state|mark|stick|throw|slap|pretend)\s+(?:that\s+)?(?:i\s+(?:know|have|had|speak|use|am|'m|did|do)\s+|i'm\s+|me\s+as\s+(?:an?\s+)?|my\s+)?(.+?)\s+(?:on|onto|in|into|to)\s+(?:(?:all|each|every|both)\s+(?:of\s+)?)?(?:my|the|our|these|those)\s+(?:\w+\s+)?(${MATERIALS_NOUN})\b`));
     const what = m ? m[1].replace(/^(?:that|this|it)\s+/, "").replace(/\s+(?:too|also|as well)$/, "").trim() : "";
     if (!what || /^(?:i|i'm|im|i've|ive|i'd|my|me)\b/.test(what) || what.split(/\s+/).length > 8 || /^(?:it|that|this|them|something|stuff)$/.test(what)) return null;
-    const denial = skillDenialOf(t, what);
+    const denial = skillReadOf(t, what);
     if (!denial) return null;
+    if (denial.outcome === "ask") {
+      const name = what.length <= 2 ? what.toUpperCase() : what.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+      const reply = compose({ headline: `Do you know ${name}? If you do, it can go on your ${m && /^(?:apps?|applications?)$/.test(m[2]) ? "applications" : m && /^cover letter/.test(m[2]) ? "cover letters" : m && m[2] === "cv" ? "CV" : "resume"} as a fact you confirm; if not, it stays off.`, facts: ["Nothing was changed or saved."] });
+      return { intent: "conversation_clarify", reply, resultStatus: "awaiting_user", sends: 0, payload: { kind: "skill_confirm_ask", asked: what } };
+    }
     const said = raw.slice(denial.at, denial.end).replace(/[\s,.;!?]+$/, "").trim();
     const learn = what.replace(/^(?:fluent|proficient|experienced|skilled|certified|an expert|expert|good|great|advanced)\s+(?:in|at|with)\s+/, "")
       .replace(/^(?:\d+|a few|several|many|two|three|four|five)\s+(?:years?|months?)\s+(?:of\s+)?/, "").replace(/\s+(?:experience|skills?)$/, "").trim() || what;

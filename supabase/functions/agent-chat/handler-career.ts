@@ -96,7 +96,7 @@ import { receiptTurn, supabaseReceipts } from "../_shared/career_apply_receipt_r
 import { chatScreenFacts } from "../_shared/career_apply_gate.ts";
 import { screenAnswerTurn, screenMeta, screenTapTurn, TAP_INTENT, TAP_STALE_REPLY } from "../_shared/career_apply_screen_answer.ts";
 import { namedCanon } from "../_shared/career_named_canon.ts"; // R13 messy intent
-import { APPLY_QUEUE_INTENT, applyManyAsk, applyTurn, EMPLOYER_ANSWER_INTENT, EMPLOYER_ASK_INTENT, employerAnswerTurn, paceReader, paceTurn, supabaseEmployerAskStore } from "../_shared/career_apply_chat.ts";
+import { APPLY_QUEUE_INTENT, applyManyAsk, applyTurn, sideDraftInput, sideReply, EMPLOYER_ANSWER_INTENT, EMPLOYER_ASK_INTENT, employerAnswerTurn, paceReader, paceTurn, supabaseEmployerAskStore } from "../_shared/career_apply_chat.ts";
 import { confirmNotRecordedReply, correctionNotRecordedReply, type EvidenceResult, evidenceEntryCorrections, evidenceResumeConfirmation, heldEvents, heldReply, resumeConfirmationContext } from "../_shared/career_router_evidence.ts";
 // FEATURE 9: account memory (stated-fact provenance, standing needs on the router path).
 import { accountMemoryAfterTurn, accountMemoryOn, statedFactsBefore } from "../_shared/career_account_memory.ts";
@@ -1254,7 +1254,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       const g1SendDraft = boundaryOf(message) === "send" && G1_WRITE_ASK.test(message) && !(Array.isArray(body.attachments) && body.attachments.length);
       // Spec F.2: a research ask that says not to contact anyone never starts networking (a people list, intros, outreach).
       const networking = !(g1Brain && !(Array.isArray(body.attachments) && body.attachments.length)) && !g1SendDraft && !researchOverAction(message) && !draftThread && !emailAsk && !billing && !card && !mock && !asked && !which && !emailed && !outreachAns && !repliesAns && !cloud && !cardYes && !paced && !employerAns && (!queued || ((!!reach || !!queued.side?.length) && !queued.ask?.length)) && !f08 && !stood && !status && !receiptAns && !siteNo && !planned && !careerTask && !careerBatch && !host.isHostControlled(message, ctx)
-        ? await networkingTurn({ message: queued && reach ? reach.outreach : queued?.side?.length ? queued.side[0] : message, userId: user.id, threadId: tid, now: Date.now(), state: ctx as unknown as Record<string, unknown>, store: outreachStore, events, postings: supabaseReferralPostings(admin),
+        ? await networkingTurn({ message: sideDraftInput(queued, reach, message), userId: user.id, threadId: tid, now: Date.now(), state: ctx as unknown as Record<string, unknown>, store: outreachStore, events, postings: supabaseReferralPostings(admin),
             attachments: Array.isArray(body.attachments) ? (body.attachments as any[]).filter((a) => a && typeof a === "object").map((a) => ({ name: String(a.name ?? "contacts.csv"), mime: typeof a.mime === "string" ? a.mime : "", text: typeof a.text === "string" ? a.text : null })) : [],
             model: chatSwitches(Deno.env).networkingDraft ? (payload: any) => callModel(careerModelConfig(Deno.env), payload, { meter: netMeter, role: "chat" }) : null,
             previousAsk: async () => {
@@ -1435,10 +1435,10 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
         // "send 1" answers it (OUTREACH_INTENT). The application keeps its own card and its own yes.
         // D-110 (4): a draft-only side ask of a messy mass-apply message: its drafts are shown, nothing is sent (each send needs
         // its own yes); one the networking turn does not take is said back as not done.
-        if (!reach && queued.side?.length && !networking) out = { ...out, reply: `${queued.reply} I couldn't draft "${queued.side.join("; ")}" in this message, so nothing was drafted or sent; say it on its own and I'll draft it.` };
+        if (!reach && queued.side?.length && !networking) out = { ...out, reply: sideReply(queued, null)!.reply };
         if ((reach || queued.side?.length) && networking) {
-          const parts = networking.parts ? [queued.reply, ...networking.parts] : null;
-          out = { reply: `${queued.reply}\n\n${networking.reply}`, intent: networking.intent, resultStatus: networking.status, contained: false, handler: "apply_queue", ...(parts ? { parts } : {}) };
+          const both = sideReply({ reply: queued.reply, side: queued.side?.length ? queued.side : [reach!.outreach] }, networking)!;
+          out = { reply: both.reply, intent: networking.intent, resultStatus: networking.status, contained: false, handler: "apply_queue", ...(both.parts ? { parts: both.parts } : {}) };
           agentMeta = { ...(agentMeta ?? {}), compound_outreach: true };
         }
         // R9-G (e2e E09): the tailor half of the same message, by the router's own tailor (truth-checked, its PDF rides the

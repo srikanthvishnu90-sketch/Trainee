@@ -206,7 +206,8 @@ Deno.test("D-110: side asks: an outreach draft is handed on to the networking tu
   const rows = [posting("Data Analyst", "Chicago, IL"), posting("Data Analyst", "Chicago, IL")];
   const w = await world(rows);
   const r: any = await w.turn("apply to every da job in chi and message the recruiters at each one");
-  eq(r?.side, ["message the recruiters at each one"], r?.reply);
+  // "each one" is the queued postings' employers (N7, r13-side-asks.test.ts).
+  eq(r?.side, [`message the recruiters at ${rows[0].company} and ${rows[1].company}`], r?.reply);
   const v = await world(rows);
   const c: any = await v.turn("apply to every da job in chi and write cover letters for each and tailor my resume");
   assert(/Cover letters aren't available yet/.test(c.reply) && /resume tailored to it/.test(c.reply) && !c.side, c.reply);

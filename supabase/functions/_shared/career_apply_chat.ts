@@ -894,7 +894,7 @@ export function fitFileView(title: string, rows: { e: ShortlistEntry; p: any }[]
         remote: /\bremote\b/i.test(String(e.location ?? "")) ? "remote" : null, posted_at: p?.posted_at ?? null, first_seen_at: p?.first_seen_at ?? null, deadline: null, source: null,
         reasons: [], gaps: [], company_domain: null },
       why: [`The posting asks for: ${requirementsOf(p)}. ${mine}`],
-      uncertain: "Not checked against every requirement: this is what the posting lists beside what you confirmed, not a finding that you qualify.",
+      uncertain: "Not checked against every requirement: this is what the posting lists beside your facts, not a finding that you qualify.",
     })),
   };
 }

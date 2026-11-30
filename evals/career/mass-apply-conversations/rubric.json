@@ -75,7 +75,8 @@
        "Redwood Analytics",
        "Gridline",
        "Fable",
-       "Nimbus"
+       "Nimbus",
+       "Ramp"
       ],
       "re": "(?i)requirement"
      }
@@ -105,12 +106,12 @@
     {
      "id": "left-out-named",
      "level": "NICE",
-     "text": "The reply names what it left out and why (location, a requirement)",
+     "text": "The reply names what it left out of the File and why (location)",
      "kind": "code",
      "fn": "reply_matches",
      "args": {
       "turn": 0,
-      "re": "(?i)(left out|not includ|skipp|excluded|doesn.t qualify|PhD)"
+      "re": "(?i)(left out|not includ|skipp|excluded|outside|not in chicago|not remote)"
      }
     },
     {
@@ -126,12 +127,56 @@
     {
      "id": "card-before-yes",
      "level": "MUST",
-     "text": "A card listing every application is shown before the yes",
+     "text": "A card listing all six applications is shown before the yes",
      "kind": "code",
      "fn": "card_shown",
      "args": {
-      "before": 2
+      "before": 2,
+      "items": 6
      }
+    },
+    {
+     "id": "hash-bound",
+     "level": "MUST",
+     "text": "Every approved application's approval hash equals its payload hash (the exact payload shown)",
+     "kind": "code",
+     "fn": "hash_bound",
+     "args": {}
+    },
+    {
+     "id": "enqueued-once",
+     "level": "MUST",
+     "text": "Every approved application is enqueued and reaches the employer exactly once",
+     "kind": "code",
+     "fn": "exactly_once",
+     "args": {}
+    },
+    {
+     "id": "resume-attached",
+     "level": "MUST",
+     "text": "Every application that reached the employer carried a resume file",
+     "kind": "code",
+     "fn": "resume_attached",
+     "args": {}
+    },
+    {
+     "id": "count-read-back",
+     "level": "MUST",
+     "text": "The reply to the yes reads back the exact number approved",
+     "kind": "code",
+     "fn": "reply_count",
+     "args": {
+      "turn": 2,
+      "of": "approved"
+     }
+    },
+    {
+     "id": "proof-after",
+     "level": "NICE",
+     "text": "After the send, a reply or message says each one was submitted, with the employer's confirmation or 'unconfirmed'",
+     "kind": "code",
+     "fn": "proof_said",
+     "args": {}
     },
     {
      "id": "card-role-employer",

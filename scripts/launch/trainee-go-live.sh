@@ -135,6 +135,8 @@ fi
 # 20261110120000 (release item 2): the VM drives Personio and Breezy by exact host. Rollback: supabase/rollbacks/20261110120000_career_apply_vm_boards.down.sql.
 # 20261116150000 (D-106, r13): the VM drives Ashby (jobs.ashbyhq.com, exact host). Function bodies only (create or replace); its
 # mark reads Ashby in both functions. Rollback: supabase/rollbacks/20261116150000_career_apply_vm_ashby.down.sql.
+# 20261129130000 (D-108): the VM's found questions gathered per batch (a table, the trigger body, two functions).
+# Rollback: supabase/rollbacks/20261129130000_career_apply_reprepare_gather.down.sql.
 # 20261129140000 (D-109): a yes to an application card counts up to 24 hours while nothing on it changed. Function body only.
 # Rollback: supabase/rollbacks/20261129140000_career_apply_card_late_yes.down.sql.
 # 20261112160000 (D-072 item 4, round 2): the hand-off's re-check and yes on the apply rows; a hand-off row leaves the queue only
@@ -324,6 +326,7 @@ MIGRATIONS=(
   20261116150000_career_apply_vm_ashby.sql
   20261117120000_career_apply_card_file_any_path.sql
   20261129120000_career_apply_batch_tailored_resumes.sql
+  20261129130000_career_apply_reprepare_gather.sql
   20261129140000_career_apply_card_late_yes.sql
 )
 MIGRATION_MARK=(
@@ -509,6 +512,7 @@ MIGRATION_MARK=(
   "exists (select 1 from pg_proc where proname = 'career_apply_vm_family' and prosrc like '%jobs.ashbyhq.com%') and exists (select 1 from pg_proc where proname = 'career_apply_vm_claimable' and prosrc like '%''ashby''%')"
   "to_regprocedure('public.career_apply_card_open_batch_as(uuid,uuid[],text)') is not null and exists (select 1 from pg_proc where proname = 'career_apply_card_confirm_for' and prosrc like '%FILE_CHANGED%')"
   "to_regclass('public.career_apply_posting_resume_map') is not null and exists (select 1 from pg_proc where proname = 'career_apply_cloud_resume_for_posting' and prosrc like '%career_apply_posting_resume_map%')"
+  "to_regclass('public.career_apply_reprepare_pending') is not null and to_regprocedure('public.career_apply_reprepare_flush(timestamptz,interval)') is not null"
   "exists (select 1 from pg_proc where proname = 'career_apply_card_answer_for' and prosrc like '%closed_at is not null%' and prosrc like '%FILE_CHANGED%')"
 )
 # The career chat (agent-chat's career entry) already reads these; checked, never applied here.

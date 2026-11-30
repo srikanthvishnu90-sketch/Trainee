@@ -180,6 +180,7 @@ import { researchBriefOn, researchReplyOn } from "../_shared/research_reply.ts";
 import { dnsProbe } from "../_shared/research_dns.ts";
 import { researchSearchFor } from "../_shared/research_free_sources.ts";
 import { prepFileTurn } from "./career_prep_file.ts"; // BETA C03: the interview prep File
+import { guardFileClaim } from "../_shared/file_claim_guard.ts"; // SLOP-1: a File named as made needs one made this turn
 import { factsForTurn, replyWriterOn, rewrites, writable, writeReply, writerChannel } from "../_shared/career_reply_writer.ts"; // V1 TEXTING VOICE
 import { correctedAsk } from "../_shared/search_correction.ts"; // SPEC 2.3
 import { applyReadiness } from "../_shared/apply_readiness.ts"; // SPEC 2.2
@@ -660,6 +661,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       // router path. A model failure falls back to the router so an outage never leaves the person with nothing.
       let out: CareerTurnResult;
       let agentMeta: Record<string, unknown> | null = null;
+      const madeFileLinks: string[] = []; // SLOP-1: the links of the Files made on this turn (file_claim_guard.ts)
       const turnDocuments: { format: string; filename: string; mime: string; base64: string; sha256: string | null; material?: Record<string, unknown> }[] = []; // tailor_resume's files, this turn only
       let turnAttachments: unknown[] = [], turnLinks: string[] | null = null, turnFileLinks: string[] = []; // REPLY SHAPE: what the agent staged; the URLs it may show
       let turnPostings: unknown[] = []; // JOB CARDS: what the turn's search found, for channels that show cards
@@ -1725,6 +1727,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
                   if (roleLines.length) made.parts[0] = [made.parts[0], ...roleLines].join("\n");
                   out = { ...out, reply: [made.parts[0], made.parts[1]].join("\n") + resumeLine, parts: [made.parts[0], ...(resumeLine ? [resumeLine.trim()] : []), made.parts[1]] };
                   agentMeta = { ...(agentMeta || {}), results_file: made.listId };
+                  if (made.url) madeFileLinks.push(made.url);
                   f5Offer = { offer: made.offer, ask: made.offerAsk, resumeLine: !!resumeLine };
                   // SPEC C.2 / D-049: the web chat gets the results page as its File card (the texting channels get it at delivery,
                   // file_card.ts withFileCards); counts from each listed role's own state, read now.
@@ -1884,8 +1887,21 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       if (out.handler !== "agent" && !careerTask && !careerBatch) {
         const pf = await prepFileTurn({ out: out as any, userId: user.id, files: createFileService({ store: supabaseFileKindStore(admin), env: Deno.env, now: Date.now }) })
           .catch((e) => { console.error("prep file:", (e as Error)?.message ?? e); return null; });
-        if (pf) { out = pf.out as typeof out; agentMeta = { ...(agentMeta || {}), ...pf.meta }; }
+        if (pf) { out = pf.out as typeof out; agentMeta = { ...(agentMeta || {}), ...pf.meta }; if (pf.link) madeFileLinks.push(pf.link); }
       }
+      // SLOP-1 (D-024; file_claim_guard.ts): a reply on code's path that names a File as made stands only when a File was made this
+      // turn and its link is in the reply; otherwise the claim is rewritten and the reply says no File was made. (The brain's replies
+      // are held to their tool calls in agent/loop.ts.)
+      // Review of #915: the same check runs again on the final text, after the reply writer (below). Re-review: a document that rides
+      // the turn (a tailored resume's PDF) backs only the sentence that describes it; every other File claim is still checked.
+      const fileClaimCheck = () => {
+        if (out.handler === "agent") return;
+        const r = (out as any).result;
+        const documentDelivered = !!(turnDocuments.length || (Array.isArray(r?.documents) && r.documents.length) || r?.artifact?.pdf);
+        const g = guardFileClaim(out as any, madeFileLinks, { documentDelivered });
+        if (g.rewritten) { out = g.out as typeof out; agentMeta = { ...(agentMeta || {}), file_claim_rewritten: g.claims.map((c) => c.slice(0, 120)).slice(0, 3) }; }
+      };
+      fileClaimCheck();
       let taskIntent = null;
       let batchIntent = null;
       const pausedReadback = careerTask && ["status", "reconcile"].includes(careerTask.action) && out.intent === "career_paused" && !ctx._hostPatch;
@@ -1984,6 +2000,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
           agentMeta = { ...(agentMeta || {}), reply_writer: { source: written.source, rejected: written.rejected.slice(0, 8) } };
         }
         await ledger.record(wMeter);
+        fileClaimCheck(); // review of #915: the writer's text is held to the same File-claim rule (its factCheck refuses it first)
       }
       // REPLY SHAPE (_shared/channel_shape.ts): on Telegram with the writer on, the answer is one short paragraph, detail rides as
       // files and links as their own messages (the channel sends them in that order). A turn that shows an exact payload is untouched.

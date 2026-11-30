@@ -21,6 +21,7 @@ import { sameCompany, type TrackedApp } from "./career_mail.ts";
 import { fitOf, scoringProfileFor } from "./career_search.ts";
 import { refusesSponsorship, sameEmployerName } from "./posting_constraints.ts";
 import { US_CITIES } from "./posting_place.ts";
+import { actShaped, applyClauseOf, applyMention, cancelOf, crisisOf, employerDistance, hedgeOf, nearEmployer, pauseOf, statementShaped, tidyWords } from "./career_ask_shape.ts";
 // FEATURE 1 (2026-10-25): positions in the list, the listed postings checked on file, no resume on file, the server
 // prepare asked for the rows queued, and the coverage line (career_apply_from_chat.ts).
 import { contentOf, type GateResult, gateSummary } from "./career_apply_gate.ts";
@@ -367,11 +368,23 @@ export function applyManyAsk(message: string): ManyAsk | null {
   // called "from that list": the referent words are dropped before anything is read as a role.
   // R13: a second ask after the count (", and tell my references ...") is never read as the role to search for.
   if (m && /^\s*(?:,|;|\band\b|\bthen\b|\balso\b)/.test(m[2])) return null;
+  // R13 (review of #890 follow-up): "the top 3 of them except google": words after the list referent are never dropped. They
+  // are not a search either: the turn says them back and queues nothing (messyManyTurn reads the exclusion first).
+  if (m && /^(?:of\s+)?(?:them|these|those|em)\b/.test(m[2].trim())) {
+    const tail = m[2].trim().replace(/^(?:of\s+)?(?:them|these|those|em)\b/, "").replace(/^[\s,]+/, "").replace(/\s*(?:please|now|thanks|thank you)$/, "").trim();
+    return tail ? { kind: "all", unreadList: tail } : { kind: "first", n: numOf(m[1]) };
+  }
   if (m) { const what = manyWhatOf(m[2].replace(LIST_REFERENT, "").trim()); return what ? { kind: "first", n: numOf(m[1]), what } : { kind: "first", n: numOf(m[1]) }; }
   // A bare count of the listed postings ("3 roles", "2 of them"). A count with a role family in it ("15 software
   // engineering intern roles") is the broad ask, the batch delegation's (career_batch_apply), never this turn's.
   m = after.match(/^(?:all\s+)?(\d{1,3}|two|three|four|five|six|seven|eight|nine|ten)\s+(?:roles?|jobs?|postings?|positions?|internships?|openings?|of (?:them|these|those))\b/);
-  if (m) return { kind: "first", n: numOf(m[1]) };
+  if (m) {
+    // R13 (review of #890 follow-up): "all 8 of them except google", "3 of them except google": the rest of the message is never
+    // dropped; said back, nothing queued here (messyManyTurn reads the exclusion before this turn).
+    const tail = after.slice(m[0].length).replace(/^[\s,]+/, "").replace(/\s*(?:please|now|thanks|thank you)$/, "").trim();
+    if (tail && /\bof (?:them|these|those)\b/.test(m[0])) return { kind: "all", unreadList: tail };
+    return { kind: "first", n: numOf(m[1]) };
+  }
   // D-092 (owner, 2026-11-16): a count with a role ("apply to 50 data roles", "apply to 15 software engineering intern roles
   // in Chicago") is the searched first-N ask, as "the top N <role>" is; before, it was the router's batch delegation
   // (career_batch_apply), which listed other roles and readied none (eval MA02).
@@ -429,6 +442,8 @@ export function trackedFromRows(rows: AppRow[]): TrackedApp[] {
 
 export interface ApplyChatDeps {
   message: string; userId: string; now: number;
+  // R13 messy intent: what the person typed, when the handler routes by a plainer reading of it (said back before the batch).
+  typed?: string;
   postings: { search(words: string[], limit: number): Promise<any[]> };
   wants: WantStore;
   apps: () => Promise<AppRow[]>;
@@ -550,8 +565,33 @@ const NOTHING_SENT = (company: string, prepares = true) => prepares
   ? `Nothing is sent and nothing is filled yet: I prepare it before you ask, from the facts you confirmed and a resume tailored to it; if the form asks something you haven't told me, I'll ask you here. The exact application goes to ${company} only when you approve it on the card that shows it exactly.`
   : `Nothing is sent and nothing is filled yet: it's in your queue to be prepared. The exact application goes to ${company} only when you approve it on the card that shows it exactly.`;
 
+// What a held-off ask gets (a hedge, a statement, a pause): never queued, and not this turn's (D-110 (i)). The messy reader
+// says a mass ask back with its matches and an offer here.
+async function heldOff(_o: ApplyChatDeps): Promise<ApplyChatResult | null> {
+  return null;
+}
 const BARE_NUMBER = /^(?:please\s+)?apply\s+(?:me\s+)?(?:to|for)\s+(\d{1,2})(?:\s+please)?[.!]?$/i;
 export async function applyTurn(o: ApplyChatDeps): Promise<ApplyChatResult | null> {
+  // Review of #901: a hedge ("im thinking about applying to ...", "i might apply to ...", "considering applying to every ...") is
+  // never an ask to act on any path into this turn (the handler's chain and the planner's apply step alike): a mass ask is said
+  // back with its matches and an offer; anything else is not this turn's. Nothing is queued.
+  // Re-review of #901 (architect decision): any text that mentions applying but is not imperative-shaped ("im thinkin bout
+  // applying ...", "i mite apply ...") is a hedge or a statement here, read on its plain-English shape (careerAskCanon), so a
+  // Spanish or Hindi ask the handler already rewrote into "apply to ..." still acts. HEDGE stays as the second gate.
+  // Round 3 of #901 (ruling 1): a cancel anywhere ("..., nvm", "nah", "forget it", "scratch that") holds off; a pause ("hold on",
+  // "lmk first") shows the matches with an offer. Nothing is queued either way. A "just explaining" boundary is the brain's.
+  const said0 = o.typed ?? o.message;
+  // Round 4 of #901: crisis words are the handler's crisis turn (agent-chat/crisis.ts), never an apply ask.
+  if (crisisOf(said0) || crisisOf(o.message)) return null;
+  if (applyMention(said0) && cancelOf(said0)) return { reply: "OK, holding off: nothing queued.", status: "none", intent: APPLY_QUEUE_INTENT, queued: [], refused: [] };
+  const shapeOf = (t: string) => careerAskCanon(t) ?? t;
+  const notAnAct = (t: string) => applyMention(shapeOf(t)) && !actShaped(shapeOf(t));
+  // What was typed (the planner's apply step is handed it) is held to the same rule by its first words only: a compound task
+  // that opens with another verb ("tailor my resume for X and apply") is the planner's, not a hedge; and only its apply clause
+  // is read for a statement ("I need visa sponsorship, remember that, and apply to ..." acts: the "I need" is the fact's).
+  if (hedgeOf(o.message) || (o.typed && hedgeOf(o.typed)) || pauseOf(said0) || notAnAct(o.message) || (o.typed && statementShaped(applyClauseOf(shapeOf(o.typed))))) {
+    return await heldOff(o);
+  }
   // FEATURE E2E: a pasted posting link, or a role named by the company's possessive, read from the ATS on demand
   // (career_apply_link.ts); only with the link deps wired (agent-chat), otherwise as before.
   if (o.link) {

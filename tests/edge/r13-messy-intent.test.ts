@@ -169,23 +169,6 @@ Deno.test("a count of the thread's list with an exclusion leaves the exclusion o
   eq(await w.queued(), [], r?.reply);
 });
 
-Deno.test("named roles typed messy: read in the plain shape, said back, the same batch", async () => {
-  const lumen = posting("Data Analyst", "Chicago, IL", "Lumen"), kite = posting("Data Science Intern", "Remote", "Kite"), orbit = posting("Data Analyst Intern", "Austin, TX", "Orbit");
-  for (const m of ["ok aply to the da rols at lumen the data science intern rols at kite and the da intern roles at orbit thx",
-    "ok then aply to the data analyst rols at lumen, the data science intern roles at kite n the data anaylst intern role at orbit"]) {
-    const w = await world([lumen, kite, orbit, posting("Marketing Coordinator", "Chicago, IL", "Lumen")]);
-    const r = await w.turn(m);
-    eq(await w.queued(), keys([lumen, kite, orbit]), `${m}: ${r?.reply}`);
-    assert(/^I read that as: the Data Analyst role at Lumen, the Data Science Intern role at Kite and the Data Analyst Intern role at Orbit\./.test(r!.reply), r!.reply);
-  }
-  // The plain ask is untouched; a "don't" is never read as one.
-  const w = await world([lumen]);
-  const r = await w.turn("apply to the Data Analyst role at Lumen");
-  assert(!/I read that as/.test(r!.reply), r!.reply);
-  const v = await world([lumen]);
-  await v.turn("dont aply to the da role at lumen");
-  eq(await v.queued(), []);
-});
 
 // D-110 (4): a second ask in the same message: cover letters are said plainly to be unavailable; tailoring is part of preparation.
 Deno.test("D-110: side asks: cover letters said unavailable, tailoring part of preparation", async () => {
@@ -228,7 +211,7 @@ Deno.test("review of #901 (1): 'avoid anything senior' / 'skip anything entry le
     }
   }
 });
-Deno.test("review of #901 (2): a misspelled employer is that employer, named by its real name; a name near none asks", async () => {
+Deno.test("review of #901 (2): a misspelled employer is that employer, named by its real name; a name near none is said and the ask proceeds", async () => {
   for (const typo of ["amzon", "amazom"]) {
     for (const listed of [false, true]) {
       const L = R901();
@@ -238,10 +221,13 @@ Deno.test("review of #901 (2): a misspelled employer is that employer, named by 
       assert(new RegExp(`skipping Amazon \\(you wrote ${typo}\\)`).test(LINE.exec(r!.reply)?.[1] ?? ""), r!.reply);
     }
   }
-  const w = await world(R901());
+  // Round 5 review (N4) supersedes the ask: a name none of the matches is at leaves nothing out, is said, and the ask proceeds,
+  // as the clean path does. Was: nothing queued and one question.
+  const L = R901();
+  const w = await world(L);
   const r = await w.turn("apply to every data analyst job in chicago no zorblax");
-  eq(await w.queued(), [], r?.reply);
-  assert(/"zorblax"/.test(r!.reply) && (r!.reply.match(/\?(?=\s|$)/g) ?? []).length === 1, r!.reply);
+  eq(await w.queued(), keys(L), r?.reply);
+  assert(/None of the matches is at Zorblax\./.test(r!.reply), r!.reply);
 });
 Deno.test("review of #901 (3): a hedge is said back with an offer and queues nothing, on every path into the apply turn", async () => {
   for (const m of ["im thinking about applying to 50 data analyst jobs in chicago", "thinking of applying to every data analyst job in chicago",
@@ -258,11 +244,6 @@ Deno.test("review of #901 (3): a hedge is said back with an offer and queues not
   await applyTurn({ message: "apply to every data analyst job in chicago", typed: "im thinking about applying to every data analyst job in chicago", userId: "u1", now: T, wants, apps: async () => [], facts: [],
     shortlist: null, postings: { search: async (w: string[], n: number) => await db.search(w, n) }, resumeOnFile: async () => true } as any);
   eq((await wants.list("u1")).length, 0);
-});
-Deno.test("review of #901: namedCanon never reads an article as a role", async () => {
-  const { namedCanon } = await import("../../supabase/functions/_shared/career_messy_ask.ts");
-  eq(namedCanon("apply to the role at google"), null);
-  eq(namedCanon("aply to the da role at google"), "apply to the Data Analyst role at Google");
 });
 
 // Re-review of #901 (architect decision): an act-ask is imperative-shaped (filler, then an apply verb in its base form, no

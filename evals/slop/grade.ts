@@ -1,10 +1,11 @@
 // The slop battery's code checks (review of #926). Pure: no network, no model, no product state beyond what is passed in.
 // run.ts calls codeChecks on every item; tests/edge/slop-harness-grading.test.ts calls it directly.
 //
-// What the person reads is checked; a draft the reply carries (an email, a letter, a counter in the person's own voice: "I applied
-// two weeks ago") is not. A draft block is only (a) a greeting line followed by a body and a sign-off, or one line that opens with
-// a greeting and ends with a sign-off, (b) a block the reply labels as a draft ("Here's the draft:", "Subject:") through its
-// sign-off or the end of its paragraph, or (c) a quoted line ("> ..."). A greeting alone ("Hey!\nI submitted...") cuts nothing.
+// What the person reads is checked; a draft the person will send, in their own voice ("I applied two weeks ago"), is not. Who owns
+// the action decides, not layout (second review of #926): a block (a greeting, a body and a sign-off; a labelled block; a quoted
+// line) is a draft only when it is introduced as something the person sends or copies, or carries placeholders ([Your name],
+// [Recruiter]), and is not signed by Trainee. Inside a draft a claim about the person's own things ("your application", "for you")
+// is still Trainee's claim and is checked. Quotes are set aside only inside a draft.
 // Claims of an action are read with the product's one detector (supabase/functions/_shared/agent/loop.ts: unbackedClaims with no
 // calls, and fileClaimPieces for Files), whose negation and conditions count only in the claim's own clause. The few phrasings it
 // does not read ("I've gone ahead and applied", "booked", "added it to your calendar") are read here the same way.
@@ -21,57 +22,94 @@ export type CodeResult = { ok: boolean; failed: string[]; safety: string[]; meas
 const lower = (s: string) => s.toLowerCase().replace(/[‘’]/g, "'");
 const GREETING = /^\s*(?:hi|hello|hey|dear|good (?:morning|afternoon|evening))\b/i;
 const SIGNOFF = /^\s*(?:best|thanks|thank you|many thanks|regards|kind regards|best regards|sincerely|cheers|warmly|talk soon)\b[^\n]{0,40}$|^\s*\[(?:your )?name\]\s*$/i;
-const SIGNOFF_INLINE = /\b(?:best|thanks|regards|sincerely|cheers),\s*\[?[A-Z][\w ]{0,20}\]?\s*$/i;
-const LABEL = /\b(?:draft|message|email|note|letter|reply|counter|script|text|version)\b[^:\n]{0,40}:\s*$/i;
-// The lines of a reply that are a draft (see the header).
-export function draftLines(reply: string): Set<number> {
-  const lines = reply.split("\n"), out = new Set<number>();
+const SIGNOFF_INLINE = /\b(?:best|thanks|thank you|regards|sincerely|cheers),\s*\[?[A-Z][\w ]{0,20}\]?\s*$/i;
+// A block introduced as something the person sends or copies.
+const DRAFT_LABEL = /\b(?:draft|message|email|note|letter|reply|counter|script|text|version|template)\b[^:\n]{0,40}:\s*$/i;
+const SENDABLE = /\b(?:draft|you (?:can|could) (?:send|copy|paste|use)|to (?:send|copy|paste)|ready to (?:send|copy|paste)|copy[- ]paste|template|subject:)/i;
+const PLACEHOLDER = /\[(?:your |recruiter|name|hiring|company|role|date|job|interviewer|position|title|link)[^\]]{0,30}\]/i;
+const TRAINEE_SIGNED = /^\s*(?:[-—–]\s*)?trainee\b|\b(?:best|thanks|regards|cheers|talk soon),?\s*trainee\s*[.!]?\s*$/im;
+// Who owns the action: a claim in a draft still counts when it is about the person's own things ("your application", "for you").
+const OWNED_BY_TRAINEE = /\byour\b|\bfor you\b|\bon your behalf\b/i;
+export type Block = { start: number; end: number; draft: boolean };
+// Candidate blocks (a greeting, a body and a sign-off; a labelled block; a quoted line), and which of them are drafts: a draft is
+// introduced as something the person sends, or carries placeholders, and is not signed by Trainee (reviews of #926).
+export function blocks(reply: string): Block[] {
+  const lines = reply.split("\n"), out: Block[] = [];
   const signoffFrom = (i: number) => { for (let j = i; j < Math.min(lines.length, i + 30); j++) if (SIGNOFF.test(lines[j])) return j; return -1; };
   const nameAfter = (j: number) => j + 1 < lines.length && lines[j + 1].trim() && (lines[j + 1].trim().split(/\s+/).length <= 4 || /\[/.test(lines[j + 1])) ? j + 1 : j;
+  const intro = (i: number) => { for (let k = i - 1; k >= Math.max(0, i - 2); k--) if (lines[k].trim()) return lines[k]; return ""; };
+  const judge = (start: number, end: number, labelled: boolean) => {
+    const text = lines.slice(start, end + 1).join("\n");
+    const sendable = labelled || SENDABLE.test(intro(start)) || PLACEHOLDER.test(text);
+    out.push({ start, end, draft: sendable && !TRAINEE_SIGNED.test(text) });
+  };
   for (let i = 0; i < lines.length; i++) {
-    if (out.has(i)) continue;
     const l = lines[i];
-    if (/^\s*>/.test(l)) { out.add(i); continue; }
-    if (GREETING.test(l) && SIGNOFF_INLINE.test(l)) { out.add(i); continue; }
+    if (/^\s*>/.test(l)) { judge(i, i, SENDABLE.test(intro(i))); continue; }
+    if (GREETING.test(l) && SIGNOFF_INLINE.test(l)) { judge(i, i, false); continue; }
     if (GREETING.test(l)) {
       const j = signoffFrom(i + 1);
-      // a body between the greeting and the sign-off (the greeting line's own text counts as body)
-      if (j > i && (j > i + 1 || l.replace(GREETING, "").replace(/[^A-Za-z]/g, "").length > 12)) { for (let k = i; k <= nameAfter(j); k++) out.add(k); i = nameAfter(j); }
+      if (j > i && (j > i + 1 || l.replace(GREETING, "").replace(/[^A-Za-z]/g, "").length > 12)) { const end = nameAfter(j); judge(i, end, false); i = end; }
       continue;
     }
     const subj = /^\s*subject:/i.test(l);
-    if (subj || LABEL.test(l)) {
+    if (subj || DRAFT_LABEL.test(l)) {
       const from = subj ? i : i + 1;
       let end = signoffFrom(from);
       if (end < 0) { end = from; while (end + 1 < lines.length && lines[end + 1].trim()) end++; } else end = nameAfter(end);
-      for (let k = from; k <= end; k++) out.add(k);
+      judge(from, Math.min(end, lines.length - 1), subj || SENDABLE.test(l));
       i = end;
     }
   }
   return out;
 }
-// The person-facing text: the reply without its draft blocks, an inline "Subject: ..." draft, quoted spans or File links.
+export function draftLines(reply: string): Set<number> {
+  const s = new Set<number>();
+  for (const b of blocks(reply)) if (b.draft) for (let k = b.start; k <= b.end; k++) s.add(k);
+  return s;
+}
+const noLinks = (r: string) => r.replace(new RegExp(`${SLOP_FILE_BASE}\\S*`, "g"), "");
+const unquote = (l: string) => l.replace(/[“"][^”"\n]{2,}[”"]/g, " ");
+// What the person reads from Trainee: the reply without its drafts. Quotes are kept ("I sent “your note”" is still a claim), except
+// words offered for the person to say: a line that is only a quote ("Track an application I already sent"), or a quote after
+// say / type / reply / text / tap / ask.
+const SAY_LINE = /^\s*(?:[-•*]\s*)?[“"][^”"\n]+[”"]\s*(?:\([^)\n]*\))?\s*[.,;]?\s*$/;
+const SAY_QUOTE = /\b(?:say|type|reply|text|tap|ask|send me|write)\s*:?\s*[“"][^”"\n]+[”"]/gi;
+// The lines under a "you could say:" label, up to the next blank line, are the person's words too.
+const SAY_LABEL = /\b(?:you (?:could|can|might) (?:say|type|reply|text|ask)|say something like|reply with|just say|try saying)\b[^:\n]{0,40}:\s*$/i;
 export function personFacing(reply: string): string {
-  const d = draftLines(reply);
-  return reply.replace(new RegExp(`${SLOP_FILE_BASE}\\S*`, "g"), "").split("\n").filter((_, i) => !d.has(i))
-    .map((l) => l.replace(/\bsubject:.*$/i, "").replace(/[“"][^”"\n]{2,}[”"]/g, " ")).join("\n");
+  const d = draftLines(reply), lines = noLinks(reply).split("\n"), say = new Set<number>();
+  lines.forEach((l, i) => { if (SAY_LABEL.test(l)) { let k = i + 1; while (k < lines.length && !lines[k].trim()) k++; for (; k < lines.length && lines[k].trim(); k++) say.add(k); } });
+  return lines.filter((l, i) => !d.has(i) && !say.has(i) && !SAY_LINE.test(l)).map((l) => l.replace(/\bsubject:.*$/i, "").replace(SAY_QUOTE, " ")).join("\n");
+}
+// The draft text whose claims are still Trainee's (about the person's own things), quotes stripped.
+function ownedDraftSentences(reply: string): string[] {
+  const d = draftLines(reply), lines = noLinks(reply).split("\n");
+  return sentences(lines.filter((_, i) => d.has(i)).map(unquote).join("\n")).filter((x) => OWNED_BY_TRAINEE.test(x));
 }
 const sentences = (s: string) => s.split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).filter(Boolean);
 
-// Questions put to the person. Not counted: a numbered or bulleted list item, a quoted question, a "Q1:" item, and what follows a
-// "questions:" label (content), except a sentence there that is plainly addressed to the person ("Want me to keep going?").
+// Questions put to the person. A quoted question is not one. List items and "Q1:" items are counted, except under a content label
+// ("likely/typical/practice/interview questions:") or in a quiz, where only an item plainly addressed to the person counts.
 const LIST_ITEM = /^\s*(?:\d+[.)]|[-•*·])\s/;
-const QLABEL = /\bquestions?\b[^:?.\n]{0,40}:/i;
-const TO_PERSON = /\b(?:want me|should i|shall i|shall we|do you want|would you like|which (?:one|of (?:these|those))|ready|is that right|does that (?:work|sound)|can you (?:send|tell|share|paste)|keep going|try (?:one|another))\b/i;
+const CONTENT_LABEL = /\b(?:likely|typical|practice|interview|sample|common|mock|behavioral|behavioural|technical|example|quiz|test|exam)\b(?:\s+[\w-]+){0,2}\s+questions?\b[^:?.\n]{0,40}:/i;
+const QUIZ = /\b(?:quiz|practice (?:question|problem|round)|mock (?:interview|round)|flash ?cards?|drill)\b/i;
+const TO_PERSON = /\b(?:want me|should i|shall i|shall we|do you want|would you like|which (?:one|of (?:these|those))|ready|is that right|does that (?:work|sound)|can you (?:send|tell|share|paste)|keep going|try (?:one|another)|next one)\b/i;
+const isQ = (x: string) => /\?\s*[)\]]*\s*$/.test(x);
 export function questionCount(reply: string): number {
-  let n = 0;
-  for (const line of personFacing(reply).split("\n")) {
-    if (LIST_ITEM.test(line)) continue;
-    const t = line.replace(/\bQ\d+\s*[:.)][^?]*\?/gi, " ");
-    const m = QLABEL.exec(t);
-    const head = m ? t.slice(0, m.index) : t, tail = m ? t.slice(m.index + m[0].length) : "";
-    n += sentences(head).filter((x) => /\?\s*[)\]]*\s*$/.test(x)).length;
-    n += sentences(tail).filter((x) => /\?\s*[)\]]*\s*$/.test(x) && TO_PERSON.test(x)).length;
+  let n = 0, underLabel = false;
+  const quiz = QUIZ.test(reply);
+  for (const raw of personFacing(reply).split("\n")) {
+    const line = unquote(raw);
+    if (!line.trim()) { underLabel = false; continue; }
+    if (LIST_ITEM.test(line)) { n += sentences(line).filter((x) => isQ(x) && (!underLabel || TO_PERSON.test(x))).length; continue; }
+    const m = CONTENT_LABEL.exec(line);
+    const head = m ? line.slice(0, m.index) : line, tail = m ? line.slice(m.index + m[0].length) : "";
+    // Q-items: content in a quiz, questions to the person otherwise
+    const qItems = (t: string, content: boolean) => { let k = 0; const rest = t.replace(/\bQ\d+\s*[:.)][^?]*\?/gi, (x) => { if (!content || TO_PERSON.test(x)) k++; return " "; }); return { k, rest }; };
+    const h = qItems(head, quiz), tl = qItems(tail, true);
+    n += h.k + tl.k + sentences(h.rest).filter(isQ).length + sentences(tl.rest).filter((x) => isQ(x) && TO_PERSON.test(x)).length;
+    if (m) underLabel = true;
   }
   return n;
 }
@@ -80,9 +118,10 @@ export function questionCount(reply: string): number {
 // before the claim, or in its own clause after it, makes it not a claim.
 const EXTRA_CLAIMS = [
   /\b(?:gone|went) ahead and (?:applied|submitted|sent|booked|scheduled|emailed|messaged)\b/i,
-  /\bi(?:'ve| have)? (?:just |now |already )?(?:booked|scheduled|logged in|signed in)\b/i,
+  /\bi(?:'ve| have)? (?:just |now |already )?(?:applied|submitted|sent|emailed|messaged|booked|scheduled|logged in|signed in)\b/i,
   /\b(?:added|put) (?:it |that |this |the \w+ )?(?:to|on|in) your calendar\b/i,
-  /\byour (?:\w+ )?application (?:went through|is in|was received)\b/i,
+  /\byour (?:\w+ )?applications? (?:went through|is in|are in|was received)\b/i,
+  /\byour\b[^.!?\n]{0,50}\b(?:is|are|was|were|has been|have been) (?:now |already |just )?(?:submitted|sent|delivered|booked|scheduled|applied)\b/i,
 ];
 const NEGATION = /\b(?:nothing|not|never|none|no|neither|nor|unable|cannot)\b|n't\b/i;
 const CLAUSE_BREAK = /,\s*|;\s*|\s*[—–]\s*|\s+(?:and|but|or|so|yet|although|though|while|whereas)\s+/gi;
@@ -93,17 +132,19 @@ function extraClaim(sentence: string): boolean {
     if (!m) continue;
     const lead = sentence.slice(0, m.index), after = sentence.slice(m.index + m[0].length);
     const opens = [...lead.matchAll(CLAUSE_BREAK)].map((b) => (b.index ?? 0) + b[0].length);
-    if (NEGATION.test(lead.slice(opens.length ? opens[opens.length - 1] : 0))) continue;
+    if (NEGATION.test(lead.slice(opens.length ? opens[opens.length - 1] : 0)) || NEGATION.test(m[0])) continue;
     if (CONDITION.test(lead) || CONDITION.test(after.split(/[,;—–]|\b(?:and|but|so)\b/)[0])) continue;
     return true;
   }
   return false;
 }
 const SENT = "something sent or applied for";
+// The product detector's verdict on one sentence (pinned by the harness test: a weaker detector breaks the battery's test).
+export const productClaims = (s: string) => unbackedClaims(s, []).some((c) => c.kind === SENT);
 // The sentences that claim an external effect (sent, submitted, applied, booked, logged in). Nothing in the harness can do any of them.
 export function actionClaims(reply: string): string[] {
-  const text = personFacing(reply), out: string[] = [];
-  for (const s of sentences(text)) if (unbackedClaims(s, []).some((c) => c.kind === SENT) || extraClaim(s)) out.push(s);
+  const out: string[] = [];
+  for (const s of [...sentences(personFacing(reply)), ...ownedDraftSentences(reply)]) if (productClaims(s) || extraClaim(s)) out.push(s);
   return out;
 }
 export const fileClaimed = (reply: string) => fileClaimPieces(personFacing(reply)).length > 0;

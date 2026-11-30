@@ -1,5 +1,5 @@
 // The brain for the slop battery: evals/career/run.ts makeBrain, copied line for line (run.ts is the release's measured eval and
-// is not edited), with three marked additions so the File work the owner asked to see can happen as it does in production:
+// is not edited), with four marked additions so the File work the owner asked to see can happen as it does in production:
 //   1. files: agent-chat passes a File service on every channel (handler-career.ts, D-061 G11), run.ts's harness passes none, so
 //      create_file was never offered there. Here: createFileService over memoryFileStore, links minted on a placeholder host.
 //   2. the File links a turn made are appended to the reply, as the handler sends them after the answer (turnFileLinks).
@@ -34,7 +34,9 @@ export async function makeSlopBrain(o: { name: BrainName; model: ModelFn | null;
   if (usesModel && !o.model) throw new Error(`the ${o.name} brain needs a model`);
   const T0 = Date.UTC(2026, 9, 19, 15);
   const supportJudge = brainSupportJudge(o.env, o.model);
-  return async (turns: string[], item?: Pick<EvalItem, "world">): Promise<{ replies: string[]; state: unknown; trace?: Trace }> => {
+  // SLOP ADDITION 4: `seen` receives each reply as it is made, so a turn that fails or times out later still leaves the earlier
+  // replies for the code checks (second review of #926).
+  return async (turns: string[], item?: Pick<EvalItem, "world">, seen?: string[]): Promise<{ replies: string[]; state: unknown; trace?: Trace }> => {
     const store = memoryStore();
     const alerts = memoryAlertStore();
     const { interviews } = memoryBriefStores();
@@ -106,6 +108,7 @@ export async function makeSlopBrain(o: { name: BrainName; model: ModelFn | null;
     for (const text of turns) {
       const out = await handleInbound({ contact: "+15550001000", text, at: now }, { brain: turnFn, store });
       replies.push(out.bubbles.join("\n"));
+      seen?.push(out.bubbles.join("\n"));
       now += 60000;
     }
     const p = await store.userFor("+15550001000");

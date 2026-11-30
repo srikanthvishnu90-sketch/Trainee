@@ -1,0 +1,6 @@
+{
+  "lock": false,
+  "tasks": {
+    "slop": "deno run --no-prompt --allow-read --allow-write --allow-env --allow-sys --allow-run=claude,git run.ts"
+  }
+}

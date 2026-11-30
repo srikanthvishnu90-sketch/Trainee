@@ -22264,7 +22264,7 @@ const CareerRouter = (() => {
   }
   function alertDeliveryLine(ctx) {
     return alertDeliveryLive(ctx)
-      ? "I check new postings every 5 minutes and text you matches as they post."
+      ? "I check new postings every 5 minutes, and I will text you matches as they post."
       : "Alert delivery isn't on yet, so I won't text you matches until it is — the watch stays saved on your list.";
   }
   function watchLineHuman(i) { return watchInterestLine(i).replaceAll("new_grad", "new grad"); }

@@ -12414,7 +12414,7 @@ const CareerRouter = (() => {
   }
   function alertDeliveryLine(ctx) {
     return alertDeliveryLive(ctx)
-      ? "I check new postings every 5 minutes and text you matches as they post." // the career-proactive schedule (scripts/launch/schedule-career-proactive.sql)
+      ? "I check new postings every 5 minutes, and I will text you matches as they post." // the career-proactive schedule (scripts/launch/schedule-career-proactive.sql)
       : "Alert delivery isn't on yet, so I won't text you matches until it is — the watch stays saved on your list.";
   }
   // watchInterestLine with the band enum humanized: 140's reply screen

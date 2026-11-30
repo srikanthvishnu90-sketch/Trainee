@@ -644,16 +644,32 @@ export function recapAskOf(message: string): boolean {
 }
 export interface TurnRecord { by: "brain" | "code" | "router"; intent?: string | null; status?: string | null; tools?: { name: string; effect: string | null }[] }
 const CODE_TURN: Record<string, string> = { career_discovery: "a job search; it listed the roles named below, if any", career_list_reference: "an answer about a role on the list shown", career_batch_apply: "an application prepared from a link or the list, stopped before any submit", career_watch_create: "a job watch saved", career_watch_manage: "a change to their job watches", queue_halt: "a pause", intent_refusal: "a refusal" };
-export function recapNote(log: TurnRecord[], listed: { title?: string | null; company?: string | null }[]): string {
+// What their records hold, as code read them at the start of this turn (career_situation.ts situationFrom: the application rows,
+// apply requests, outreach and the tracker), for the recap's "applied or sent" part. `verified` is false when a source that
+// holds applications or sends could not be read, or when there was no read at all.
+export interface RecapRead { lines: string[]; verified: boolean }
+export function recapReadOf(situation: { tasks?: { kind: string; state?: string | null; company?: string | null }[]; unreadable?: string[] } | null | undefined): RecapRead {
+  if (!situation || !Array.isArray(situation.tasks)) return { lines: [], verified: false };
+  const t = situation.tasks;
+  const count = (k: string) => t.filter((x) => x.kind === k);
+  const apps = [...count("application"), ...count("apply_request"), ...count("tracked")], out = count("outreach");
+  const states = (xs: typeof t) => [...new Set(xs.map((x) => String(x.state ?? "recorded")))].join(", ");
+  const unread = (situation.unreadable ?? []).filter((u) => ["jobs", "wanted", "prepared", "threads", "outreach"].includes(u));
+  const lines = [apps.length ? `${apps.length} application${apps.length === 1 ? "" : "s"} on record (${states(apps)})` : "no application on record",
+    out.length ? `${out.length} outreach email${out.length === 1 ? "" : "s"} on record (${states(out)})` : "no outreach email on record",
+    ...(unread.length ? [`could not read: ${unread.join(", ")}`] : [])];
+  return { lines, verified: unread.length === 0 };
+}
+export function recapNote(log: TurnRecord[], listed: { title?: string | null; company?: string | null }[], read: RecapRead = { lines: [], verified: false }): string {
   const lines = (log ?? []).map((r, i) => `${i + 1}. ${r.by !== "brain" ? `code answered it (${CODE_TURN[r.intent ?? ""] ?? r.intent ?? "no intent recorded"}${r.status ? `; outcome: ${r.status}` : ""})` : `tools called: ${(r.tools ?? []).map((x) => `${x.name}${x.effect === "write_own" ? " (saved to their record)" : DRAFT_TOOLS.includes(x.name) ? " (a draft shown in chat: not saved, not sent)" : ""}`).join(", ")}`}`);
   const shown = (listed ?? []).filter((r) => r?.title).map((r) => `${r.title}${r.company ? ` at ${r.company}` : ""}`);
-  // SLOP-3 review (D-024): the record says what each turn was; whether anything was applied for or sent is read from their
-  // records this turn (get_situation, list_applications), never assumed from the record's silence.
+  // SLOP-3 review (D-024): whether anything was applied for or sent comes from their records as code read them this turn, never
+  // from the turn record's silence; with no complete read, that part is not said.
   return "THEY ASKED WHAT YOU DID (code read it from their words). Answer from code's record of this conversation's earlier turns, below, and from your own earlier replies: " +
-    "in one or two sentences, never more, say what you actually did, as what you did (\"I searched ... and listed ...\", \"I wrote a draft ... in chat\"). " +
-    "Say whether anything was applied for or sent only from what get_situation or list_applications returns this turn; if you did not read it, say nothing about it. " +
+    "in one or two sentences, never more, say what you actually did, as what you did (\"I searched ... and listed ...\", \"I wrote a draft ... in chat\"), " +
+    (read.verified ? "and what their records show about applications and sent emails, from code's read below (\"nothing was applied for or sent\" only when it shows none). "
+      : "and say nothing about whether anything was applied for or sent: their records could not be read in full this turn. ") +
     "Say it in plain words, never a tool's name. Do not redo any of it, do not repeat a draft or a list, and add no offer or question.\n" +
-    `Code's record of this conversation's turns (oldest first; a turn you answered in words only is in the conversation, not here): ${lines.length ? lines.join("; ") : "none"}.` + (shown.length ? ` The list last shown: ${shown.join("; ")}.` : "");
+    `Code's record of this conversation's turns (oldest first; a turn you answered in words only is in the conversation, not here): ${lines.length ? lines.join("; ") : "none"}.` + (shown.length ? ` The list last shown: ${shown.join("; ")}.` : "") +
+    (read.lines.length ? ` Their records, read by code at the start of this turn: ${read.lines.join("; ")}.` : "");
 }
-// The tools a recap may use: reading their records, nothing else.
-export const RECAP_TOOLS: readonly string[] = ["get_situation", "list_applications"];

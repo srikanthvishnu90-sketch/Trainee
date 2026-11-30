@@ -327,6 +327,7 @@ MIGRATIONS=(
   20261116140000_career_apply_batch_file.sql
   20261116150000_career_apply_vm_ashby.sql
   20261117120000_career_apply_card_file_any_path.sql
+  20261129120000_career_apply_batch_tailored_resumes.sql
   20261129130000_career_apply_reprepare_gather.sql
   20261129140000_career_apply_card_late_yes.sql
   20261129150000_career_apply_batch_tracking.sql
@@ -513,6 +514,7 @@ MIGRATION_MARK=(
   "to_regprocedure('public.career_apply_card_push_batch_for(uuid,uuid,uuid[],text,text,timestamptz)') is not null and exists (select 1 from pg_proc where proname = 'career_apply_card_answer_for' and prosrc like '%FILE_CHANGED%')"
   "exists (select 1 from pg_proc where proname = 'career_apply_vm_family' and prosrc like '%jobs.ashbyhq.com%') and exists (select 1 from pg_proc where proname = 'career_apply_vm_claimable' and prosrc like '%''ashby''%')"
   "to_regprocedure('public.career_apply_card_open_batch_as(uuid,uuid[],text)') is not null and exists (select 1 from pg_proc where proname = 'career_apply_card_confirm_for' and prosrc like '%FILE_CHANGED%')"
+  "to_regclass('public.career_apply_posting_resume_map') is not null and exists (select 1 from pg_proc where proname = 'career_apply_cloud_resume_for_posting' and prosrc like '%career_apply_posting_resume_map%')"
   "to_regclass('public.career_apply_reprepare_pending') is not null and to_regprocedure('public.career_apply_reprepare_flush(timestamptz,interval)') is not null"
   "exists (select 1 from pg_proc where proname = 'career_apply_card_answer_for' and prosrc like '%closed_at is not null%' and prosrc like '%FILE_CHANGED%')"
   "exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'career_apply_cards' and column_name = 'closeout_done_at')"

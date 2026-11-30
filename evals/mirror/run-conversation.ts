@@ -29,7 +29,7 @@ import * as zlib from "node:zlib";
 import * as nodeCrypto from "node:crypto";
 import { Buffer } from "node:buffer";
 
-import { inCi } from "../subscription/claude_cli.ts";
+import { inCi, SUB_JUDGE_BUDGET_MS, SUB_JUDGE_CALL_MS } from "../subscription/claude_cli.ts";
 import { brainEnvOverrides, SUBSCRIPTION_PLACEHOLDER_KEY } from "../career/run.ts";
 import { emptyEvents, tap, tapSummary, type TapEvents } from "../subscription/bridge_tap.ts";
 
@@ -45,6 +45,9 @@ const convPath = opt("--conv");
 if (dry === live || !convPath) { console.log("usage: run-conversation.ts --dry-run | --live --budget-usd <cap>  --conv <file> [--persona <file>] [--out file]"); Deno.exit(2); }
 const budget = Number(opt("--budget-usd") ?? 0);
 if (sub) await (await import("../subscription/claude_cli.ts")).preflight();
+// R13: the support judge's clock matched to the CLI on a subscription run (support.ts setJudgeClockForSubscription); a timeout is
+// still "no". Printed so the run says which clock it measured with.
+if (sub) { const S = await import("../../supabase/functions/_shared/agent/research/support.ts"); S.setJudgeClockForSubscription(SUB_JUDGE_CALL_MS, SUB_JUDGE_BUDGET_MS); console.log(`support judge clock (subscription): ${S.SUPPORT_JUDGE_TIMEOUT_MS} ms a call, ${S.SUPPORT_JUDGE_BUDGET_MS} ms a turn`); }
 if (live && !sub) {
   if (!/^D-\d{3}[a-z]?$/.test(Deno.env.get("MIRROR_SPEND_APPROVED") ?? "")) { console.log("refused: --live needs MIRROR_SPEND_APPROVED=<the DECISIONS.md line of the owner's written spend approval>"); Deno.exit(3); }
   if (!Deno.env.get("ANTHROPIC_API_KEY")) { console.log("refused: --live needs ANTHROPIC_API_KEY"); Deno.exit(3); }

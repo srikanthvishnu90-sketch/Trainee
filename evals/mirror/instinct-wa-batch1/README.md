@@ -78,6 +78,9 @@ the product is unchanged). Per turn, the tap records the following.
 - `bridge.judge`: each support-judge claim, with the passage the judge was shown (the cited unit's text), the verdict, the call's
   latency in ms, and `timed_out`. A claim is timed out when its call took longer than the product's 8 s race
   (`SUPPORT_JUDGE_TIMEOUT_MS`); the product then counted it as "no", whatever the judge said later.
+  Since R13 (2026-11-29) a `--subscription` run sets the judge's clock to the CLI's, 60 s a call and 120 s a turn
+  (`claude_cli.ts SUB_JUDGE_CALL_MS`, `support.ts setJudgeClockForSubscription`, printed at the start of the run); the product's
+  clock stays 8 s and 15 s, and a timeout is still "no". Runs before R13 (`sub-1`, `r13-base`) were measured with 8 s.
 - `bridge.judge_total_ms` and `judge_over_budget`: all of the turn's judge calls together, against `SUPPORT_JUDGE_BUDGET_MS`
   (15 s).
 - `bridge.web`: each web search, with its queries, its results and the passages as received (the citations' `cited_text`),

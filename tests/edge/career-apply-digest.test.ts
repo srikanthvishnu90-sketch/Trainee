@@ -7,7 +7,7 @@
 //          in ONE update digest, at most once a day per batch, only when the records changed;
 //   hand-offs: one message listing every link (the digest), one "done" for all of them, one combined re-check card, one yes.
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { type Batch, batchCloseoutText, type CloseoutTrack, inBatch, runBatchCloseouts, settledAs, STUCK_DAYS } from "../../supabase/functions/_shared/batch_closeout.ts";
+import { type Batch, batchCards, batchCloseoutText, type CloseoutTrack, inBatch, runBatchCloseouts, settledAs, STUCK_DAYS } from "../../supabase/functions/_shared/batch_closeout.ts";
 import { planReceipts, receiptKey } from "../../supabase/functions/_shared/career_apply_receipts.ts";
 import { runReceipts } from "../../supabase/functions/_shared/career_proactive_run.ts";
 import { memoryAlertStore } from "../../supabase/functions/_shared/career_alert_store.ts";
@@ -214,3 +214,43 @@ Deno.test("B4: a receipt is the batch's only while the batch is tracked, or when
   assertEquals(inBatch(m, { id: "b", user_id: "u1", payload_hash: "h-closed" }), false, "still running when it closed: its own receipt");
   assertEquals(inBatch(m, { id: "a", user_id: "u1", payload_hash: "other" }), false, "no batch");
 });
+
+// ---------------------------------------------------------------------------------------------------------------- review of #902
+// N2: at scale every tracked card is read, in pages, not the first 1,000 by answer time, so the newest batch still gets its digest.
+function cardsAdmin(cards: any[]) {
+  return {
+    from(table: string) {
+      if (table !== "career_apply_cards") throw new Error(table);
+      let rows = cards.slice();
+      const sorts: [string, boolean][] = [];
+      const get = (r: any, k: string) => k === "closeout_seen->>_open" ? r.closeout_seen?._open ?? null : r[k];
+      const q: any = {
+        select() { return q; },
+        eq(k: string, v: unknown) { rows = rows.filter((r) => get(r, k) === v); return q; },
+        is(k: string, v: unknown) { rows = rows.filter((r) => (r[k] ?? null) === v); return q; },
+        gte(k: string, v: string) { rows = rows.filter((r) => r[k] != null && r[k] >= v); return q; },
+        in(k: string, v: unknown[]) { rows = rows.filter((r) => v.includes(r[k])); return q; },
+        order(k: string, o: { ascending: boolean }) { sorts.push([k, o.ascending]); return q; },
+        range(a: number, b: number) {
+          const s = rows.slice().sort((x, y) => { for (const [k, asc] of sorts) { if (x[k] < y[k]) return asc ? -1 : 1; if (x[k] > y[k]) return asc ? 1 : -1; } return 0; });
+          return Promise.resolve({ data: s.slice(a, b + 1), error: null });
+        },
+      };
+      return q;
+    },
+  };
+}
+Deno.test("N2: with 1,500 tracked cards every one is read, the newest included; recently closed ones only while an update can still apply", async () => {
+  const now = Date.UTC(2026, 10, 30);
+  const iso = (t: number) => new Date(t).toISOString();
+  const cards = Array.from({ length: 1500 }, (_, i) => ({ id: `t${String(i).padStart(4, "0")}`, user_id: "u1", state: "answered", answered_at: iso(now - (1500 - i) * 60_000), closeout_done_at: null, closeout_seen: {} }));
+  cards.push({ id: "c-open", user_id: "u1", state: "answered", answered_at: iso(now - 5 * 86_400_000), closeout_done_at: iso(now - 2 * 86_400_000), closeout_seen: { _open: "1" } } as any);
+  cards.push({ id: "c-done", user_id: "u1", state: "answered", answered_at: iso(now - 5 * 86_400_000), closeout_done_at: iso(now - 2 * 86_400_000), closeout_seen: {} } as any);
+  cards.push({ id: "c-old", user_id: "u1", state: "answered", answered_at: iso(now - 90 * 86_400_000), closeout_done_at: iso(now - 60 * 86_400_000), closeout_seen: { _open: "1" } } as any);
+  const read = await batchCards(cardsAdmin(cards), now, "id");
+  const ids = new Set(read.map((c: any) => c.id));
+  assertEquals(read.filter((c: any) => c.id.startsWith("t")).length, 1500, "every tracked card, past the first page");
+  assert(ids.has("t1499"), "the newest tracked card is read, so it gets its digest");
+  assert(ids.has("c-open") && !ids.has("c-done") && !ids.has("c-old"), "closed: only within the window and while an update can still apply");
+});
+

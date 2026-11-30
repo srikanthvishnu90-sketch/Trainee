@@ -122,6 +122,15 @@ export interface CloseoutTrack { mark(b: Batch, m: { seen: Record<string, string
 const DAY = 86_400_000;
 const idOf = (i: BatchItem) => String(i.job?.id ?? `n${i.n}`);
 const stateOf = (t: string | undefined) => String(t ?? "").replace(/:e$/, "");
+// "_open": the digest left an item an employer's email can still confirm (sent, not yet confirmed by email). A closed card is read
+// for its confirmation update only while it is open (batchCards).
+const CONFIRMABLE = new Set(["submitted_unconfirmed", "confirmed", "unknown_outcome"]);
+function withOpen(seen: Record<string, string>): Record<string, string> {
+  const out = { ...seen };
+  delete out._open;
+  if (Object.entries(out).some(([k, t]) => !k.startsWith("_") && CONFIRMABLE.has(stateOf(t)) && !t.endsWith(":e"))) out._open = "1";
+  return out;
+}
 // A state the digest said was final (settledAs "final"), from what it kept.
 const finalToken = (t: string | undefined) => !!t && FINAL.has(stateOf(t));
 const token = (i: BatchItem) => `${i.job?.state ?? "-"}${i.job?.email_confirmed_at ? ":e" : ""}`;
@@ -170,7 +179,7 @@ async function trackedCloseout(o: { outbox: CloseoutOutbox; now: number; events?
     if (!(await o.outbox.enqueue(b.userId, { key: `${b.key}#${Math.floor(o.now / 1000)}`, kind: "status", text, at: o.now }))) return false;
     // After the close, only an item that was final then is still the batch's (inBatch); one still running then has its own receipt.
     await recordFinal(o.events, b, o.now, seen, wasClosed ? (i) => finalToken(seen[idOf(i)]) : undefined);
-    await o.track!.mark(b, { seen: { ...now, _at: String(o.now) }, closed, at: o.now });
+    await o.track!.mark(b, { seen: withOpen({ ...now, _at: String(o.now) }), closed, at: o.now });
     return true;
   };
   const at = Number(seen._at ?? NaN);
@@ -180,12 +189,12 @@ async function trackedCloseout(o: { outbox: CloseoutOutbox; now: number; events?
       // A batch whose digest went before its card was tracked (the outbox already holds status:closeout:<card>): what it said is
       // taken as the current records, quietly, so it is never closed out twice.
       const last = o.outbox.latest ? await o.outbox.latest(b.userId, b.key) : null;
-      if (last) { await o.track!.mark(b, { seen: { ...now, _at: String(last.at) }, closed: final, at: o.now }); return false; }
+      if (last) { await o.track!.mark(b, { seen: withOpen({ ...now, _at: String(last.at) }), closed: final, at: o.now }); return false; }
       if (!settled && !stuck) return false;
       return await send(batchCloseoutText(b, { stuck }), final || stuck);
     }
     const changed = queued.some((i) => seen[idOf(i)] !== now[idOf(i)]);
-    if (!changed) { if (final) await o.track!.mark(b, { seen, closed: true, at: o.now }); return false; }
+    if (!changed) { if (final) await o.track!.mark(b, { seen: withOpen(seen), closed: true, at: o.now }); return false; }
     if ((!settled && !stuck) || o.now - at < DAY) return false;
     return await send(batchCloseoutText(b, { update: true, stuck }), final || stuck);
   }
@@ -200,20 +209,43 @@ async function trackedCloseout(o: { outbox: CloseoutOutbox; now: number; events?
 // QUEUE_LOOKBACK_DAYS (an employer's confirmation of one of its items is said in its update). Each with its items' outcomes and, for a
 // queued one, the queue's row for that exact payload (user, posting and payload hash: the card's own binding). A project without
 // 20261129150000 reads the cards answered since `sinceIso`, as before, untracked.
+// Review of #902 (N2): every TRACKED card, in pages until done (no cap: with more than a page of them the newest one is still read,
+// so it still gets its digest, and the stuck rule still fires), then the cards closed within QUEUE_LOOKBACK_DAYS whose digest left
+// an item that can still be confirmed (closeout_seen _open), newest first, also paged. `users` narrows both reads to some people.
+export const PAGE = 1000;
+// deno-lint-ignore no-explicit-any
+export async function batchCards(admin: any, now: number, cols: string, users?: string[]): Promise<any[]> {
+  const closedSince = new Date(now - QUEUE_LOOKBACK_DAYS * DAY).toISOString();
+  // deno-lint-ignore no-explicit-any
+  const paged = async (q: () => any, what: string) => {
+    // deno-lint-ignore no-explicit-any
+    const out: any[] = [];
+    for (let from = 0; ; from += PAGE) {
+      const r = await q().range(from, from + PAGE - 1);
+      if (r.error) throw new Error(`${what}: ${r.error.message}`);
+      out.push(...(r.data ?? []));
+      if ((r.data ?? []).length < PAGE) return out;
+    }
+  };
+  const base = () => { const q = admin.from("career_apply_cards").select(cols).eq("state", "answered"); return users ? q.in("user_id", users) : q; };
+  const tracked = await paged(() => base().is("closeout_done_at", null).order("answered_at", { ascending: true }).order("id", { ascending: true }), "read the tracked cards");
+  const closed = await paged(() => base().gte("closeout_done_at", closedSince).eq("closeout_seen->>_open", "1").order("closeout_done_at", { ascending: false }).order("id", { ascending: true }), "read the recently closed cards");
+  return [...tracked, ...closed];
+}
 // deno-lint-ignore no-explicit-any
 export function supabaseBatches(admin: any) {
   // deno-lint-ignore no-explicit-any
   const must = (r: any, what: string) => { if (r.error) throw new Error(`${what}: ${r.error.message}`); return r.data ?? []; };
   return async (sinceIso: string): Promise<Batch[]> => {
-    const closedSince = new Date(Date.now() - QUEUE_LOOKBACK_DAYS * DAY).toISOString();
     let cards: any[];
     let tracked = true;
-    const r = await admin.from("career_apply_cards").select("id,user_id,items,answer,answered_at,closeout_seen,closeout_done_at").eq("state", "answered")
-      .or(`closeout_done_at.is.null,closeout_done_at.gte.${closedSince}`).order("answered_at", { ascending: true }).limit(1000);
-    if (r.error && /closeout_(seen|done_at)/.test(String(r.error.message))) {
+    try {
+      cards = await batchCards(admin, Date.now(), "id,user_id,items,answer,answered_at,closeout_seen,closeout_done_at");
+    } catch (e) {
+      if (!/closeout_(seen|done_at)/.test(String((e as Error)?.message))) throw e;
       tracked = false;
       cards = must(await admin.from("career_apply_cards").select("id,user_id,items,answer").eq("state", "answered").gte("answered_at", sinceIso).limit(500), "read the answered cards");
-    } else cards = must(r, "read the answered cards");
+    }
     const out: Batch[] = [];
     for (const c of cards) {
       // deno-lint-ignore no-explicit-any
@@ -261,12 +293,12 @@ export function supabaseCloseoutTrack(admin: any): CloseoutTrack {
 export type BatchOf = { closed: number | null; seen: Record<string, string> };
 export async function batchedPayloads(admin: any, rows: { user_id: string; payload_hash?: string | null }[], sinceIso: string): Promise<Map<string, BatchOf>> {
   const users = [...new Set(rows.map((r) => r.user_id))], out = new Map<string, BatchOf>();
-  const closedSince = new Date(Date.now() - QUEUE_LOOKBACK_DAYS * DAY).toISOString();
   for (let i = 0; i < users.length; i += 200) {
     const part = users.slice(i, i + 200);
-    let r = await admin.from("career_apply_cards").select("user_id,items,closeout_done_at,closeout_seen").eq("state", "answered").in("user_id", part)
-      .or(`closeout_done_at.is.null,closeout_done_at.gte.${closedSince}`).limit(5000);
-    if (r.error && /closeout_done_at/.test(String(r.error.message))) {
+    // deno-lint-ignore no-explicit-any
+    let r: { data: any[]; error: null | { message: string } };
+    try { r = { data: await batchCards(admin, Date.now(), "user_id,items,closeout_done_at,closeout_seen", part), error: null }; } catch (e) {
+      if (!/closeout_(seen|done_at)/.test(String((e as Error)?.message))) throw e;
       r = await admin.from("career_apply_cards").select("user_id,items").eq("state", "answered").gte("answered_at", sinceIso).in("user_id", part).limit(2000);
     }
     if (r.error) throw new Error(`read the answered cards: ${r.error.message}`);

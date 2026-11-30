@@ -286,7 +286,7 @@ const CareerHost = (() => {
   //     "leave everything unsent"): that workflow is cancelled and unsent drafts are held; the account is NOT paused.
   // A question about stopping ("should I pause everything?"), a negated stop, and a pause scoped to the job alerts
   // ("pause everything alert-wise": the alerts' own control, REGRESSION-1255) are none of these.
-  const ACCOUNT_STOP_RE = /\b(?:pause|stop|halt|freeze)\s+(?:everything|it all|all of it|all career work|all my career work|all (?:of )?(?:the )?(?:sending|sends|sendings|messages|messaging|emails|activity))\b/i;
+  const ACCOUNT_STOP_RE = /\b(?:pause|stop|halt|freeze)\s+(?:everything|everythign|everyting|evrything|everthing|everythng|it all|all of it|all career work|all my career work|all (?:of )?(?:the )?(?:sending|sends|sendings|messages|messaging|emails|activity))\b/i;
   const STOP_VERB_RE = /\b(?:stop|cancel|halt|pause|scrap|drop|kill)\b/i;
   const WORKFLOWS = [
     ["people_list", /\bpeople list\b|\b(?:analysts?|people|contacts?|names|founders|alumni) (?:list|to contact)\b|\blist of (?:people|analysts|contacts|names)\b|\b(?:the|that|this) list\b/i],
@@ -348,7 +348,8 @@ const CareerHost = (() => {
   const unquoted = (t) => t.replace(/["“][^"”]{1,200}["”]/g, (q) => " ".repeat(q.length));
   function stopControlOf(text) {
     const raw = typeof text === "string" ? text.trim() : "";
-    const ask = unquoted(raw);
+    // SLOP-3 review: emoji between the words are not words ("pause all of 👍 it").
+    const ask = unquoted(raw).replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]+/gu, " ").replace(/[ \t]+/g, " ").trim();
     if (!ask || ask.length > 2000) return null;
     if (/\balerts?\b|\balert-wise\b|\bwatch(?:es|ing)?\b/i.test(ask)) return null;
     // MIRROR-1000 (2026-11-11): "If I said pause everything, what happens to what's in flight? Just explain, don't do it" paused
@@ -380,10 +381,7 @@ const CareerHost = (() => {
   function applyHostControl(text, ctx) {
     if (!ctx.userId || typeof text !== "string") return null;
     const ask = text.trim();
-    // SLOP-3 review (architect ruling): an ask to stop everything stops everything. "pause everything", "pause all of it",
-    // "halt everything", "stop all of it" set the account pause the host sets for "stop everything", never a thread-only halt.
-    const accountStop = !PAUSE_RE.test(ask) && (() => { const st = stopControlOf(ask); return !!(st && st.kind === "account"); })();
-    if (PAUSE_RE.test(ask) || accountStop) {
+    if (PAUSE_RE.test(ask)) {
       ctx.globalPause = { set: true, at: new Date(ctx.now).toISOString(), source: "account_control" };
       ctx._hostPatch = { paused: true };
       return { intent: "career_paused", reply: "Career work is paused — I won't start anything new, and nothing unfinished will be retried on its own. Text \"resume career work\" when you want me back on it." }; // PRODUCT AUDIT 2026-10-28 (#10): plain words
@@ -735,13 +733,6 @@ const CareerHost = (() => {
         return { reply: outcome.replyText, intent: null, resultStatus: null, handler, contained: true, result: null, capabilities: workerCapabilities };
       }
       let result = outcome.result;
-      // SLOP-3 review: the doorstep's halt with no queue it could read held only this thread's router, while a card tapped
-      // elsewhere reads the account pause alone. A stop-everything ask that reached it is the account pause instead.
-      if (result && result.intent === "queue_halt" && result.global_pause_set === true && !result.queue_state && ctx.userId
-        && !/\?/.test(String(text)) && !CONDITIONAL_RE.test(String(text)) && !NEGATED_RE.test(String(text).split(/\b(?:stop|pause|halt|freeze)/i)[0] || "")) {
-        const host = applyHostControl("stop everything", ctx);
-        if (host) return { ...host, action: null, handler: "CareerHostControl", contained: false, capabilities: workerCapabilities };
-      }
       if (ctx.accountPersistence && result && ["career_watch_create","career_watch_manage"].includes(result.intent) && typeof result.reply === "string") {
         result = {...result,reply:result.reply.replaceAll("saved in this conversation only","saved to your owned account").replaceAll("saved watches stay paused in this conversation","saved watches stay paused on your account").replaceAll("saved watches are no longer paused in this conversation","saved watches are no longer paused on your account")};
       }

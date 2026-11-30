@@ -76,11 +76,9 @@ Deno.test("D-MS-1 reply identity: a plain yes while the card is the last word ap
 });
 
 Deno.test("the card's yes: refused outside the 10-minute window, after the card was answered, and for an item that changed since it was shown", async () => {
-  // Architect amendment (D-109, owner 2026-11-29 "Yes, up to 24 hours if unchanged"): the window is a day; was 11 minutes and
-  // "more than 10 minutes ago". A changed card is refused below, as before.
-  const late = wo022Store({ shownAgoMs: 24 * 3600_000 + 60_000 });
+  const late = wo022Store({ shownAgoMs: 11 * 60_000 });
   const r = await turn(late, "yes", { replyTo: CARD_MSG });
-  ok(r?.status === "stale_card" && /more than a day ago/.test(r!.reply) && /show my applications/.test(r!.reply) && late.approvals.length === 0, `late yes: ${JSON.stringify(r)}`);
+  ok(r?.status === "stale_card" && /more than 10 minutes ago/.test(r!.reply) && /show my applications/.test(r!.reply) && late.approvals.length === 0, `late yes: ${JSON.stringify(r)}`);
   const once = wo022Store();
   await turn(once, "yes", { replyTo: CARD_MSG });
   const again = await turn(once, "yes", { replyTo: CARD_MSG, now: NOW + 1000 });

@@ -384,14 +384,10 @@ Deno.test({
         await q1(`set session_replication_role = replica; update public.career_apply_prepared set payload_hash = '${prepared.payload_hash}' where id = '${prepared.id}'; set session_replication_role = origin;`);
         // A typed yes in direct reply to the card follows the card's yes window (D-031): shown more than 10 minutes ago, it
         // approves nothing. The reply id resolves to this card through the outbox's record of Telegram's message id.
-        // Architect amendment (D-109, owner 2026-11-29 "Yes, up to 24 hours if unchanged"): a yes replied to the card is bound
-        // to it by its id, so the card's window is a day while nothing on it changed; the late yes is at 24 hours and a minute
-        // (was 11 minutes, which D-109 now approves on an unchanged card) and the reply says "more than a day ago" (was "more
-        // than 10 minutes ago"). It still approves nothing, queues nothing and leaves the card open.
         const shownAt = await q1(`select shown_at from public.career_apply_cards where id = '${card.id}'`);
-        await q1(`update public.career_apply_cards set shown_at = now() - interval '24 hours 1 minute' where id = '${card.id}'`);
+        await q1(`update public.career_apply_cards set shown_at = now() - interval '11 minutes' where id = '${card.id}'`);
         const late = await text(CHAT, "yes", { reply_to_message: { message_id: cardMsg, chat: { id: CHAT, type: "private" }, date: 1 } });
-        assert(/shown more than a day ago/.test(late.reply) && /nothing was sent/.test(late.reply), late.reply);
+        assert(/shown more than 10 minutes ago/.test(late.reply) && /nothing was sent/.test(late.reply), late.reply);
         await q1(`update public.career_apply_cards set shown_at = '${shownAt}' where id = '${card.id}'`);
         eq((await jobs()).length, 0, "nothing queued");
         eq(await q1(`select state from public.career_apply_cards where id = '${card.id}'`), "open");

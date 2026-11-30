@@ -4,7 +4,7 @@
 // carries; then one call, career_apply_card_answer_for through its service-role door career_apply_card_answer_as (the
 // webhook has no person's session; career_apply_card_answer_own is the same function for a signed-in person), with
 // exactly the card's numbers (Approve) or none (Decline). The database approves each item only if it still hashes to the
-// card's hash, within 10 minutes of the card's showing (D-109: up to 24 hours while nothing on it changed), once, and queues exactly that payload. Nothing is sent here.
+// card's hash, within 10 minutes of the card's showing, once, and queues exactly that payload. Nothing is sent here.
 //
 // The button binds the card: its data is "tca:<card id>:<digest>" (Approve) or "tcd:<card id>:<digest>" (Decline), the
 // digest being the first 16 hex of sha256 over the card's id and each item's number and payload hash. A tap whose card
@@ -39,8 +39,7 @@ export function parseTap(data: string): { approve: boolean; cardId: string; dige
 export const TAP_UNKNOWN = "That button no longer works, so nothing was approved. Say \"show my applications\" for the current card.";
 export const TAP_CHANGED = "That card changed after it was shown, so nothing was approved. Say \"show my applications\" for the current one.";
 export const TAP_ANSWERED = "That card was already answered. Nothing more was sent.";
-// D-109: the database refuses a late approval (card_stale) only when something on the card changed since it was shown.
-export const TAP_STALE = "Something on that card changed since I showed it (an application's answers, or a posting closed), so nothing was approved. Say \"show my applications\" for a fresh card.";
+export const TAP_STALE = "That card was shown more than 10 minutes ago, so nothing was approved. Say \"show my applications\" for a fresh card.";
 export const TAP_EXPIRED = "That card is more than a day old, so nothing was approved. Say \"show my applications\" to see it again.";
 // D-094: the card's File changed after it was shown (20261116140000, career_apply_card_answer_for): the button approves nothing.
 export const TAP_FILE_CHANGED = "The File listing these applications changed after it was shown, so nothing was approved. Say \"show my applications\" for the current list.";

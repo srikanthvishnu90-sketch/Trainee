@@ -35,8 +35,6 @@ export interface ProactiveDeps {
   finishedBatches?: (sinceIso: string) => Promise<Batch[]>;
   // 20261129150000: what each batch's digest said and whether it is still tracked (batch_closeout.ts CloseoutTrack).
   closeoutTrack?: CloseoutTrack;
-  // D-108: asks one preparation per batch of the questions the VM found (career_apply_reprepare_flush); how many batches asked.
-  reprepareFlush?: (nowIso: string) => Promise<number>;
   readyApplications?: () => Promise<ReadyRow[]>;
   pushCard?: (userId: string, ids: string[], text: string) => Promise<string | null>;
   // Mail tracking (WO-024): where events, drafts and cursors live, and the read of one person's new mail. Absent: no mail
@@ -119,10 +117,6 @@ export async function handleProactive(req: Request, d: ProactiveDeps): Promise<R
   if (d.finishedApplications) {
     const finished = d.finishedApplications;
     await step("receipts", () => runReceipts({ outbox: store, now: started, finished: async (since) => awake(await finished(since), (r) => r.user_id), events: d.events ? d.events() : null }), (n) => { stats.receipts = n; });
-  }
-  if (d.reprepareFlush) {
-    const flush = d.reprepareFlush;
-    await step("reprepare_flush", () => flush(new Date(started).toISOString()), (n) => { stats.reprepare_batches = n; });
   }
   if (d.finishedBatches) {
     const batches = d.finishedBatches;

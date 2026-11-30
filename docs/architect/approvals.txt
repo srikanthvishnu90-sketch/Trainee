@@ -476,3 +476,5 @@
 920 5bf4fd47d9672de41c0efd8b9ba01b97de755306 independent-review-20261130 risk=low note=list-count-tail-all-8-except-google;merges-clean;gate-green
 921 aab8648c4aa8515c6daf7cfa3cba934a5df7b48f independent-review-20261130 risk=low note=slop-ts-benchmark-fake-brain-no-key;merges-clean;gate-green
 917 c3958547a96506b2a9b474a278c6a3750a2b543a independent-review-20261130 risk=medium note=D108-gather-vm-questions-per-batch;L1-failed-request-keeps-pending-rows;db-up-down-up-alone-and-in-merge-order;edge-68;gate-green;followups-proactive-error-match-too-broad-D108-row-L1
+919 7dee54428a588179c0f61e39ae41081eb0cb5d5e independent-review-20261130 risk=low note=namedCanon-108-lines;reviewed-fit-at-8b94048f1;delta-trunk-merge-import-conflict-only;own-diff-4-files;gate-green
+916 90eb8058c0b64a0b76af8ad1220575811506a453 independent-review-20261130 risk=high note=D109-late-yes-24h-payload-unchanged-posting-open;six-architect-amendments-match-D109-a-f;db-up-down-up-alone-and-in-merge-order;run.sh-skip-list-single-line-syntax-ok;D109-row-cites-apply-vm-recheck;gate-green

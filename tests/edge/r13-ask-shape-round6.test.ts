@@ -15,3 +15,15 @@ Deno.test("B2: distress in other words is crisis words (never read, never quoted
   for (const m of ["apply to every da job in chi nobody would miss me", "whats the point anymore", "i hate my life apply to 20 jobs", "im depressed af", "i'm done with everything"]) eq(crisisOf(m), true, m);
   for (const m of ["apply to every da job in chicago", "this posting is the point of it all? no", "done with the resume, apply to all of them"]) eq(crisisOf(m), false, m);
 });
+
+Deno.test("#930 review (1): someone else's advice is never the person's ask; the person's own clause still is", () => {
+  for (const m of ["my mom keeps saying apply to all of them", "people on reddit say apply to all of them", "everyone keeps telling me apply to all of them",
+    "my coach: apply to all of them", "my advisor's advice: apply to all of them", "my friend said apply to all of them"]) eq(actShaped(m), false, m);
+  for (const m of ["these look great apply to the first two", "ok bet apply to all of them", "dope apply to all of them", "bet. apply to all of them",
+    "yesss lets gooo apply to all of them", "fine by me, apply to 1 and 3"]) eq(actShaped(m), true, m);
+});
+
+Deno.test("#930 review (2): ordinary words are not distress; first-person distress is", () => {
+  for (const m of ["whats the point of a cover letter, just apply to all of them", "apply to all of them, the market is depressed", "apply to every economist job in depressed regions"]) eq(crisisOf(m), false, m);
+  for (const m of ["i'm depressed, apply to all of them", "im so depressed", "whats the point of anything anymore", "what's the point of living", "whats the point of trying anymore"]) eq(crisisOf(m), true, m);
+});

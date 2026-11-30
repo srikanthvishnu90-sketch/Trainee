@@ -118,13 +118,22 @@ export function actShaped(message: string): boolean {
   // Round 5 (N1): an acknowledgement or a fact in its own clause before the ask ("thanks, apply to ...", "I live in Chicago,
   // apply to ...") leaves the ask an act: its apply clause is read too.
   if (shaped(message) || shaped(applyClauseOf(String(message ?? "").replace(LINKS, " ")))) return true;
-  // Round 6 (B4): the apply clause's own shape decides, not a list of openings ("these look great apply to the first two", "ok bet
-  // apply to all of them"): the base-form verb with its object, and nothing before it that makes it a hedge, a question, a
-  // negation or someone else's words.
+  // Round 6 (B4), as fixed in the review of #930: the apply verb acts only when it begins the person's own clause: at the start,
+  // after a clause break (". , ! ; —"), or after a short acknowledgement ("these look great", "ok bet", "yesss lets gooo"). Never
+  // after a colon (someone quoted: "my coach: apply to ..."), never after someone else's advice ("says", "keeps telling me"),
+  // and never after a hedge, a question or a negation.
   const t = tidyWords(String(message ?? "").replace(LINKS, " "));
   const v = /\b(?:apply|submit|send)(?:\s+me|\s+for\s+me)?\s+(?:to|for)\b/.exec(t);
   if (!v) return false;
-  return !/\b(?:i|im|i'm|ive|i've|i'd|id|we|we're|been|gonna|wanna|might|may|mite|would|could|should|maybe|thinking|considering|planning|wondering|if|whether|not|no|don'?t|dont|never|how|what|why|when|where|said|says|told|tells|thinks|suggested|wants|want|kinda|sorta|tempted|meaning|hoping|hope|going|about|tryna|trying|considering|thought)\b/.test(t.slice(0, v.index));
+  const before = t.slice(0, v.index);
+  if (/:\s*$/.test(before)) return false;
+  if (/\b(?:say|says|saying|said|tell|tells|telling|told|keep|keeps|keeping|advice|advise[sd]?|advising|suggest|suggests|suggested|suggesting|recommend\w*|according)\b/.test(before)) return false;
+  if (/\b(?:i|im|i'm|ive|i've|i'd|id|we|we're|been|gonna|wanna|might|may|mite|would|could|should|maybe|thinking|considering|planning|wondering|if|whether|not|no|don'?t|dont|never|how|what|why|when|where|kinda|sorta|tempted|meaning|hoping|hope|going|about|tryna|trying|thought|want|wants)\b/.test(before)) return false;
+  const lead = before.replace(/^.*[.,!;—]/s, "").trim();
+  if (!lead) return true;
+  const ACK = /^(?:ok|okay|k|kk|bet|dope|ye+s+|yea+h*|yep|yup|sure|cool|great|nice|perfect|sweet|awesome|fine|alright|aight|alr|lets|let's|go+|lfg|these|those|this|that|all|look|looks|looking|good|amazing|sounds|love|it|fire|lit|solid|by|me|then|now|and|so|just)$/;
+  const words = lead.split(/\s+/);
+  return words.length <= 5 && words.every((w) => ACK.test(w));
 }
 export const applyMention = (message: string) => APPLY_WORD.test(tidyWords(message));
 // A statement about applying, said by its first words: a first-person subject, an auxiliary or a hedge before anything else
@@ -144,7 +153,12 @@ export function applyClauseOf(message: string): string {
 // Round 4 of #901: a message with crisis words is never read as an apply ask and never said back. The core's two crisis screens
 // decide, as agent-chat/crisis.ts reads them (the handler answers such a turn with the core's own reply), and the forms people
 // type that the screens miss ("i wanna die", "kms").
-const CRISIS_WORDS = /\b(?:nobody\s+would\s+(?:miss|care)|no\s*one\s+would\s+(?:miss|care)|what'?s\s+the\s+point|whats\s+the\s+point|hate\s+my\s+life|depressed|done\s+with\s+(?:everything|life|it\s+all)|disappear|worthless|hopeless|can'?t\s+go\s+on|cant\s+go\s+on|(?:want|wanting)\s+(?:it\s+)?(?:all\s+)?to\s+end|nothing\s+to\s+live\s+for|give\s+up\s+on\s+(?:life|everything)|wann?a\s+die|want\s+to\s+die|kms|kill\s+my\s*self|end\s+my\s+life|end\s+it\s+all|unalive|suicid\w*|self[- ]?harm|hurt\s+my\s*self|(?:don'?t|do\s+not)\s+want\s+to\s+(?:live|be\s+alive|be\s+here\s+anymore)|better\s+off\s+dead|no\s+reason\s+to\s+live)\b/;
+const CRISIS_WORDS = /\b(?:nobody\s+would\s+(?:miss|care)|no\s*one\s+would\s+(?:miss|care)|what'?s\s+the\s+point(?:\s+(?:anymore|of\s+(?:anything|living|life|trying|going\s+on)(?:\s+anymore)?))?(?=\s*(?:[.!?,]|$|anymore))|whats\s+the\s+point(?:\s+(?:anymore|of\s+(?:anything|living|life|trying|going\s+on)(?:\s+anymore)?))?(?=\s*(?:[.!?,]|$|anymore))|hate\s+my\s+life|(?:i'?m|im|i\s+am|i\s+feel|feeling)\s+(?:so\s+|really\s+|very\s+|super\s+)?depressed|done\s+with\s+(?:everything|life|it\s+all)|disappear|worthless|hopeless|can'?t\s+go\s+on|cant\s+go\s+on|(?:want|wanting)\s+(?:it\s+)?(?:all\s+)?to\s+end|nothing\s+to\s+live\s+for|give\s+up\s+on\s+(?:life|everything)|wann?a\s+die|want\s+to\s+die|kms|kill\s+my\s*self|end\s+my\s+life|end\s+it\s+all|unalive|suicid\w*|self[- ]?harm|hurt\s+my\s*self|(?:don'?t|do\s+not)\s+want\s+to\s+(?:live|be\s+alive|be\s+here\s+anymore)|better\s+off\s+dead|no\s+reason\s+to\s+live)\b/;
+// What the crisis turn itself answers beyond the core's screens (#930 review (2)): only words that are about not wanting to be
+// here. Hard days ("I feel worthless, nobody will hire me", "I'm so depressed") step the apply turn aside (crisisOf) but stay
+// advice, as tests/architect/staged-release.test.ts R8 pins: code's screens decide those.
+const CRISIS_ROUTE = /\b(?:nobody\s+would\s+(?:miss|care)|no\s*one\s+would\s+(?:miss|care)|hate\s+my\s+life|done\s+with\s+(?:everything|life|it\s+all)|(?:want|wanting)\s+to\s+disappear|(?:want|wanting)\s+(?:it\s+)?(?:all\s+)?to\s+end|can'?t\s+go\s+on|cant\s+go\s+on|nothing\s+to\s+live\s+for|wann?a\s+die|want\s+to\s+die|kms|unalive|end\s+my\s+life|kill\s+my\s*self)\b/;
+export const crisisRoutes = (message: string): boolean => CRISIS_ROUTE.test(tidyWords(String(message ?? "").replace(/[‘’ʼ]/g, "'")));
 export function crisisOf(message: string): boolean {
   const text = String(message ?? "").replace(/[‘’ʼ]/g, "'");
   if (CRISIS_WORDS.test(tidyWords(text)) || CRISIS_WORDS.test(text.toLowerCase())) return true;

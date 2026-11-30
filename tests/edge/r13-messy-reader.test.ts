@@ -43,3 +43,13 @@ Deno.test("a reason given with the ask is never the role or a place; the count i
     assert(!r.places.some((p) => /jan|lease/.test(p.key)), m);
   }
 });
+
+Deno.test("#930 review (3): 'cause' as a noun is not a reason clause", () => {
+  const r = readMassAsk("apply to every nonprofit job in chicago, the cause is close to me")!;
+  // Not split as a reason ("cause ..." with "the" left behind): the role is whole, and the clause is unread as one piece.
+  eq(r.role, "nonprofit job", JSON.stringify(r));
+  eq(r.unread.length, 1, JSON.stringify(r));
+  assert(/cause is close to me$/.test(r.unread[0]) && !/\bthe\s*$/.test(r.role), JSON.stringify(r));
+  const c = readMassAsk("apply to 20 da jobs cuz my lease starts in jan")!;
+  eq([c.n, c.unread], [20, ["because my lease starts in jan"]]); // tidyWords says "cuz" as "because"
+});

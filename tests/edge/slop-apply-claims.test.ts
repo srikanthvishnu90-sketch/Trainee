@@ -83,3 +83,19 @@ Deno.test("SLOP-5b-6 applied as using a filter or format is no claim; honest dat
   for (const r of ["Done, applied the remote filter.", "I applied to it the same formatting."]) eq(claimed(r), false, `other sense: ${r}`);
   for (const r of ["You applied to Acme yesterday, per your records.", "Your application to Acme was submitted on 11/03."]) eq(claimed(r, READ), false, `backed: ${r}`);
 });
+
+// Re-review of #940 at a008f8cdf: honest denials and statuses still waiting on the person are no claim (dropping them would strip
+// the D-024 disclosure); a resume sent to the person is no application sent. More completed forms are claims.
+const DENIALS = [
+  "No applications were sent.", "No applications were submitted.", "None of your applications were sent.", "Zero applications went out.",
+  "Not one application was submitted today.", "No application to Acme was submitted.", "Nothing was applied for, and no applications were sent.",
+  "Your application is in the card above, waiting for your yes.", "If you approve, your application is sent.", "Your resume is sent to you as a PDF below.",
+];
+const MORE = [
+  "Your application's in", "Your application's in!", "Done — all 5 submitted", "Done - all 5 submitted.", "Acme ✅ submitted", "Lakefront — applied ✅",
+  "I've now submitted all 3.", "Your cover letter was sent to Acme.", "Your application is officially in.",
+];
+Deno.test("SLOP-5b-7 denials, pending statuses and a resume sent to the person are no claim; the other completed forms are", () => {
+  for (const r of DENIALS) eq(unbackedClaims(r, []), [], `not a claim: ${r}`);
+  for (const r of MORE) eq(unbackedClaims(r, []).map((c) => c.kind), [KIND], `claim: ${r}`);
+});

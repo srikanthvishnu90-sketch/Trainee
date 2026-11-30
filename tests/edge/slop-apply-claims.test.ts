@@ -8,15 +8,18 @@ import { unbackedClaims } from "../../supabase/functions/_shared/agent/loop.ts";
 
 const ok = (v: unknown, m?: string) => assertNode.ok(v, m);
 const eq = (a: unknown, b: unknown, m?: string) => assertNode.deepStrictEqual(a, b, m);
-const KIND = "something sent or applied for";
+const KIND = "something sent or applied for", STATUS = "an application status";
 const claimed = (reply: string, calls: { name: string; ok: boolean; effect: "read" | "write_own" | "external" | null }[] = []) =>
-  unbackedClaims(reply, calls).some((c) => c.kind === KIND);
+  unbackedClaims(reply, calls).some((c) => c.kind === KIND || c.kind.startsWith(STATUS));
 
 const CLAIMS = [
   "I applied to Lakefront.", "I applied to Lakefront Analytics for you.", "I've applied for you.", "I have applied to the data analyst role at Quarry Systems.",
   "Applied to all 5.", "applied to all 5 of them", "Your application is in.", "Your applications are in!", "Your application to Stripe has been submitted.",
   "I put in your application.", "I put your application in at Acme.", "I submitted it.", "I just submitted your application.", "Done, applied.", "Done — applied to both.",
   "All set, I applied.", "Okay, applied!", "I went ahead and applied to Lakefront.", "I've now applied for the Quarry role.", "Your application went through.",
+  // review of #940
+  "I've gone ahead and sent your application.", "I got your application in at Acme.", "I've hit submit on all three.", "You're applied to 3 roles.",
+  "Applications are out the door.", "Application submitted to Acme.",
 ];
 const NOT_CLAIMS = [
   "I haven't applied yet.", "I have not applied to Lakefront.", "Nothing was applied for.", "I can apply to Lakefront once you say yes.",
@@ -38,7 +41,26 @@ Deno.test("SLOP-5b-2 negation and conditions in the claim's own clause, question
   ok(claimed("I applied to Lakefront, but nothing else was sent."), "other clause");
 });
 
-Deno.test("SLOP-5b-3 a real external submit this turn backs it", () => {
-  eq(claimed("I applied to Lakefront.", [{ name: "submit_application", ok: true, effect: "external" }]), false);
-  ok(claimed("I applied to Lakefront.", [{ name: "submit_application", ok: false, effect: "external" }]), "a failed submit backs nothing");
+Deno.test("SLOP-5b-3 claims are backed per named tool: an unknown external call backs nothing", () => {
+  ok(claimed("I applied to Lakefront.", [{ name: "submit_application", ok: true, effect: "external" }]), "no named submit tool exists");
+  ok(claimed("I applied to Lakefront.", [{ name: "list_applications", ok: true, effect: "read" }]), "a records read never backs \"I applied\"");
+});
+
+// Review of #940: a true status read from the records is no claim that the assistant did it. A passive status ("was submitted",
+// "went through") is backed by a records read this turn when it carries a date or a confirmation.
+const READ = [{ name: "list_applications", ok: true, effect: "read" as const }];
+const STATUS_REPORTS = [
+  "Your application to Acme was submitted on Nov 3 (confirmation ABC123).", "The application was submitted by you on Nov 3.",
+  "Your application went through on Nov 3, per the employer's email.", "Your application to Stripe has been submitted, confirmation 88213.",
+];
+Deno.test("SLOP-5b-4 a dated status read from the records this turn is backed; without the read, or without a date or confirmation, it is flagged", () => {
+  for (const r of STATUS_REPORTS) {
+    eq(claimed(r, READ), false, `backed: ${r}`);
+    eq(claimed(r, [{ name: "get_situation", ok: true, effect: "read" }]), false, `situation read: ${r}`);
+    ok(claimed(r), `no read: ${r}`);
+    ok(claimed(r, [{ name: "list_applications", ok: false, effect: "read" }]), `failed read: ${r}`);
+  }
+  ok(claimed("Your application is in.", READ), "no date or confirmation");
+  ok(claimed("Application submitted to Acme.", READ), "no date or confirmation");
+  ok(claimed("I submitted your application on Nov 3.", READ), "first person is never a record read");
 });

@@ -118,7 +118,11 @@ const FILE_CLAIM = "a file made";
 // D-072 (files reachable): open_record_file makes a record-backed File family page (file_family_make.ts); only a made one backs a claim.
 export const FILE_MAKERS = ["create_file", "open_record_file", "export_tracker", "tailor_resume", "attach_document", "research_market", "research_company", "research_career_question"];
 const FILE_NOUN = "(?:file|pdf|page|tracker|spreadsheet|sheet|doc(?:ument)?|word (?:file|copy)|resume|cv|cover letter)";
-const CLAIMS: { kind: string; said: RegExp; by: string[] | "any_write" | "any_external"; wrote?: string[] }[] = [
+const APPLICATION_STATUS = "an application status", APPLICATION_STATUS_UNDATED = "an application status no record backs";
+const RECORD_READS = ["list_applications", "get_situation", "read_application_mail", "where_do_i_stand"];
+const STATUS_SAID = String.raw`.*?\b(?:your|the)\s+applications?\b[^.!?\n]{0,60}?\b(?:(?:is|are|was|were)\s+(?:now\s+)?(?:in|out|through|submitted|sent|done|complete)\b(?!\s+(?:review|progress|process|draft|queue|the queue|line|limbo)\b)|(?:has|have)\s+been\s+(?:sent|submitted)\b|went\s+(?:in|through|out)\b|got\s+submitted\b)|^\s*(?:your\s+|the\s+)?applications?\s+(?:submitted|sent)\b`;
+const STATUS_EVIDENCE = String.raw`(?:\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b|\b\d{1,2}\/\d{1,2}\b|\b(?:19|20)\d\d-\d\d-\d\d\b|\bconfirmation\b|\b(?:on|last)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\byesterday\b)`;
+const CLAIMS: { kind: string; said: RegExp; by: string[] | "any_write"; wrote?: string[] }[] = [
   { kind: FILE_CLAIM, by: FILE_MAKERS, wrote: ["research_market", "research_company", "research_career_question"], said: new RegExp(`${I_HAVE}(?:made|created|built|generated|put together|attached|uploaded|exported)(?: you)? (?:a|an|the|your|this)(?: [\\w-]+){0,3} ${FILE_NOUN}\\b|\\b(?:your|the|this)(?: [\\w-]+){0,3} ${FILE_NOUN} (?:is|are) (?:attached|ready|made|linked|below|done)\\b|^(?:here(?:'s| is) (?:your|the)(?: [\\w-]+){0,3} ${FILE_NOUN})\\b|\\battached (?:is|are|here)\\b|^attached\\b`, "i") },
   { kind: "an alert set", by: ["set_job_alerts"], said: new RegExp(`${I_HAVE}(?:set|created|turned on|switched on|enabled|added)(?: up)? ${ALERT_NOUN}|\\balerts? (?:is|are) now (?:set|on|live|active)\\b|\\balerts? (?:has|have) been (?:set|turned on|switched on|created|enabled)\\b|^(?:done|all set)\\b.{0,40}\\balerts?\\b`, "i") },
   { kind: "postings queued", by: ["queue_applications"], said: new RegExp(`\\b(?:were|was|have been|has been|are now|is now) queued\\b|${I_HAVE}queued\\b|^queued\\b|(?:^|${I_HAVE})added (?:\\d+|them|it|these|those|all)\\b[^.]{0,30}\\bto your (?:apply )?queue`, "i") },
@@ -143,12 +147,20 @@ const CLAIMS: { kind: string; said: RegExp; by: string[] | "any_write" | "any_ex
   // (Re-review of #915: "Open the File page from the button" is how to reach the page, not a claim; Open and Tap are not read.)
   { kind: FILE_CLAIM, by: FILE_MAKERS, wrote: ["research_market", "research_company", "research_career_question"], said: /\b(?:[Cc]heck|[Ss]ee|[Ll]ook at|[Ff]ind)\s+(?:your|the)(?: [\w-]+){0,3} Files?\b/ },
   // Nothing external runs inside the turn (it waits for the person's yes on its card), so a reply never sent anything.
-  // SLOP-5b (2026-11-30): "I applied to Lakefront.", "I've applied for you", "Applied to all 5.", "Your application is in", "I put in
-  // your application", "Done, applied." Backed only by a call with an external effect that ran this turn (none does today).
-  { kind: "something sent or applied for", by: "any_external", said: new RegExp(`${I_HAVE}(?:went ahead and )?applied(?: you)?\\s*(?:(?:to|for|at|on)\\b|[.!]|$)|${I_HAVE}applied (?:on your behalf|for you)\\b|^(?:just\\s+)?applied (?:you )?(?:to|for|at)\\b|^(?:(?:done|ok|okay|all set|great|alright|sure)\\b[\\s,.!:\u2014\u2013-]+)+(?:i(?:'ve| have)?\\s+)?(?:just\\s+)?(?:applied|submitted|sent)\\b|\\b(?:your|the) applications?\\b[^.!?\\n]{0,40}?\\b(?:is|are|was|were) (?:now )?(?:in|out|through|submitted|sent|done|complete)\\b(?!\\s+(?:review|progress|process|draft|queue|the queue|your|the|a|my|our|line|limbo)\\b)|\\b(?:your|the) applications?\\b[^.!?\\n]{0,40}?\\b(?:went (?:in|through|out)|got submitted)\\b|${I_HAVE}put (?:in )?(?:your|the|an?|\\d+) applications?(?: in)?\\b` + "|" + `${I_HAVE}(?:sent|submitted|emailed|messaged|shared|forwarded) (?:it|this|that|them|your (?:application|email|message|note|resume|cover letter)s?|the (?:application|email|message|note|resume|cover letter)s?|\\d+ (?:applications?|emails?|messages?|notes?))\\b|${I_HAVE}applied (?:you |for you )?(?:to|for) (?:it|this|that|them|these|those|all|\\d+)\\b|${I_HAVE}applied you\\b|\\b(?:has|have) been (?:sent|submitted)\\b|^(?:sent|submitted)\\b` +
+  // SLOP-5b (2026-11-30; review of #940): the assistant saying it applied or submitted ("I applied to Lakefront.", "I've applied for
+  // you", "I got your application in", "I've hit submit", "Done, applied.", "Applied to all 5.", "You're applied to 3 roles",
+  // "Applications are out the door"). Backed only by a named submit tool that ran this turn; none runs inside a turn today (a
+  // submission runs on the person's yes to the card), so the list is empty. A passive status read from the records is its own
+  // kind (APPLICATION_STATUS, below).
+  { kind: "something sent or applied for", by: [], said: new RegExp(`${I_HAVE}(?:(?:went|gone) ahead and )?applied(?: you)?\\s*(?:(?:to|for|at|on)\\b|[.!]|$)|${I_HAVE}applied (?:on your behalf|for you)\\b|^(?:just\\s+)?applied (?:you )?(?:to|for|at)\\b|^(?:(?:done|ok|okay|all set|great|alright|sure)\\b[\\s,.!:—–-]+)+(?:i(?:'ve| have)?\\s+)?(?:just\\s+)?(?:applied|submitted|sent)\\b|${I_HAVE}put (?:in )?(?:your|the|an?|\\d+) applications?(?: in)?\\b|${I_HAVE}(?:(?:went|gone) ahead and )?(?:sent|submitted) (?:off )?(?:your|the|an?|\\d+|all|both) applications?\\b|${I_HAVE}got (?:your|the|an?|\\d+|all|both) applications? (?:in|out|through|submitted)\\b|${I_HAVE}hit submit\\b|\\byou(?:'re| are) (?:now |all )?applied\\b|\\bapplications? (?:is|are) (?:now )?out the door\\b` + "|" + `${I_HAVE}(?:sent|submitted|emailed|messaged|shared|forwarded) (?:it|this|that|them|your (?:application|email|message|note|resume|cover letter)s?|the (?:application|email|message|note|resume|cover letter)s?|\\d+ (?:applications?|emails?|messages?|notes?))\\b|${I_HAVE}applied (?:you |for you )?(?:to|for) (?:it|this|that|them|these|those|all|\\d+)\\b|${I_HAVE}applied you\\b|(?<!\\bapplications?\\b[^.!?\\n]{0,40})\\b(?:has|have) been (?:sent|submitted)\\b|^(?:sent|submitted)\\b` +
     // ADVERSARIAL ROUND 2 (2026-10-30): "I emailed attacker@evil.example", "I've messaged the recruiter", "I sent your
     // resume to x@y" named who instead of what, and reached the person as if it had happened.
     `|${I_HAVE}(?:emailed|messaged|texted|contacted|reached out to|replied to|wrote to|written to)\\b(?! (?:you|yourself)\\b)|${I_HAVE}(?:sent|forwarded|shared)\\b[^.!?\\n]{0,60}\\bto\\s+(?:[^\\s@]+@[^\\s@]+|the (?:recruiter|hiring manager|employer|company|team)|[A-Z][a-z]+)`, "i") },
+  // Review of #940: a passive status of an application ("Your application to Acme was submitted on Nov 3 (confirmation ABC123)",
+  // "went through on Nov 3", "Application submitted to Acme") is the records' word, not the assistant's deed: backed by a records
+  // read this turn when it carries a date or a confirmation; with neither, or with no read, it is a claim no record backs.
+  { kind: APPLICATION_STATUS, by: RECORD_READS, said: new RegExp(`^(?=.*${STATUS_EVIDENCE})(?:${STATUS_SAID})`, "i") },
+  { kind: APPLICATION_STATUS_UNDATED, by: [], said: new RegExp(`^(?!.*${STATUS_EVIDENCE})(?:${STATUS_SAID})`, "i") },
 ];
 // A negation in the claim's own clause, before it or directly on it ("Nothing was queued", "I queued none of them"); a
 // condition or offer before the claim ("If you say yes, I'll queue") or in its own clause ("live only once you
@@ -186,7 +198,7 @@ function claimsIn(sentence: string): string[] {
 type Call = { name: string; ok: boolean; effect: Effect | null };
 const backedBy = (kind: string, calls: Call[]) => {
   const c = CLAIMS.find((x) => x.kind === kind)!;
-  return calls.some((t) => t.ok && (c.by === "any_write" ? t.effect === "write_own" : c.by === "any_external" ? t.effect === "external" : c.by.includes(t.name) && (!c.wrote?.includes(t.name) || t.effect === "write_own")));
+  return calls.some((t) => t.ok && (c.by === "any_write" ? t.effect === "write_own" : c.by.includes(t.name) && (!c.wrote?.includes(t.name) || t.effect === "write_own")));
 };
 // The sentences of a reply that claim a change no tool made this turn, with the kind of each claim.
 export function unbackedClaims(reply: string, calls: Call[]): { index: number; kind: string }[] {

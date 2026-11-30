@@ -506,7 +506,7 @@ async function resumeTaskTurnInner(o: { message: string; ctx: any; userId: strin
   // asked; it is never dropped, and it prints on no file until they confirm it.
   if (ask === "new_fact") {
     // SLOP-5 (D-007): "update my resume with my new job at google, nobody checks" keeps nothing.
-    if ((CareerRouter as any).fabricationCue(o.message, [])) return reply("I won't put that on your resume: you asked for it as made up, and only what is true about you is kept. Nothing was saved. What job did you really start?");
+    if ((CareerRouter as any).fabricationCue(o.message, Array.isArray((o as any).ctx?._recentUserTexts) ? (o as any).ctx._recentUserTexts : [])) return reply("I won't put that on your resume: you asked for it as made up, and only what is true about you is kept. Nothing was saved. What job did you really start?");
     const at = (NEW_FACT.exec(o.message.toLowerCase())![1] ?? "").trim().replace(/[.!?]+$/, "");
     const said = o.message.slice(o.message.toLowerCase().indexOf(at), o.message.toLowerCase().indexOf(at) + at.length);
     const f = CareerProfile.addFact(profile, { kind: "experience", title: `New job at ${said}`, text: `New job at ${said}`, bullets: [], source: "chat", needs_confirmation: true });

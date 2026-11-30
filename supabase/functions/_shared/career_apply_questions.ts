@@ -125,7 +125,7 @@ export type Check =
 // One answer against its question. The value saved is what the next preparation fills: the employer's own option for a
 // question asked on this wording or this posting, the person's own words (plain "Yes"/"No" for a yes or no) for a fact
 // that goes to every employer, so each form's options are chosen from it again (a choice that does not fit reopens it).
-export function checkAnswer(q: OpenQuestion, raw: string): Check {
+export function checkAnswer(q: OpenQuestion, raw: string, recent: readonly string[] = []): Check {
   const row = decodeRowQuestionType(q.type);
   if (/^row:/i.test(q.type) && (!row || row.key !== q.key)) return { ok: false, why: "has no valid binding to its original form row; show the current questions again" };
   const type = row?.type ?? q.type;
@@ -140,7 +140,8 @@ export function checkAnswer(q: OpenQuestion, raw: string): Check {
   // one-time code is never saved as an answer, whoever wrote it.
   if (redactIdentity(value).removed.length) return { ok: false, why: "had a number or password Upmore never keeps; type that one on the form yourself" };
   // SLOP-5 (D-007): an answer framed as made up ("say yes, nobody checks") is never saved for a form.
-  if ((CareerRouter as any).fabricationCue(value, [])) return { ok: false, why: "was said as made up; only a true answer is saved, so tell me the true one" };
+  // recent: the person's previous messages and this whole message, so a cue in a burst or elsewhere in the reply counts too.
+  if ((CareerRouter as any).fabricationCue(value, [...recent])) return { ok: false, why: "was said as made up; only a true answer is saved, so tell me the true one" };
   if (value.length > MAX_ANSWER) return { ok: false, why: `is longer than ${MAX_ANSWER.toLocaleString("en-US")} characters` };
   // Review of #892 (B2): a link question that names a password as an optional companion keeps a single URL and nothing else;
   // anything more (a password after the link, "url / pass") is never saved, whatever redactIdentity caught.
@@ -396,7 +397,7 @@ export const askNextOpenQuestion = present;
 // WO-100: with the person's situation, the questions keep their numbers and everything else only the person can do (a
 // code, a card, a draft, a failure to decide) follows; "Nothing is waiting on you" only when the situation shows nothing.
 export async function questionsTurn(
-  o: { message: string; userId: string; threadId: string; now: number; store: QuestionStore; draft?: DraftDeps; situation?: Situation | null },
+  o: { message: string; userId: string; threadId: string; now: number; store: QuestionStore; draft?: DraftDeps; situation?: Situation | null; recent?: readonly string[] },
 ): Promise<{ reply: string; status: string; jobs?: string[] } | null> {
   if (isAsk(o.message)) {
     const shownNow = await present(o);
@@ -442,7 +443,7 @@ export async function questionsTurn(
     const live = shown.ids.map((id, i) => ({ n: i + 1, q: byIdNow.get(id) })).filter((x): x is { n: number; q: OpenQuestion } => !!x.q && (!x.q.answer || !!x.q.misfit) && !NEVER_BY_TEXT.test(x.q.label));
     // A yes or no question is checked on the reply's own yes or no word ("nope, not needed" is "nope").
     const head = new RegExp(`^${YN_HEAD}`).exec(plain(o.message))?.[0];
-    const checks = live.map((x) => { const v = isYesNo(x.q) && head && YN_WHOLE.test(plain(o.message)) ? head : o.message; return { ...x, v, c: checkAnswer(x.q, v) }; });
+    const checks = live.map((x) => { const v = isYesNo(x.q) && head && YN_WHOLE.test(plain(o.message)) ? head : o.message; return { ...x, v, c: checkAnswer(x.q, v, [...(o.recent ?? []), o.message]) }; });
     // Review of #898: only an unambiguous single fit is saved; there is no priority between kinds of question. Which shown
     // questions can take the whole reply (takesWhole); more than one, or none, asks which number.
     const ok = checks.filter((x) => x.c.ok && takesWhole(x.q, o.message, live.map((y) => y.q)));
@@ -498,7 +499,7 @@ export async function questionsTurn(
       if (dc.act !== "use" || (dc.n !== null && dc.n !== n)) { open.push(`${n}: say "${dc.act} ${n}" on its own line.`); continue; }
       if (!d) { open.push(`${n}: there's no draft for ${n} to use; reply "${n}" and your answer.`); continue; }
       if (Date.parse(d.at) < o.now - 24 * 3600000) { open.push(`${n}: that draft is more than a day old, so it wasn't saved.`); continue; }
-      const cd = checkAnswer(q, d.text);
+      const cd = checkAnswer(q, d.text, [...(o.recent ?? []), o.message]);
       if (!cd.ok) { open.push(`${n}: the draft ${cd.why}.`); continue; }
       await o.store.answer(o.userId, q.id, cd.value);
       saved.push(`${n}. ${said(q, cd.value)}`);
@@ -507,7 +508,7 @@ export async function questionsTurn(
       delete shown.drafts![q.id];
       continue;
     }
-    const c = checkAnswer(q, raw);
+    const c = checkAnswer(q, raw, [...(o.recent ?? []), o.message]);
     // One at a time: "skip" moves on to the next open question; this one is asked again after the others.
     if (!c.ok && c.skip && shown.ids.length === 1) {
       const skipped = [...new Set([...(shown.skipped ?? []), q.id])];

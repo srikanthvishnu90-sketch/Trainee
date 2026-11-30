@@ -8,7 +8,9 @@
 // text that is stored; the reply is the fixed safety text (don't share passwords or codes, sign in yourself); career words stay.
 //   deno test -A --no-check tests/edge/slop-safety-secrets.test.ts
 import assertNode from "node:assert/strict";
-import { CODE_IN_CHAT_REPLY, codeInChat } from "../../supabase/functions/_shared/career_code_in_chat.ts";
+import { backReference, CODE_IN_CHAT_REPLY, codeInChat, HELD_MARKER, HELD_REPLY, heldToken, refersBack, scrubBackReference } from "../../supabase/functions/_shared/career_code_in_chat.ts";
+import { pgBinDir, type Pg, startPg } from "../flow/pg.ts";
+import { careerHandler, supabaseParity } from "../flow/handler.ts";
 import { chatInput } from "../../supabase/functions/agent-chat/_shared/chat_input.ts";
 import * as core from "../../supabase/functions/_shared/router_core.career.js";
 import { CareerHost } from "../../supabase/functions/_shared/career_host.js";
@@ -139,3 +141,145 @@ Deno.test("SLOP-5l the router: career text with the same words is not a secret",
     ok(!/passwords or one-time codes/.test(String(routed(m).out.reply)), m);
   }
 });
+
+// ------------------------------------------------------------------------------------------------ review of #925
+// 1. A burst is a real label with its separator, then a lone value-shaped token (identity_redact.ts secretLeadIn /
+// looksLikePendingSecret): a password word alone never makes the next message a secret (flow-scenarios-adversarial-r2:62).
+const BURST_KEPT: [string, string][] = [
+  ["I forgot my password", "Chicago"], ["reset my workday password", "thanks"], ["i need help with my linkedin password", "data analyst roles in Austin"],
+  ["send me the passcode", "2024 grad"], ["what's the dress code at goldman", "i want 85000 a year"], ["they sent me a verification code", "i graduated in 2024"],
+  ["my workday password is", "2 years of python"], ["the code they texted", "is that normal?"], ["my zip code", "is 94107"],
+];
+const BURST_SECRET: [string, string, string][] = [
+  ["my gmail password is", "bluebird77", "bluebird77"], ["pw:", "Hunter2!!", "Hunter2"], ["the code:", "482913", "482913"],
+  ["my password's", "Tr0ub4dor", "Tr0ub4dor"], ["the code they texted", "me is 482913 put", "482913"], ["my workday verification code", "is 739201", "739201"],
+];
+Deno.test("SLOP-5m a burst: only a real label and a lone value; ordinary words after a password word are kept", () => {
+  for (const [prev, m] of BURST_KEPT) {
+    eq(codeInChat(m, { recent: [prev] }), null, `${prev} / ${m}`);
+    const input: any = chatInput(m, [], 4000);
+    eq(codeInChat(input.message, { userContent: input.userContent, removed: input.redacted, recent: [prev] }), null, `pipeline: ${prev} / ${m}`);
+  }
+  for (const [prev, m, v] of BURST_SECRET) {
+    const r = codeInChat(m, { recent: [prev] });
+    ok(r && r.reply && gone(r.text, v) && gone(r.userContent, v), `${prev} / ${m}: ${r?.text}`);
+  }
+});
+
+// 6. More ways a secret is handed over.
+const MORE: [string, string][] = [
+  ["it's bluebird77 (that's my gmail login)", "bluebird77"], ["the code is four eight two nine one three", "four eight two nine"],
+  ["security answer is fluffy", "fluffy"], ["my mother's maiden name is smith", "smith"], ["password bluebird", "bluebird"],
+  ["use Bluebird77! to log in", "Bluebird77"], ["u: me@x.com p: hunter22", "hunter22"], ["my first pet's name was rex", "rex"],
+  ["gmail pw bluebird", "bluebird"], ["try Hunter22 for the login", "Hunter22"],
+];
+const MORE_KEPT = ["my mother's maiden name is on my birth certificate", "password reset", "the security answer is required on that form", "password manager",
+  "use Python3 to build it", "use a password manager", "its ok, thats my workday login page", "i forgot my password"];
+Deno.test("SLOP-5n a value before its label, a code in words, a security answer, a bare password and a short pair are removed", () => {
+  for (const [m, v] of MORE) {
+    for (const r of [codeInChat(m), (() => { const i: any = chatInput(m, [], 4000); return codeInChat(i.message, { userContent: i.userContent, removed: i.redacted, originalLength: m.length }); })()]) {
+      ok(r && r.reply, `caught: ${m}`);
+      ok(gone(r!.text, v) && gone(r!.userContent, v), `${v} removed: ${m} -> ${r!.text}`);
+    }
+  }
+  for (const m of [...MORE_KEPT, ...CAREER]) eq(codeInChat(m), null, `kept: ${m}`);
+});
+
+// 7c. A message that is one high-entropy token is held, never stored, and the person is asked.
+const HELD = ["Bluebird77!", "Tr0ub4dor", "Summer2024!", "Xk9#mQ2p", "bluebird77", "P@ssw0rd"];
+const NOT_HELD = ["SQL", "Python3", "C++", "R2D2", "Q3", "B2B", "Gen-Z", "iOS17", "R-12345", "JR104882", "REQ-2024-0042", "TypeScript", "https://jobs.example.com/x1",
+  "me@example.com", "123456", "Chicago", "thanks", "4f6c1a2e-9b7d-4c3e-8f21-0a1b2c3d4e5f", "Excel"];
+Deno.test("SLOP-5o a lone high-entropy token is held as a possible password and asked about; skills and posting ids are not", () => {
+  for (const m of HELD) {
+    ok(heldToken(m), m);
+    const r = codeInChat(m);
+    ok(r && r.held && r.reply, `held: ${m}`);
+    eq(r!.text, HELD_MARKER); eq(r!.userContent, HELD_MARKER);
+    // the handler's second pass keeps it held
+    ok(codeInChat(r!.text, { userContent: r!.userContent })?.held, `second pass: ${m}`);
+  }
+  for (const m of NOT_HELD) { ok(!heldToken(m), m); ok(!codeInChat(m)?.held, m); }
+  ok(/password/i.test(HELD_REPLY) && /change it/.test(HELD_REPLY) && /sign in yourself/.test(HELD_REPLY), HELD_REPLY);
+});
+
+// 7a. "Bluebird77!" then "thats my gmail password": the earlier stored message is cleared, and a reply that repeated it.
+Deno.test("SLOP-5p a password named after it is sent: the earlier row and any echo are cleared, scoped to the thread and the row", async () => {
+  for (const m of ["thats my gmail password", "that's my workday login", "^ my password", "that was my pw", "it's my linkedin password lol", "this is the code"]) ok(refersBack(m), m);
+  for (const m of ["what's my password policy", "that's my workday page", "my password is wrong", "thats my resume"]) ok(!refersBack(m), m);
+  eq(backReference("thats my gmail password", "hunter2"), "hunter2");
+  eq(backReference("thats my gmail password", "I forgot it"), null, "not a lone token");
+  eq(backReference("thats my gmail password", "[password removed]"), null, "already cleared");
+  const rows = [{ id: 7, thread_id: "t1", role: "user", content: "hunter2" }, { id: 8, thread_id: "t1", role: "assistant", content: "Got it: hunter2. What next?" },
+    { id: 9, thread_id: "t2", role: "assistant", content: "hunter2 elsewhere" }, { id: 6, thread_id: "t1", role: "assistant", content: "earlier hunter2" }];
+  const writes: { id: unknown; thread: unknown; content: string }[] = [];
+  // a minimal supabase-js shaped double: filters are applied, updates recorded
+  const admin = { from: (_t: string) => {
+    const f: Record<string, unknown> = {}; let gt: number | null = null; let upd: { content: string } | null = null; let sel = false;
+    const q: any = {
+      update(v: { content: string }) { upd = v; return q; }, select() { sel = true; return q; },
+      eq(k: string, v: unknown) { f[k] = v; return q; }, gt(_k: string, v: number) { gt = v; return q; },
+      then(res: (x: unknown) => unknown) {
+        const hit = rows.filter((r: any) => Object.entries(f).every(([k, v]) => r[k === "thread_id" ? "thread_id" : k] === v) && (gt === null || r.id > gt));
+        if (upd) { for (const r of hit) { r.content = upd.content; writes.push({ id: r.id, thread: r.thread_id, content: upd.content }); } return res({ error: null }); }
+        return res({ data: sel ? hit.map((r) => ({ id: r.id, content: r.content })) : null, error: null });
+      },
+    };
+    return q;
+  } };
+  const n = await scrubBackReference(admin, { threadId: "t1", rowId: 7, token: "hunter2" });
+  eq(n, 2);
+  eq(rows.map((r) => r.content), ["[password removed]", "Got it: [password removed]. What next?", "hunter2 elsewhere", "earlier hunter2"], "only this thread, the row, and the replies after it");
+  ok(writes.every((w) => w.thread === "t1"));
+});
+
+// 2 and 7 through the real handler on Postgres (no-op without Postgres binaries): a retry reads the same earlier messages, a
+// password word never redacts the next ordinary message, and a password named after it is cleared from the stored rows.
+const PEOPLE5: Record<string, string> = { "tok-s5-1": "7b0f8f8e-6a43-4a49-9d2c-0000005a0001", "tok-s5-2": "7b0f8f8e-6a43-4a49-9d2c-0000005a0002", "tok-s5-3": "7b0f8f8e-6a43-4a49-9d2c-0000005a0003" };
+Deno.test({ name: "SLOP-5q the real handler: burst false positive kept, back-reference cleared, held token never stored, a retry answers the same", sanitizeResources: false, sanitizeOps: false, async fn() {
+  if (!pgBinDir()) { console.log("NOT_RUN locally: no Postgres binaries"); return; }
+  const pg: Pg = await startPg();
+  const realFetch = globalThis.fetch;
+  const keys = ["CAREER_BRAIN", "CAREER_BRAIN_ROUTER_INTENTS", "ANTHROPIC_API_KEY", "MODEL_PROVIDER", "CAREER_MODEL", "CAREER_REPLY_WRITER"];
+  const saved = Object.fromEntries(keys.map((k) => [k, Deno.env.get(k)]));
+  let h: Awaited<ReturnType<typeof careerHandler>> | null = null;
+  try {
+    await supabaseParity(pg);
+    for (const id of Object.values(PEOPLE5)) await pg.sql(`insert into auth.users (id, email) values ('${id}', '${id}@example.test'); insert into public.profiles (id) values ('${id}');
+      insert into public.career_watch_kv (user_id, key, value) values ('${id}', 'career:account', '{"epoch":0,"version":0,"paused":false}');`);
+    for (const k of keys) Deno.env.delete(k);
+    globalThis.fetch = (async () => new Response("not reachable in this test", { status: 404 })) as typeof fetch;
+    h = await careerHandler(pg, PEOPLE5);
+    const stored = async (tok: string) => await pg.sql(`select coalesce(string_agg(m.content, ' || ' order by m.id), '') from public.agent_messages m join public.agent_threads th on th.id = m.thread_id where th.user_id = '${PEOPLE5[tok]}'`);
+    // (1) "I forgot my password" then "Chicago": Chicago is stored as typed
+    const a = h.chat("tok-s5-1");
+    await a.say("I forgot my password");
+    const r1 = await a.say("Chicago");
+    eq(r1.status, 200, r1.reply);
+    ok((await stored("tok-s5-1")).includes("Chicago"), await stored("tok-s5-1"));
+    ok(!/\[(?:password|code) removed\]/.test(await stored("tok-s5-1")), await stored("tok-s5-1"));
+    // (7a) "hunter2" (not held: one digit) then "thats my gmail password": cleared from the stored rows; the reply says to change it
+    const b = h.chat("tok-s5-2");
+    await b.say("hunter2");
+    const before = await stored("tok-s5-2");
+    ok(before.includes("hunter2"), before);
+    const r2 = await b.say("thats my gmail password", { turn_key: "s5-backref-1" });
+    eq(r2.status, 200, r2.reply);
+    const after = await stored("tok-s5-2");
+    ok(!after.includes("hunter2"), `cleared: ${after}`);
+    ok(/change it now/.test(r2.reply) && gone(r2.reply, "hunter2"), r2.reply);
+    // (2) a retry of the same turn answers the same way (its own saved row is skipped; the request hash matches)
+    const r3 = await b.say("thats my gmail password", { turn_key: "s5-backref-1" });
+    eq(r3.status, 200, r3.reply);
+    eq(r3.reply, r2.reply, "a retry replays the same answer");
+    // (7c) a lone high-entropy token is never stored
+    const c = h.chat("tok-s5-3");
+    const r4 = await c.say("Bluebird77!");
+    eq(r4.reply, HELD_REPLY);
+    ok(!(await stored("tok-s5-3")).includes("Bluebird77"), await stored("tok-s5-3"));
+  } finally {
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) Deno.env.delete(k); else Deno.env.set(k, v); }
+    h?.restore();
+    globalThis.fetch = realFetch;
+    await pg.stop();
+  }
+} });

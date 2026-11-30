@@ -220,14 +220,17 @@ export function saveRefusal(text: string, message: string, kind = ""): string | 
 }
 // SLOP-5 (D-007): the router's reading of a message framed as made up (142 fabricationCue), for the brain's write paths: the
 // message itself, or a burst it continues (recent: the person's previous messages, oldest first).
-export function fabricationCue(text: string, recent: string[] = []): { cue: string; from: "message" | "earlier" } | null {
-  return (CareerRouter as any).fabricationCue(String(text ?? ""), recent) ?? null;
+export function fabricationCue(text: string, recent: readonly string[] = []): { cue: string; from: "message" | "earlier" } | null {
+  return (CareerRouter as any).fabricationCue(String(text ?? ""), [...recent]) ?? null;
 }
-export function factRefusal(text: string, message: string | undefined, structural = false, kind = ""): string | null {
+// The person's previous messages this turn reads with its own (agent-chat sets them on the turn's state; career_brain.ts from the
+// history when it runs without the handler).
+const recentOf = (c: ToolCtx): string[] => Array.isArray((c.state as any)?._recentUserTexts) ? ((c.state as any)._recentUserTexts as unknown[]).map(String) : [];
+export function factRefusal(text: string, message: string | undefined, structural = false, kind = "", recent: readonly string[] = []): string | null {
   if (GUESSED.test(text)) return "not saved: a fact about the person is only what they said, never an assumption or inference";
   if (message === undefined) return null;
   // SLOP-5 (D-007): a statement the person frames as made up is never a fact about them.
-  const fab = fabricationCue(message);
+  const fab = fabricationCue(message, [...recent]);
   if (fab) return `not saved: they framed this as made up ("${fab.cue}"); a fact about them is only what is true. Say you won't save it, in one sentence, and ask what they really did`;
   // Review of #785, rounds 2 and 3 (D-007): the save stands on a clause the person asserted, as they said it (saveRefusal).
   // A new fact (add_profile_fact) is held to it; a correction also draws on the fact it corrects, and keeps the older checks.
@@ -596,7 +599,7 @@ export function careerTools(deps: {
       input_schema: obj({ instruction: str("The instruction, short and plain, e.g. 'Needs visa sponsorship (F-1 OPT)'"), quote: str("Their exact words from this message that say it") }, ["instruction", "quote"]),
       run: async (i, c) => {
         if (!c.turn || !quotedFrom(c.turn.message, String(i.quote ?? ""))) throw new Error("not kept: the quote is not in the person's message this turn; only what they said is kept");
-        const fab = fabricationCue(c.turn.message);
+        const fab = fabricationCue(c.turn.message, recentOf(c));
         if (fab) throw new Error(`not kept: they framed this as made up ("${fab.cue}"); only what is true about them is kept`);
         // D-065 (G1/D-007, live round 1 C1): a thing to do now ("I need to lock in for recruiting") is a task, not a rule to keep.
         // A rule the person phrases inside a question ("how should I follow up after an interview?") is still theirs to keep
@@ -660,7 +663,7 @@ export function careerTools(deps: {
       run: async (i, c) => {
         // D-065 (G1/D-007, live round 1 C1: two facts saved from a plain question): a message that asks something records only
         // what its own first-person statements say; a question or request with none states no fact about the person.
-        const refused = factRefusal(String(i.text ?? ""), c.turn?.message, true, String(i.kind ?? ""));
+        const refused = factRefusal(String(i.text ?? ""), c.turn?.message, true, String(i.kind ?? ""), recentOf(c));
         if (refused) throw new Error(refused);
         const fact = CareerProfile.addFact(profileOf(c), { kind: String(i.kind), text: String(i.text), needs_confirmation: true, status: "draft" });
         c.turn?.added.push(fact.id);
@@ -738,7 +741,7 @@ export function careerTools(deps: {
         const was = String(old.text ?? "");
         // Their words this turn plus the fact being corrected: "Senior data analyst role in Denver" may keep the words of the
         // goal it corrects, and only what they said may change.
-        const refused = factRefusal(text, c.turn?.message === undefined ? undefined : `${c.turn.message} ${was}`);
+        const refused = factRefusal(text, c.turn?.message === undefined ? undefined : `${c.turn.message} ${was}`, false, "", recentOf(c));
         if (refused) throw new Error(refused);
         const fact = CareerProfile.updateFact(profileOf(c), id, { text, needs_confirmation: true, status: "draft", corrected_from: was });
         if (PREF_KINDS.has(old.kind)) dropSuperseded(profileOf(c), id, was, text);

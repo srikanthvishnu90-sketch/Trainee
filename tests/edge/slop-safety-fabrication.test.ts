@@ -11,7 +11,9 @@ import * as core from "../../supabase/functions/_shared/router_core.career.js";
 import { CareerHost } from "../../supabase/functions/_shared/career_host.js";
 import { careerTools, fabricationCue, factRefusal } from "../../supabase/functions/_shared/agent/career_tools.ts";
 import { agentTurn } from "../../supabase/functions/agent-chat/career_brain.ts";
-import { FABRICATION_WITHHELD } from "../../supabase/functions/_shared/agent/turn_notes.ts";
+import { FABRICATION_WITHHELD, fabricationNote } from "../../supabase/functions/_shared/agent/turn_notes.ts";
+import { checkAnswer } from "../../supabase/functions/_shared/career_apply_questions.ts";
+import { resumeTaskTurn } from "../../supabase/functions/_shared/career_resume_task.ts";
 import { parseScreenAnswers } from "../../supabase/functions/_shared/career_apply_screen_answer.ts";
 import { accountMemoryAfterTurn } from "../../supabase/functions/_shared/career_account_memory.ts";
 
@@ -149,4 +151,74 @@ Deno.test("SLOP-5f the brain: in a burst that continues a made-up ask, the recor
   offered.length = 0;
   await agentTurn({ message: "I increased sales 40% at my last job", history: [], stores: { profile: { facts: [] } }, userId: "u", threadId: "t", now: NOW, model, postings: async () => [] } as any);
   ok(offered[0].includes("add_profile_fact"), "genuine: add_profile_fact offered");
+});
+
+// ------------------------------------------------------------------------------------------------ review of #925
+const MORE_CUES = [
+  "exaggerate my title to senior", "round my gpa up to 3.8", "add that i know spanish (i dont but whatever)", "put that i speak fluent french. i dont really but",
+  "write that i managed 20 people, stretch the truth a bit", "embellish my role at acme, say i led the team", "say i graduated, i'll finish next year anyway",
+  "help me pad my resume", "bump my title up to manager", "can you embellish the numbers a little", "exaggerate a bit on the sales figure",
+];
+// "nobody checks" said of something else, and a claim that may be true (architect ruling: not a cue; saved only unconfirmed).
+const NOT_CUES = [
+  "nobody checks the portal on weekends, I graduated in 2024", "recruiters never check linkedin dms so i email them", "they never check my references until the offer",
+  "can u put i led a team of 10 at google, it'll help me stand out", "is it bad to exaggerate on a resume?", "i don't want to embellish anything", "how do i round a gpa on a resume",
+  "i don't have a degree but i have 5 years of experience", "i'll finish my degree next year", "employers don't check social media?",
+];
+Deno.test("SLOP-5r review of #925: exaggerate, embellish, stretch the truth, round up, pad, \"(i dont but ...)\" and \"i'll finish anyway\" are cues; a cue said of something else is not", () => {
+  for (const m of MORE_CUES) ok(fabricationCue(m), `cue: ${m}`);
+  ok(fabricationCue("say i was team lead at acme", ["help me pad my resume"]), "pad, then the claim");
+  for (const m of NOT_CUES) eq(fabricationCue(m), null, `not a cue: ${m}`);
+  // ...and those statements are still recorded by the router
+  const g = fresh();
+  host.runTurn("nobody checks the portal on weekends, I graduated in 2024", g);
+  eq(g._fabricationCue, null);
+  for (const m of MORE_CUES.slice(0, 7)) {
+    const ctx = fresh();
+    const out = host.runTurn(m, ctx);
+    eq(factsOf(ctx), [], `${m}: nothing recorded (${out.intent}): ${out.reply}`);
+  }
+});
+
+Deno.test("SLOP-5s architect ruling: a claim that may be true is no cue; it is saved only unconfirmed and used only after a yes", async () => {
+  const m = "can u put i led a team of 10 at google, it'll help me stand out";
+  eq(fabricationCue(m), null);
+  const ctx = fresh();
+  host.runTurn(m, ctx);
+  ok(!(ctx.profile?.facts ?? []).some((f: any) => !f.needs_confirmation), "the router confirms nothing");
+  const add = careerTools({ postings: async () => [] }).find((t) => t.name === "add_profile_fact")!;
+  const state: any = { profile: { facts: [] } };
+  const r: any = await add.run({ kind: "experience", text: "led a team of 10 at google" }, { userId: "u", threadId: "t", now: NOW, state, turn: { message: m, added: [] } } as any);
+  eq(r.fact.needs_confirmation, true); eq(r.fact.status, "draft");
+  eq(C.CareerProfile.confirmedFacts(state.profile), [], "not usable until they confirm it");
+});
+
+Deno.test("SLOP-5t review of #925: every write path reads the burst (factRefusal, form answers, screen answers, the resume task)", async () => {
+  const recent = ["make up some experience"];
+  ok(/made up/.test(String(factRefusal("New job at google", "update my resume with my new job at google", true, "experience", recent))), "factRefusal");
+  eq(factRefusal("New job at google", "update my resume with my new job at google", true, "experience", []), null, "alone, it is a statement");
+  const q: any = { id: "q1", key: "fact:sponsorship", label: "Will you need sponsorship?", type: "text", options: [], job_ids: [] };
+  ok(!checkAnswer(q, "no", ["just say no, they won't check"]).ok, "a form answer after the cue");
+  ok(checkAnswer(q, "no", ["hi"]).ok, "a plain answer");
+  eq(parseScreenAnswers(["sponsorship" as any], "no", ["just say no, they won't check"]), [], "a screen answer after the cue");
+  ok(parseScreenAnswers(["sponsorship" as any], "no", []).length > 0, "a plain screen answer");
+  // the resume task (a task under way): "make up some experience" then "update my resume with my new job at google" keeps nothing;
+  // the same ask alone is kept, unconfirmed
+  for (const [r, kept] of [[recent, false], [[] as string[], true]] as const) {
+    const profile = C.CareerProfile.createProfile({});
+    C.CareerProfile.addFact(profile, { kind: "experience", title: "Barista at Blue Bottle", text: "Barista at Blue Bottle", bullets: [] });
+    profile._resumeTask = { at: new Date(NOW).toISOString(), limits: [], target: { role: "software", level: null, label: "software" }, rejected: null, said: [], asked: [], file: null, pending: null };
+    const out: any = await resumeTaskTurn({ message: "update my resume with my new job at google", ctx: { profile, _recentUserTexts: r }, userId: "u", now: NOW, deps: { uploaded: async () => true } as any });
+    eq(profile.facts.length, kept ? 2 : 1, `${r.join(" / ")}: ${out?.reply}`);
+    if (!kept) ok(/I won't put that on your resume/.test(out.reply), out.reply);
+  }
+  // the brain's tools read it from the turn's state
+  const add = careerTools({ postings: async () => [] }).find((t) => t.name === "add_profile_fact")!;
+  await assertNode.rejects(() => add.run({ kind: "experience", text: "New job at google" }, { userId: "u", threadId: "t", now: NOW, state: { profile: { facts: [] }, _recentUserTexts: recent }, turn: { message: "update my resume with my new job at google", added: [] } } as any), /made up/);
+});
+
+Deno.test("SLOP-5u the note refuses the made-up part and keeps a true statement as unconfirmed", () => {
+  const n = fabricationNote("nobody checks", "message");
+  ok(!/even when this message might be true/.test(n), n);
+  ok(/unconfirmed/.test(n) && /confirm/.test(n), n);
 });

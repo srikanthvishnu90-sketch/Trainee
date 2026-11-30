@@ -217,7 +217,10 @@ export async function agentTurn(o: {
   const restoreFact = o.restoreAsk && !hypo ? ((o.stores as any)?.profile?.facts ?? []).find((f: any) => f?.id === o.restoreAsk!.fact_id && f.withdrawn_by_owner) : null;
   const restoreAnswer = restoreFact ? plainAnswer(o.message) : null;
   // SLOP-5 (D-007): a message framed as made up, by itself or as the burst it continues (the person's last messages), saves nothing.
-  const fab = fabricationCue(o.message, (o.history ?? []).filter((m) => m?.role === "user").slice(-3).map((m) => String(m.content ?? "")));
+  const recentSaid = (o.history ?? []).filter((m) => m?.role === "user").slice(-3).map((m) => String(m.content ?? ""));
+  const fab = fabricationCue(o.message, recentSaid);
+  // The record tools read the same burst (career_tools.ts recentOf); agent-chat has set it already from the stored rows.
+  if (o.stores && !Array.isArray((o.stores as any)._recentUserTexts)) (o.stores as any)._recentUserTexts = recentSaid;
   const turnNotes = [fab ? fabricationNote(fab.cue, fab.from) : "", restoreAnswer ? restoreAnswerNote(restoreAnswer, String(restoreFact.id), String(restoreFact.text || restoreFact.title)) : "", stale.length ? staleFactNote(stale.map((f) => String(f.title || f.text))) : "", maybe.length ? factCorrectionNote(maybe.map((f) => String(f.title || f.text))) : "", practiceAnswer ? practiceAnswerNote() : "", hypo ? hypotheticalNote(hypo) : "", roast ? roastNote(roast) : "", meant.length ? postingNote(meant) : "", boundary ? boundaryNote(boundary) : "",
     correction ? correctionNote(correction) : "", typeof o.whileWorking === "string" ? whileWorkingNote(o.whileWorking) : severalAsks(o.message) ? multiAskNote() : "",
     draftAsk ? draftNote(draftLength.aim) : "", planSearch ? planSearchNote() : "", parts.length ? partsNote(parts) : "", capacity ? capacityNote() : "", historyAsk ? historyNote() : "", shownPay.length ? shownPayNote(shownPay) : "", lengthNote(replyLength(o.message, o.history, { restoreAnswer }))].filter(Boolean);

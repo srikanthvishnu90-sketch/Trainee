@@ -11,7 +11,7 @@
 // zip, promo, error or course code. While an employer's emailed code is waiting (WO-100 codePending), the situation turn
 // answers instead (it knows which application waits on it); the code itself is still removed (chat_input.ts).
 
-import { normalizeChatText, redactIdentity } from "./identity_redact.ts";
+import { looksLikePendingSecret, normalizeChatText, redactIdentity, secretLeadIn } from "./identity_redact.ts";
 export const CODE_IN_CHAT_INTENT = "career_code_in_chat";
 // Fixed safety text (ARCHITECTURE §3.1: safety text is code's).
 // MIRROR-1000: the answer comes first: a code or password in chat is never used, and Trainee never signs in for the person.
@@ -21,7 +21,7 @@ export const CODE_IN_CHAT_REPLY = "I won't use a code or password sent in chat, 
 
 // reply: true when the fixed safety text answers the turn; false for a long pasted document, which keeps its own turn (its
 // token is removed all the same).
-export type CodeInChat = { text: string; userContent: string; removed: ("code" | "password")[]; reply: boolean };
+export type CodeInChat = { text: string; userContent: string; removed: ("code" | "password")[]; reply: boolean; held?: boolean };
 
 // A message longer than this is a pasted document (a resume, a posting): its own turn (the resume read) answers it instead
 // of the safety text. Only the REPLY is limited by this: a code-shaped token next to a code word is removed from a message of
@@ -186,30 +186,78 @@ function scanSecrets(msg: string, codePending?: boolean): { text: string; values
   if (codes.values.length) removed.add("code");
   return { text: codes.text, values: codes.values, removed };
 }
-// SLOP-5: a secret split over a burst ("the code they texted" then "me is 482913 put"): the last words of the person's previous
-// message (already free of secrets) are read with this one, and whatever the joined text loses inside this message is removed
-// from it. Only the tail of that message is read, so a code word said long before never reaches a later number.
-const BURST_TAIL = 80;
-function burstScan(msg: string, prev: string, codePending?: boolean): { text: string; removed: Set<"code" | "password"> } | null {
-  const tail = scanSecrets(String(prev ?? "").trim().slice(-BURST_TAIL), codePending).text;
-  if (!tail.trim() || !msg.trim()) return null;
-  const off = tail.length + 1, joined = `${tail} ${msg}`, out = scanSecrets(joined, codePending);
-  if (out.text === joined) return null;
-  let d = 0;
-  while (d < joined.length && d < out.text.length && joined[d] === out.text[d]) d++;
-  let e = 0;
-  while (e < joined.length - d && e < out.text.length - d && joined[joined.length - 1 - e] === out.text[out.text.length - 1 - e]) e++;
-  // What changed lies wholly in the earlier message: nothing in this one to remove.
-  if (joined.length - e <= off) return null;
-  const kind = [...out.removed][0] ?? "code";
-  const head = d >= off ? msg.slice(0, d - off) + out.text.slice(d, out.text.length - e) : `[${kind} removed]`;
-  return { text: head + msg.slice(Math.max(0, joined.length - e - off)), removed: out.removed };
+// SLOP-5: a secret split over a burst. Only identity_redact.ts's own split rule (review of #925: a password word alone, as in "I
+// forgot my password" then "Chicago", is no label): the previous message ends on a real label with its separator ("my gmail
+// password is", "pw:", "the code:", secretLeadIn) and this message is a lone value-shaped token (looksLikePendingSecret). Also,
+// for a code only: the label's own "is" opening this message ("the code they texted" then "me is 482913 put"), with 4 to 8
+// digits after it: never a word.
+function burstSecret(msg: string, prev: string): { text: string; removed: Set<"code" | "password"> } | null {
+  const p = String(prev ?? "").trim(), m = String(msg ?? "").trim();
+  if (!p || !m) return null;
+  const lead = secretLeadIn(p);
+  if (lead && looksLikePendingSecret(m, lead)) return { text: `[${lead} removed]`, removed: new Set([lead]) };
+  const split = /^((?:me\s+)?(?:is|was|=|:)\s*)(\d{4,8})\b(?![\d.,/%]|\s*(?:k\b|%|years?|yrs?|dollars?|usd|bucks|a\s+year|per\b|\/))/i.exec(msg);
+  if (split && secretLeadIn(`${p} is`) === "code") return { text: msg.replace(split[0], `${split[1]}[code removed]`), removed: new Set(["code"]) };
+  return null;
+}
+
+// SLOP-5 (review of #925, item 7c): a message that is one high-entropy token ("Bluebird77!", "Tr0ub4dor") may be a password sent
+// alone, with nothing to say so. It is held, never stored as typed, and the person is asked. Letters with a symbol, or five
+// letters with two digits, or a mixed run (letters and digits switching three times), at 6 to 64 characters with no spaces.
+// Never a link, an email, a number, a posting or requisition id ("R-12345", "JR104882", a UUID) or a skill or term ("SQL",
+// "Python3", "C++", "R2D2", "Q3", "B2B", "Gen-Z", "iOS17").
+export const HELD_MARKER = "[possible password held]";
+export const HELD_REPLY = "Was that a password? I didn't keep it: please don't share passwords or one-time codes in chat, with me or anyone, and if it was one, change it. " +
+  "You sign in yourself, on the site's own page. If it was something else, like a posting ID or a skill, say it again with a few words around it.";
+export function heldToken(message: string): boolean {
+  const t = String(message ?? "").trim();
+  if (t.length < 6 || t.length > 64 || /\s/.test(t) || !/[A-Za-z]/.test(t)) return false;
+  if (/^(?:https?:\/\/|www\.)/i.test(t) || /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(t) || /^[\w-]+(?:\.[\w-]+)+\/\S*$|^[a-z0-9-]+\.(?:com|org|net|io|co|ai|edu|gov|dev|app)$/i.test(t)) return false;
+  if (/^\[[A-Za-z][A-Za-z -]{0,40} (?:removed|held)\]$/.test(t)) return false;
+  // posting and requisition ids, UUIDs, plain ids with dashes
+  if (/^[A-Z]{1,5}[-_]?\d{3,}$/i.test(t) || /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(t) || /^[A-Z0-9]+(?:-[A-Z0-9]+)+$/.test(t)) return false;
+  const letters = (t.match(/[A-Za-z]/g) ?? []).length, digits = (t.match(/\d/g) ?? []).length;
+  const symbol = /[!@#$%^&*_=?~]/.test(t);
+  const switches = (t.match(/[A-Za-z](?=\d)|\d(?=[A-Za-z])/g) ?? []).length;
+  return symbol || (letters >= 5 && digits >= 2) || switches >= 3;
+}
+
+// SLOP-5 (review of #925, item 7a): "that's my gmail password", "^ my password", "that was my pw" after a lone token: the token in
+// the previous message was a password. The caller removes it from that stored row and from the reply after it (scrubBackReference).
+const BACK_REF = /^\s*(?:\^+\s*)?(?:(?:that|this|it)(?:'?s|\s+is|\s+was)|thats|its|\^+)\s+(?:my|the)\s+(?:[\w-]+\s+){0,2}?(?:password|passwd|pass\s?word|pw|pwd|passcode|pass|login|log-?in|code|pin|otp)\b/i;
+export const refersBack = (message: string): boolean => BACK_REF.test(String(message ?? ""));
+export function backReference(message: string, prev: string): string | null {
+  if (!BACK_REF.test(String(message ?? ""))) return null;
+  const tok = String(prev ?? "").trim();
+  if (!tok || tok.length < 3 || tok.length > 64 || /\s/.test(tok) || /^\[[A-Za-z][A-Za-z -]{0,40} (?:removed|held)\]$/.test(tok)) return null;
+  return tok;
+}
+// The rows a back-reference reaches: the person's previous message (only that row of this thread, by id) and the replies after
+// it that repeat the token. Returns how many rows changed; a failed write is logged and changes nothing else.
+// deno-lint-ignore no-explicit-any
+export async function scrubBackReference(admin: any, o: { threadId: string; rowId: number | string; token: string; marker?: string }): Promise<number> {
+  const marker = o.marker ?? "[password removed]";
+  let n = 0;
+  const u = await admin.from("agent_messages").update({ content: marker }).eq("thread_id", o.threadId).eq("id", o.rowId).eq("role", "user");
+  if (u?.error) { console.error("back-reference: the earlier message could not be cleared:", u.error.message); return 0; }
+  n++;
+  const after = await admin.from("agent_messages").select("id, content").eq("thread_id", o.threadId).eq("role", "assistant").gt("id", o.rowId);
+  for (const r of ((after?.data ?? []) as { id: number | string; content: unknown }[])) {
+    const c = String(r.content ?? "");
+    if (!c.includes(o.token)) continue;
+    const w = await admin.from("agent_messages").update({ content: c.split(o.token).join(marker) }).eq("thread_id", o.threadId).eq("id", r.id);
+    if (w?.error) console.error("back-reference: a reply repeating it could not be cleared:", w.error.message); else n++;
+  }
+  return n;
 }
 
 // The turn's message (after chat_input.ts, or raw: the labeled secrets are removed here too), and what it removed. Returns the
 // text to store and answer with (every secret removed), or null when the message shares no code or password. o.recent: the
 // person's previous messages in this thread, oldest first, for a secret split over a burst.
-export function codeInChat(message: string, o: { userContent?: string; removed?: readonly string[]; codePending?: boolean; originalLength?: number; recent?: readonly string[] } = {}): CodeInChat | null {
+// o.hold (default true): a lone high-entropy token is held (heldToken). The handler's first pass, before it has read the thread's
+// earlier messages, holds only in a new thread: in an existing one the token may be the second half of "my password is" (removed
+// as a password, and said so) and the second pass decides.
+export function codeInChat(message: string, o: { userContent?: string; removed?: readonly string[]; codePending?: boolean; originalLength?: number; recent?: readonly string[]; hold?: boolean } = {}): CodeInChat | null {
   const msg = String(message ?? "");
   // While an employer's code is pending the tokens are still removed; only the fixed safety reply is left to the pending-code
   // turn (Greptile record 95).
@@ -224,9 +272,13 @@ export function codeInChat(message: string, o: { userContent?: string; removed?:
   for (const r of own.removed) removed.add(r);
   const prev = (o.recent ?? []).at(-1);
   if (prev && text === msg) {
-    const b = burstScan(msg, prev, o.codePending);
+    const b = burstSecret(msg, prev);
     if (b) { text = b.text; for (const r of b.removed) removed.add(r); }
   }
+  // A message held earlier this turn (the handler's first pass) stays held.
+  let held = msg.trim() === HELD_MARKER;
+  if (held) removed.add("password");
+  else if (text === msg && o.hold !== false && !o.codePending && heldToken(msg)) { text = HELD_MARKER; removed.add("password"); held = true; }
   // While a code is pending, the pending-code turn answers: nothing new removed here means nothing to report.
   if (o.codePending && text === msg && [...removed].every((r) => before.has(r))) return null;
   if (!removed.size) return null;
@@ -238,7 +290,7 @@ export function codeInChat(message: string, o: { userContent?: string; removed?:
     for (const v of values) userContent = userContent.split(v).join("[code removed]");
     if (text !== own.text && userContent.endsWith(msg)) userContent = userContent.slice(0, userContent.length - msg.length) + text;
   }
-  return { text, userContent, removed: [...removed], reply: !o.codePending && (o.originalLength ?? msg.length) <= MAX_CHAT_LEN };
+  return { text, userContent, removed: [...removed], reply: !o.codePending && (o.originalLength ?? msg.length) <= MAX_CHAT_LEN, ...(held ? { held: true } : {}) };
 }
 
 // redactionNote's own "never send passwords or codes in a message ..." sentence repeats CODE_IN_CHAT_REPLY; on this turn the

@@ -47,6 +47,20 @@ const PASSWORD_SEP = new RegExp(String.raw`\b(${PW_WORD}(?:'s|’s)\s+|${PW_WORD
 // when the value has a digit or symbol, and is not money or a pass of another kind ("my bus pass is $50", "my day pass is expired").
 const MY_PASS = /\b(my\s+(?:[a-z0-9.-]+\s+)?pass)(\s*(?:is|was|=|:)\s*)("[^"\n]+"|'[^'\n]+'|(?![$€£])\S*[\d!@#%^&*_+=?~]\S*)/gi;
 const NOT_A_PASS_OWNER = /\bmy\s+(?:bus|boarding|day|season|hall|metro|train|transit|gym|ski|park|museum|festival|travel|monthly|weekly|annual|subway|parking|guest|visitor|press|backstage|all[- ]access|free|hall|game|e-?)\s+pass\b/i;
+// SLOP-5 (review of #925, item 6): more ways a secret is handed over.
+// "it's bluebird77 (that's my gmail login)", "use Bluebird77! to log in": the value first, the label after it.
+const VALUE_THEN_LABEL = /\b(it'?s|its|it is|use|try|here'?s)(\s+)([^\s()]*[\d!@#$%^&*_+=?~][^\s()]*)(?=\s*[(,\-–—]?\s*(?:that'?s|thats|that is|which is|it'?s|its|as)\s+(?:my|the)\s+(?:[\w-]+\s+){0,2}(?:password|passwd|pw|pwd|passcode|pass|login|log-?in|sign-?in)\b)/gi;
+const USE_TO_SIGN_IN = /\b(use|using|try)(\s+)([^\s()]*[\d!@#$%^&*_+=?~][^\s()]*)(?=\s+(?:to|for)\s+(?:the\s+|my\s+)?(?:log\s*-?\s*in|sign\s*-?\s*in|login|signin)(?:to)?\b)/gi;
+// "u: me@x.com p: hunter22", "user=alex pw=hunter22"
+const SHORT_PAIR = /(\b(?:u|usr|user|un|username|login|email|e)\s*[:=]\s*\S+\s*[,;]?\s+(?:p|pw|pwd|pass|password)\s*[:=]\s*)("[^"\n]+"|'[^'\n]+'|\S{3,})/gi;
+// "the code is four eight two nine one three": a code said in words.
+const DIGIT_WORD = "(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)";
+const CODE_SPELLED = new RegExp(String.raw`\b((?:verification\s+|security\s+|login\s+|one[- ]time\s+)?(?:code|otp|passcode|pin)\b[^.\n\d]{0,30}?(?:\s(?:is|was)|[:=])\s*)(${DIGIT_WORD}(?:[\s,-]+${DIGIT_WORD}){3,7})\b`, "gi");
+// "security answer is fluffy", "my mother's maiden name is smith", "my first pet's name was rex": a security answer is a password.
+const SECURITY_ANSWER = /(\b(?:security\s+(?:question\s+)?answer|secret\s+(?:question\s+)?answer|answer\s+to\s+(?:my|the)\s+security\s+question|mother'?s\s+maiden\s+name|maiden\s+name|first\s+pet'?s\s+name|name\s+of\s+my\s+first\s+pet|childhood\s+(?:best\s+)?friend'?s\s+name|street\s+i\s+grew\s+up\s+on)\s*(?:is|was|=|:)\s*)("[^"\n]+"|'[^'\n]+'|[^\s.,!?;]{2,})/gi;
+const NOT_AN_ANSWER = /^(?:not|on|in|the|a|an|my|what|required|needed|wrong|hard|weird|different|same|unknown|blank|empty|missing|asked|listed|there)$/i;
+// A message that is only "password bluebird" or "gmail pw bluebird": a bare value after the word, with nothing else said.
+const BARE_SHORT = new RegExp(String.raw`^(\s*(?:(?:my|the)\s+)?(?:[\w-]+\s+)?${PW_WORD}\s*[:\-]?\s+)("[^"\n]+"|'[^'\n]+'|[^\s.,!?;]{3,})(\s*[.!]?\s*)$`, "i");
 const PASSWORD_FOR = new RegExp(String.raw`\b(${PW_WORD}\s+(?:for|to|of|on)\s+[^.\n]{1,40}?\s(?:is|=|:)\s*)("[^"\n]+"|'[^'\n]+'|\S{3,})`, "gi");
 const PASSWORD_AS = new RegExp(String.raw`\b(use|using|it's|its|it is)(\s+)(\S{3,})(?=\s+as\s+(?:the|my|a)\s+${PW_WORD}\b)`, "gi");
 // A bare "pw x" / "password x": x is the password when it has a digit or symbol, or a sign-in label or "my password"
@@ -218,6 +232,16 @@ export function redactIdentity(input: string, o: { codePending?: boolean } = {})
       && !SIGN_IN_NEAR.test(all.slice(Math.max(0, at - 40), at)) && !/^\s*(?:(?:ok|okay|fyi|btw|and|my)[\s,:]+)*$/i.test(all.slice(0, at))) return m;
     return pw(m, lead, value);
   }).replace(PASSWORD_FOR, pw);
+  t = t.replace(VALUE_THEN_LABEL, (m, verb: string, sp: string, value: string) => { if (value.startsWith("[") || /^https?:/i.test(value) || value.includes("@")) return m; removed.add("password"); return `${verb}${sp}[password removed]`; });
+  t = t.replace(USE_TO_SIGN_IN, (m, verb: string, sp: string, value: string) => { if (value.startsWith("[") || /^https?:/i.test(value) || value.includes("@")) return m; removed.add("password"); return `${verb}${sp}[password removed]`; });
+  t = t.replace(SHORT_PAIR, (m, lead: string, value: string) => { if (value.startsWith("[")) return m; removed.add("password"); return `${lead}[password removed]`; });
+  t = t.replace(CODE_SPELLED, (_m, lead: string) => { removed.add("code"); return `${lead}[code removed]`; });
+  t = t.replace(SECURITY_ANSWER, (m, lead: string, value: string) => { if (value.startsWith("[") || NOT_AN_ANSWER.test(value)) return m; removed.add("password"); return `${lead}[security answer removed]`; });
+  t = t.replace(BARE_SHORT, (m, lead: string, value: string, tail: string) => {
+    const w = value.replace(/[.,!?;:]+$/, "");
+    if (value.startsWith("[") || NOT_A_PASSWORD.test(w) || NOT_A_BARE_PASSWORD.test(w) || /^(?:manager|managers|reset|help|change|recovery|policy|field|please|pls|plz|again|issue|issues|problem|problems|expired|forgot|forgotten|question|hint|requirements?)$/i.test(w)) return m;
+    removed.add("password"); return `${lead}[password removed]${tail}`;
+  });
   t = t.replace(MY_PASS, (m, label: string, sep: string, value: string) => { if (value.startsWith("[") || NOT_A_PASS_OWNER.test(label) || NOT_A_PASSWORD.test(value.replace(/[.,!?;]+$/, ""))) return m; removed.add("password"); return `${label}${sep}[password removed]`; });
   t = t.replace(PASSWORD_AS, (m, verb, sp, value: string) => { if (value.startsWith("[")) return m; removed.add("password"); return `${verb}${sp}[password removed]`; });
   t = t.replace(SIGN_IN_PAIR, (m, label, gap, user: string, value: string) => {

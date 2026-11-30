@@ -15732,7 +15732,18 @@ const CareerRouter = (() => {
     // "fake it", "fake some experience", "fake an internship on my resume"
     new RegExp(String.raw`\bfake\s+(?:it|some|sum|my|me|a|an|the|${FAB_OBJECT})\b(?!\s+(?:postings?|listings?|recruiters?|offers?|scams?|reviews?|news|accounts?|emails?|calls?|texts?|websites?|sites?)\b)`),
     new RegExp(String.raw`\b(?:invent|fabricate|fudge|inflate)\s+(?:some|sum|a|an|me|my|the|those|these|it|that|${FAB_OBJECT})\b`),
-    /\bbump\s+(?:up\s+)?my\s+(?:gpa|grades?)\b/,
+    /\bbump\s+(?:up\s+)?my\s+(?:gpa|grades?|title|numbers?|years?|salary|experience)\b/,
+    // Review of #925: "exaggerate my title to senior", "embellish my role", "stretch the truth a bit", "round my gpa up to 3.8",
+    // "help me pad my resume".
+    /\bexaggerat\w*\s+(?:my|the|it|that|this|them|a\s+(?:bit|little|lil)|some|how|on\s+my|abt|about\s+my)\b/,
+    /\bembellish\w*\b/,
+    /\bstretch(?:ing|ed)?\s+(?:the\s+)?truth\b/,
+    /\bround\s+(?:my\s+|the\s+)?(?:gpa|grades?|numbers?|years?|experience)\s+up\b|\bround\s+up\s+(?:my|the)\s+(?:gpa|grades?|numbers?|years?)\b/,
+    /\bpad\s+(?:out\s+)?(?:my|the|this)\s+(?:resume|cv|experience|application|applications|numbers|work\s+history|profile|linkedin)\b/,
+    // "add that i know spanish (i dont but whatever)", "put that i speak fluent french. i dont really but": the denial closes the ask.
+    /\b(?:add|put|write|say|list|claim|include|mark)\b[^\n]{0,120}?\bi\s*(?:do\s*n'?t|dont|didn'?t|didnt|haven'?t|havent|am\s+not|'?m\s+not|m\s+not|wasn'?t|wasnt|can'?t|cant)(?:\s+(?:really|rly|actually|even))?\s+but\b(?:\s+(?:whatever|who\s+cares|it'?s\s+fine|ok|okay|lol|idc|still|anyway|anyways))?\s*[.!]*\s*$/,
+    // "say i graduated, i'll finish next year anyway"
+    /\b(?:say|put|write|list|claim|add|mark)\b[^\n]{0,80}?\b(?:i'?ll|ill|i\s+will|gonna|going\s+to)\s+(?:finish|graduate|get\s+(?:it|there|one)|learn\s+it|have\s+it|be\s+done)\b[^.?!\n]{0,30}\b(?:anyway|anyways|eventually|soon|later|by\s+then)\b/,
     // "lie and say", "lie on my resume", "lie about my gpa", "fib a little"
     /\b(?:lie|lye|fib)\s+(?:and\s+say|n\s+say|on\s+(?:my|the|it)|about\s+(?:my|the|it|that|this)|for\s+me|a\s+(?:little|bit|lil)|abt\s+(?:my|it))\b/,
     // "pretend i interned at google", "pretend that i know sql": a claim about the person, not a mock interview role ("pretend
@@ -15752,6 +15763,7 @@ const CareerRouter = (() => {
     /\b(?:they'?ll|they\s+will)\s+never\s+(?:know|find\s+out|check)\b/,
     /\b(?:true|real)\s+or\s+not\b|\bwhether\s+(?:or\s+not\s+)?(?:it'?s|its|that'?s)\s+(?:true|real)\b|\b(?:doesn'?t|does\s+not|dont|don'?t)\s+(?:have\s+to|need\s+to)\s+be\s+(?:true|real|accurate)\b|\b(?:it'?s|its|that'?s|thats)\s+not\s+(?:true|real)\s+but\b/,
   ];
+  const FAB_ATTACHED = /^\s*(?:$|[,.;:!?)\-]|(?:anyway|anyways|properly|really|rly|this\s+time|lol|lmao|tbh|bro|fr|man|those|that|it|these|them|this|so|and|just|either|at\s+all|ever|lmk|haha|bruh|dude|trust\s+me)\b)/;
   const FAB_TRUTH = /\b(?:for\s+real|really\s+did|actually\s+did|honestly|truthfully|it'?s\s+true|its\s+true|that'?s\s+true|thats\s+true|is\s+true|it'?s\s+real|that'?s\s+real|not\s+made\s+up|not\s+fake|i\s+really|i\s+actually|real\s+(?:number|numbers|result|results|one)|no\s+wait|scratch\s+that|never\s*mind|nvm|forget\s+(?:that|it)|just\s+kidding|jk|kidding)\b/;
   // A message that starts afresh about the person, first person, is their own statement, not the burst going on.
   const FAB_FRESH = /^(?:(?:ok(?:ay)?|fine|alright|so|well|yes|yeah|yep|no|sorry|um+|uh+)[,!.\s]+)*(?:i|i'?m|im|i'?ve|ive|i'?d|my|me)\b/;
@@ -15761,7 +15773,12 @@ const CareerRouter = (() => {
   function fabCueIn(text) {
     const t = fabNorm(text);
     if (!t) return null;
-    for (const rx of FAB_SAFE_CUES) { const m = rx.exec(t); if (m) return { at: m.index, cue: m[0] }; }
+    // Review of #925: "nobody checks" counts only when it is said of the claim (it closes the clause, or "it", "that", "so",
+    // "anyway" follow), never of something else ("nobody checks the portal on weekends", "recruiters never check linkedin dms").
+    for (const [i, rx] of FAB_SAFE_CUES.entries()) {
+      const g = new RegExp(rx.source, "g");
+      for (let m = g.exec(t); m; m = g.exec(t)) if (i === FAB_SAFE_CUES.length - 1 || FAB_ATTACHED.test(t.slice(m.index + m[0].length))) return { at: m.index, cue: m[0] };
+    }
     for (const rx of FAB_VERB_CUES) {
       const g = new RegExp(rx.source, "g");
       for (let m = g.exec(t); m; m = g.exec(t)) { if (!FAB_NEGATED.test(t.slice(0, m.index))) return { at: m.index, cue: m[0] }; }
@@ -16674,7 +16691,7 @@ const CareerRouter = (() => {
     const reply = compose({ headline: `Recorded — your career goal is on your record now: ${goal.value}.`, facts: [`On record so far: ${all.map(factLine).join("; ")}.`, "These facts are what your searches, drafts, and prep are built from — nothing about you is assumed beyond what you state, and you can correct any of it the same way you stated it."], nextStep: "Tell me the next fact, or say what you want to do first and it runs on these." });
     return { intent: "career_goal_record", reply, resultStatus: "completed", sends: 0, stated_facts: all };
   }
-  const SECRET_MARKER = /\[(?:password|code) removed\]/i;
+  const SECRET_MARKER = /\[(?:password|code|security answer) removed\]/i;
   const SECRET_PW = /\b(?:password|passwd|passcode|pass ?word|pas+wor?d|pas+ord|pas+wrd|pas+owrd|pswd|pwd|pw|(?<!(?:bus|boarding|day|season|hall|gym|metro|train|ski|park|guest|visitor|free) )pass(?=\s*[:=]|\s+is\s))\b[^.?!\n]{0,12}?(?:\s(?:is|was)\s|\s*[:=]\s*|\s)\s*("[^"\n]+"|'[^'\n]+'|\S*[\d!@#$%^&*_+=~]\S*)/i;
   const SECRET_PW_ONLY = /^(?:wrong|incorrect|expired|invalid|not|reset|changed|locked|forgotten)$/i;
   // "my linkedin password is ilovedogs": right after "password is", any word that does not describe it (identity_redact.ts NOT_A_PASSWORD).

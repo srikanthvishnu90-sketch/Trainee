@@ -4457,9 +4457,42 @@ ${words}`)}`, wording = `label:${h16(words)}`;
       ...ids
     ] : void 0;
   }
+  var EMAIL = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
+  var NAME = /^[\p{L}][\p{L}'’.-]*(?: [\p{L}][\p{L}'’.-]*){0,5}$/u;
+  var CONTACT2 = [
+    [
+      /^full name$/i,
+      "full_name",
+      (v) => NAME.test(v) ? v : null
+    ],
+    [
+      /^first name$/i,
+      "first_name",
+      (v) => NAME.test(v) && !v.includes(" ") ? v : null
+    ],
+    [
+      /^last name$/i,
+      "last_name",
+      (v) => NAME.test(v) && !v.includes(" ") ? v : null
+    ],
+    [
+      /^email$/i,
+      "email",
+      (v) => EMAIL.test(v) ? v : null
+    ]
+  ];
   function fieldOf(f) {
     const t = clean(f.text), name = clean(f.name || f.title);
     let m;
+    if (f.kind === "profile") {
+      for (const [re, key, ok] of CONTACT2) if (re.test(name)) {
+        const value = ok(String(f.value ?? "").trim());
+        return value ? {
+          key,
+          value
+        } : null;
+      }
+    }
     if (f.kind === "profile" && /^country$/i.test(name) || (m = t.match(/^my country(?: of residence)? is (.+)$/i))) {
       const value = countryValue(clean(f.kind === "profile" && /^country$/i.test(name) ? f.value : m[1]));
       return value ? {
@@ -4556,6 +4589,9 @@ ${words}`)}`, wording = `label:${h16(words)}`;
         confirmation_event_id: f.confirmation_event_id,
         ...derived !== void 0 ? {
           derived_from: derived
+        } : {},
+        ...String(f.id).startsWith("resume-header:") ? {
+          upload_sha256: String(f.source_ref?.upload_sha256 ?? "")
         } : {}
       };
     }
@@ -5369,7 +5405,7 @@ ${words}`)}`, wording = `label:${h16(words)}`;
         ...Object.entries(t === "answers" ? projectedAnswers : {})
       ]) {
         const id = String(a?.factId ?? "");
-        const why = !fileOwn ? "another person's file" : a?.user_id && a.user_id !== o.owner ? "another person's fact" : a?.confirmed !== true ? "not confirmed" : typeof a?.value !== "string" || !a.value.trim() ? "no value" : !id || id.length > 200 ? "no fact id" : RESERVED.test(id) ? "an id reserved for another source (forged)" : quarantinedFact2(a) ? `quarantined (D-007, ${QUARANTINE_VERSION})` : !POSITIVE.test(String(a?.provenance ?? "")) ? "no positive provenance (not stated by the owner)" : typeof a?.confirmation_event_id !== "string" || !a.confirmation_event_id.trim() ? "no confirmation event" : "";
+        const why = !fileOwn ? "another person's file" : a?.user_id && a.user_id !== o.owner ? "another person's fact" : a?.confirmed !== true ? "not confirmed" : typeof a?.value !== "string" || !a.value.trim() ? "no value" : !id || id.length > 200 ? "no fact id" : RESERVED.test(id) ? "an id reserved for another source (forged)" : quarantinedFact2(a) ? `quarantined (D-007, ${QUARANTINE_VERSION})` : !POSITIVE.test(String(a?.provenance ?? "")) ? "no positive provenance (not stated by the owner)" : typeof a?.confirmation_event_id !== "string" || !a.confirmation_event_id.trim() ? "no confirmation event" : id.startsWith("resume-header:") && a && Object.hasOwn(a, "upload_sha256") && !/^[a-f0-9]{64}$/.test(String(a.upload_sha256 ?? "")) ? "a resume header fact bound to no resume (D-095)" : id.startsWith("resume-header:") && o.resume?.upload_sha256 && a?.upload_sha256 !== o.resume.upload_sha256 ? "a resume header fact from another resume (D-095)" : "";
         if (why) excluded.push({
           key,
           factId: id,
@@ -5455,6 +5491,7 @@ ${words}`)}`, wording = `label:${h16(words)}`;
       };
       const prior = kept.get(t + "\n" + key);
       if (!prior) kept.set(t + "\n" + key, tf);
+      else if (n(prior.value) !== n(tf.value) && prior.factId.startsWith("resume-header:")) kept.set(t + "\n" + key, tf);
       else if (n(prior.value) !== n(tf.value)) {
         kept.delete(t + "\n" + key);
         conflicts.push({
@@ -7344,7 +7381,7 @@ ${words}`)}`, wording = `label:${h16(words)}`;
   var ROLE = /^(Co-?founder|Founder|Owner|Intern|Engineer|Developer|Manager|Analyst|President|Vice-President|Director|Researcher|Assistant|Associate|Lead|Consultant|Designer|Scientist|Officer|CEO|CTO|COO|CFO|Teacher|Tutor|Volunteer|Coordinator|Specialist|Representative|Fellow|Treasurer|Secretary|TA)$/i;
   var SKILLS = new Set("python sql java javascript typescript c c++ c# go golang rust r matlab excel react node node.js html css aws gcp azure docker kubernetes tableau pandas numpy pytorch tensorflow git linux swift kotlin ruby php scala spark figma sas stata bash".split(" "));
   var RANGE = /^(.*?)[\s,]*\(?\b((?:19|20)\d{2})\s*(?:-|–|—|to)\s*((?:19|20)\d{2}|present|current|now)\)?$/i;
-  var NAME = /^[A-Z][a-zA-Z'’-]+(?: [A-Z][a-zA-Z'’-]+){1,3}$/;
+  var NAME2 = /^[A-Z][a-zA-Z'’-]+(?: [A-Z][a-zA-Z'’-]+){1,3}$/;
   var SINGLE = new Set(Object.keys(LABELS).filter((k) => k !== "work_history"));
   var draft = (field, value, span2) => ({
     field,
@@ -7409,7 +7446,7 @@ ${words}`)}`, wording = `label:${h16(words)}`;
         facts.push(draft("location", `${m[1]}, ${m[2]}`, t), draft("city", m[1], m[1]), draft("state", m[2], m[2]));
         return;
       }
-      if ((m = /^(?:name\s*:\s*)?(.+)$/i.exec(t)) && (i === 0 || /^name\s*:/i.test(t)) && NAME.test(m[1]) && !m[1].split(" ").some((w) => SCHOOL_WORD.test(w) || ROLE.test(w))) {
+      if ((m = /^(?:name\s*:\s*)?(.+)$/i.exec(t)) && (i === 0 || /^name\s*:/i.test(t)) && NAME2.test(m[1]) && !m[1].split(" ").some((w) => SCHOOL_WORD.test(w) || ROLE.test(w))) {
         facts.push(draft("full_name", m[1], m[1]));
         const w = m[1].split(" ");
         if (w.length === 2) facts.push(draft("first_name", w[0], w[0]), draft("last_name", w[1], w[1]));

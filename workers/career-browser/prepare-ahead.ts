@@ -312,6 +312,8 @@ export function trustedProfile(profile: any, owner: string, rows: TextAnswer[]):
     value: String(value ?? ""), factId: String(id ?? ""), confirmed: f.status === "confirmed" && f.needs_confirmation === false,
     ...(f.user_id ? { user_id: f.user_id } : {}), provenance: f.provenance, confirmation_event_id: f.confirmation_event_id,
     ...(Array.isArray(f.derived_from) ? { derived_from: f.derived_from } : {}),
+    // D-095 (L1): a resume header fact carries its upload's hash for trustedManifest's binding check.
+    ...(String(f.id ?? "").startsWith("resume-header:") ? { upload_sha256: String(f.source_ref?.upload_sha256 ?? "") } : {}),
   });
   const facts = Array.isArray(profile.facts) ? profile.facts : [];
   // deno-lint-ignore no-explicit-any
@@ -322,7 +324,9 @@ export function trustedProfile(profile: any, owner: string, rows: TextAnswer[]):
   facts.forEach((f: any, i: number) => { if (f && typeof f === "object") answers[`fact:${i}`] = entry(f, f.id, words(f)); });
   const b = profile.basics && typeof profile.basics === "object" ? profile.basics : {};
   answers.basics = entry(b, b.id || "basics", b.name || b.email || "basics");
-  const kept = trustedManifest({ owner, file: { user_id: owner, answers }, rows: [], resume: null }).answers;
+  // D-095 (L1): the confirmed resume record storedProfile read beside the profile; header facts must be bound to it.
+  const record = typeof profile._resume_record_sha256 === "string" && /^[a-f0-9]{64}$/.test(profile._resume_record_sha256) ? profile._resume_record_sha256 : null;
+  const kept = trustedManifest({ owner, file: { user_id: owner, answers }, rows: [], resume: record ? { sha256: "", upload_sha256: record } : null }).answers;
   const said = (k: string) => {
     const r = rows.find((x) => x.key === `fact:${k}` && typeof x.answer === "string" && x.answer.trim());
     return r ? r.answer.trim() : null;
@@ -375,7 +379,10 @@ export function storedProfile(admin: ServiceRpc) {
     if (r.error) { console.error(`prepare-ahead: their profile was not read (${r.error.message})`); return null; }
     const p = r.data;
     if (!p || typeof p !== "object" || Array.isArray(p) || (p.user_id !== undefined && p.user_id !== userId)) return null;
-    return { ...p, user_id: userId };
+    // D-095 (L1): the confirmed resume record, so trustedProfile keeps a header fact only bound to it. Unreadable: not named.
+    const rec = await admin.rpc("career_resume_current_as", { p_user: userId });
+    const sha = !rec.error && rec.data?.state === "confirmed" && typeof rec.data.sha256 === "string" ? rec.data.sha256 : null;
+    return { ...p, user_id: userId, ...(sha ? { _resume_record_sha256: sha } : {}) };
   };
 }
 

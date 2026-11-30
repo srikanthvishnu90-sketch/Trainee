@@ -3,10 +3,12 @@
 import { FACT_SCHEMA } from './fact_schema.ts';
 import { quarantinedFact } from './fact_quarantine.ts';
 
-type Key = 'country' | 'work_authorization' | 'phone';
+type Key = 'country' | 'work_authorization' | 'phone' | 'full_name' | 'first_name' | 'last_name' | 'email';
 interface FieldRow {
   value: string; factId: string; confirmed: true; user_id: string;
   provenance: string; confirmation_event_id: string; derived_from?: string[];
+  // D-095 (L1): a resume header fact carries its upload's hash, so trustedManifest can check it against the resume.
+  upload_sha256?: string;
 }
 export interface TypedProfileFile { user_id: string; answers: Partial<Record<Key, FieldRow>>; saved: Record<string, never> }
 export interface FieldQuestion { factId: string; reason: string }
@@ -32,9 +34,19 @@ function derivationIds(f: any): string[] | undefined | null {
   }
   return present ? [...ids] : undefined;
 }
+// MASS APPLY CONVERSATIONS (2026-11-16, eval MA05): the contact line of a resume the person confirmed word for word
+// (career_router_evidence.ts evidenceResumeHeader: kind "profile", name "Full name" / "First name" / "Last name" / "Email",
+// each with its own fact_confirmed event). Only those exact names, and only a value that reads as one.
+const EMAIL = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
+const NAME = /^[\p{L}][\p{L}'’.-]*(?: [\p{L}][\p{L}'’.-]*){0,5}$/u;
+const CONTACT: [RegExp, Key, (v: string) => string | null][] = [
+  [/^full name$/i, 'full_name', (v) => (NAME.test(v) ? v : null)], [/^first name$/i, 'first_name', (v) => (NAME.test(v) && !v.includes(' ') ? v : null)],
+  [/^last name$/i, 'last_name', (v) => (NAME.test(v) && !v.includes(' ') ? v : null)], [/^email$/i, 'email', (v) => (EMAIL.test(v) ? v : null)],
+];
 function fieldOf(f: any): { key: Key; value: string } | null {
   const t = clean(f.text), name = clean(f.name || f.title);
   let m: RegExpMatchArray | null;
+  if (f.kind === 'profile') for (const [re, key, ok] of CONTACT) if (re.test(name)) { const value = ok(String(f.value ?? '').trim()); return value ? { key, value } : null; }
   if ((f.kind === 'profile' && /^country$/i.test(name)) || (m = t.match(/^my country(?: of residence)? is (.+)$/i))) {
     const value = countryValue(clean(f.kind === 'profile' && /^country$/i.test(name) ? f.value : m![1]));
     return value ? { key: 'country', value } : null;
@@ -84,7 +96,8 @@ export function typedProfileFile(o: { owner: string; profile: any }): { file: Ty
     }
     const { fact: f, value, derived } = rows[0];
     file.answers[key] = { value, factId: f.id, confirmed: true, user_id: o.owner, provenance: f.provenance,
-      confirmation_event_id: f.confirmation_event_id, ...(derived !== undefined ? { derived_from: derived } : {}) };
+      confirmation_event_id: f.confirmation_event_id, ...(derived !== undefined ? { derived_from: derived } : {}),
+      ...(String(f.id).startsWith('resume-header:') ? { upload_sha256: String(f.source_ref?.upload_sha256 ?? '') } : {}) };
   }
   // This is a shape projection, not authority. The caller must pass this unchanged file through the existing
   // trustedManifest allowlist, including reserved/quarantined IDs, provenance, derivation and conflict checks.

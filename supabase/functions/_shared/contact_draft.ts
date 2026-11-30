@@ -72,5 +72,17 @@ export function contactDraft(fact: ContactFact, said: Said[]): ContactDraft | nu
   return { fact, value, text: last.text.replace(/\s+/g, " ").trim(), at: last.at };
 }
 
+// D-095 review (H1, architect ruling 2026-11-30): one message's own clear statement of each field, for the check that the
+// person's latest word outranks a resume header value (career_router_evidence.ts headerHygiene). Only a clear first-person
+// statement counts; a question, a hedge or someone else's number gives nothing.
+export function statedContact(text: string): { name?: string; email?: string; phone?: string } {
+  const out: { name?: string; email?: string; phone?: string } = {};
+  for (const f of ["name", "email", "phone"] as Field[]) {
+    const v = statedIn(f, String(text ?? ""));
+    if (v && v !== "unclear") out[f] = v;
+  }
+  return out;
+}
+
 const CONTACT_FACTS = new Set<string>(["first_name", "last_name", "full_name", "email", "phone"]);
 export const isContactFact = (f: string | null | undefined): f is ContactFact => !!f && CONTACT_FACTS.has(f);

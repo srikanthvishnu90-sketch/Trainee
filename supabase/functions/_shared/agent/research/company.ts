@@ -366,8 +366,19 @@ export async function researchCompany(i: { company: string; role?: string | null
   // reading is dropped before any page is numbered for it.
   // A reading that only says again a line the brief already states as a fact is that fact, not a reading: it is not shown twice.
   const flat = (x: string) => squash(x).replace(/^(?:From [^:]+: )?["“]|["”]$/g, "").replace(/[.!]$/, "").toLowerCase();
-  const framed = !!d.frame && !assumesPerson(squash(d.frame.text), { role, interview }) && ![...business, ...developments].some((b) => flat(b.text) === flat(String(d.frame.text ?? "")));
-  if (focus === "all" && d.frame && !framed) drop("frame_assumes_person", "frame", { text: squash(d.frame.text) });
+  const factLine = (t: string) => [...business, ...developments].some((b) => flat(b.text) === flat(t));
+  const assumes = !!d.frame && assumesPerson(squash(d.frame.text), { role, interview });
+  const framed = !!d.frame && !assumes && !factLine(String(d.frame.text ?? ""));
+  if (focus === "all" && d.frame && !framed && !assumes) drop("frame_repeats_fact", "frame", { text: squash(d.frame.text) });
+  // Architect ruling on #939: a reading that assumed the person keeps its company-only part, when one survives: the reading is cut
+  // at its clauses, each clause that states nothing about the person is kept, in order, and the result passes the reading's own code
+  // guard above (figures on its pages, initiatives they state, most of its words on them). Nothing is added to it.
+  if (focus === "all" && d.frame && assumes) {
+    const parts = squash(d.frame.text).replace(/^my reading:\s*/i, "").split(/,\s*(?:and|so|while|which|but|since|because|where)\s+|;\s*|\s+[—–-]\s+|(?<=[.!])\s+|,\s*(?=(?:since|because|as|so)\s+you)/i)
+      .map((x) => x.trim().replace(/[.,;:]+$/, "")).filter((x) => x.split(/\s+/).length >= 4 && !assumesPerson(x, { role, interview }));
+    const kept = parts.length ? `${parts.join("; ").replace(/^\p{Ll}/u, (c) => c.toUpperCase())}.` : "";
+    if (!kept || factLine(kept) || !labelledReading(kept)) drop("frame_assumes_person", "frame", { text: squash(d.frame.text) });
+  }
   if (idx && focus === "all" && framed) {
     const t = squash(d.frame.text), v = sup.get(FRAME);
     // Slop-6 (S0860: the reading was shown as the page's own sentence, in quotation marks, under "My interpretation", beside the
@@ -537,6 +548,8 @@ export function enforceCompanyReply(reply: string, r: CompanyResult, checked = f
   const limits = r.sources.filter((x) => x.limit).map((x) => `[${x.n}] is ${x.limit}${x.dated ? ` (newest date ${x.dated})` : ""}`);
   const out = [text];
   if (r.frame) out.push(`My interpretation, not a sourced fact: ${r.frame.text} ${cite(r.frame.cite)}`);
+  // Architect ruling on #939: with no reading left, one line says so; none is made up.
+  else if (r.focus === "all") out.push("My reading: none beyond the page facts above.");
   if (r.questions.length) out.push(`Questions you could ask:\n${r.questions.map((q, k) => `${k + 1}. ${q.text} ${cite(q.cite)}`).join("\n")}`);
   const unk = [...r.unknowns, ...limits.map((l) => `Source ${l}.`), ...r.unread];
   if (unk.length) out.push(`Not established by these sources:\n${unk.map((u) => `- ${u}`).join("\n")}`);

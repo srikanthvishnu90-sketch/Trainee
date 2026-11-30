@@ -396,3 +396,16 @@ Deno.test("#949 round 3: code's next-step line is not stacked after a kept offer
     ok(out && out.includes(offer) && !/watch for help desk roles/.test(out), String(out));
   }
 });
+Deno.test("#949 final ruling: any later message with a negation or retraction marker cancels ALL earlier skill credit", async () => {
+  const l = await emptyDA(), uses = l.units.find((u) => u.uses)!.id;
+  const later = ["honestly i dont know tableau at all", "I'm not good with Tableau at all", "I can't use Tableau", "I lied about Tableau", "Tableau? I've never touched it", "that was a lie",
+    "I was joking earlier", "Correction: I know Excel, not Tableau", "Not Tableau, Excel", "I don't actually know it"];
+  for (const said of [...later.map((m) => ["I know Tableau", m]), ["I know Tableau", "ok fine", "scratch that"]]) {
+    ok(!ownStatements(said).length, `${JSON.stringify(said)} => ${JSON.stringify(ownStatements(said))}`);
+    ok((await verifyTagged(`Tableau fits typical data analyst work [${uses}].`, l, { judge: yes, ask: "x", said })).failures.length, `${JSON.stringify(said)} must drop`);
+  }
+  // (the legitimate path stays credited)
+  const ok1 = ["I know SQL, Excel and Tableau and did reporting at my last job", "which of my skills match a data analyst role?"];
+  ok(ownStatements(ok1).length === 1, JSON.stringify(ownStatements(ok1)));
+  ok(!(await verifyTagged(`Tableau fits typical data analyst work [${uses}].`, l, { judge: yes, ask: "x", said: ok1 })).failures.length, "a stated skill with no later negation still maps");
+});

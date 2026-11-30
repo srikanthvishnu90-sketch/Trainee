@@ -216,37 +216,28 @@ const OWN_MY = new RegExp(String.raw`${OWN_LEAD}my\s+(?:(?:main|core|top|stronge
 // (a condition, a wish, a question of whether, or a modal anywhere in the clause makes it no statement of fact: "if I learned Python …")
 const OWN_HYPOTHETICAL = /(?<![\p{L}])(?:if|whether|unless|would|could|might|should|wish|maybe|perhaps|someday|hypothetically|supposedly|want\s+to|wanna|plan\s+to|planning|hope\s+to|hoping|going\s+to|gonna|thinking\s+(?:of|about)|considering|wondering|about\s+to|need\s+to\s+learn|have\s+to\s+learn|should\s+learn|(?:hate|hated|dislike|disliked|despise|can['’]?t\s+stand|avoid|avoided|love|loved|like|liked|enjoy|enjoyed|prefer|preferred)\s)(?![\p{L}])/iu;
 export const firstPersonFact = (c: string) => !OWN_HYPOTHETICAL.test(c) && (OWN_I.test(c) || OWN_MY.test(c));
+// Final ruling on #949 (round 4), case-insensitive, apostrophes optional: a later user message carrying ANY negation or retraction
+// marker cancels ALL earlier skill credit (not per skill); over-cancelling is accepted. A message carrying a retraction, hedge or
+// sarcasm marker credits nothing itself (ruling a); within one message, a denied clause is no statement ("I know Excel but I don't
+// know SQL" credits Excel, as #871 has it).
+const LATER_CANCEL = /(?<![\p{L}])(?:not|don['’]?t|dont|do\s+not|can['’]?t|cant|cannot|never|no\s+longer|lie|lied|lying|liar|joking|joked|kidding|jk|correction|scratch\s+that|take\s+it\s+back|actually,?\s+no|wait,?\s+no|never\s*mind|nvm|wrong)(?![\p{L}])/iu;
+const SELF_RETRACT = /(?<![\p{L}])(?:lie|lied|lying|liar|joking|joked|kidding|jk|correction|scratch\s+that|take\s+it\s+back|actually,?\s+no|wait,?\s+no|never\s*mind|nvm|wrong)(?![\p{L}])/iu;
 export function ownStatements(messages: string[]): string[] {
-  const out: { i: number; c: string }[] = [];
-  messages.forEach((m, i) => {
-    const t = String(m ?? "");
-    // (re-review of #949: sarcasm, a hedge or a retraction anywhere in the message, "I know Tableau, I think", "I know Tableau. Not.",
-    // "I know Tableau. Wait, no I don't.", makes no clause of it a statement of theirs)
-    if (OWN_SARCASM.test(t) || OWN_HEDGE.test(t) || OWN_RETRACT.test(t)) {
-      // (and a later message that retracts or denies cancels what earlier messages credited: a skill it names, or with none named
-      // ("scratch that", "never mind"), the message just before it)
-      const named = (t.match(/(?<![\p{L}])\p{Lu}[\p{L}\p{N}+#.'’-]*/gu) ?? []).filter((w) => w !== "I" && !/^I['’]/.test(w));
-      const denies = OWN_RETRACT.test(t) || DENIES.test(t);
-      if (denies) {
-        for (let k = out.length - 1; k >= 0; k--) {
-          if (named.length ? named.some((w) => nameFoundIn(w, out[k].c)) : out[k].i === i - 1) out.splice(k, 1);
-        }
-      }
-      return;
-    }
-    if (!t.trim() || t.replace(/\s+/g, " ").trim().length > SAID_MAX || PASTED.test(t)) return;
-    // (a plain denial of a skill in a later message, "I don't really know Tableau", cancels the earlier credit for that skill)
-    if (DENIES.test(t)) {
-      const named = (t.match(/(?<![\p{L}])\p{Lu}[\p{L}\p{N}+#.'’-]*/gu) ?? []).filter((w) => w !== "I" && !/^I['’]/.test(w));
-      for (let k = out.length - 1; k >= 0; k--) if (named.some((w) => nameFoundIn(w, out[k].c) && new RegExp(`(?:don['’]?t|do\\s+not|never|no\\s+longer)[^.!?]{0,40}${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "iu").test(t))) out.splice(k, 1);
-    }
+  let out: string[] = [];
+  for (const m of messages) {
+    const t = String(m ?? "").replace(/[’]/g, "'");
+    // (a later message with any marker cancels every earlier credit)
+    if (out.length && LATER_CANCEL.test(t)) out = [];
+    // (a message that hedges, jokes, retracts or is sarcastic credits nothing itself)
+    if (OWN_SARCASM.test(t) || OWN_HEDGE.test(t) || OWN_RETRACT.test(t) || SELF_RETRACT.test(t)) continue;
+    if (!t.trim() || t.replace(/\s+/g, " ").trim().length > SAID_MAX || PASTED.test(t)) continue;
     for (const x of t.split("\n").flatMap((y) => splitSentences(y))) {
       // (a question states nothing about them)
       if (!FIRST_PERSON.test(x) || /\?\s*["'”’)]*\s*$/.test(x)) continue;
-      for (const c of x.split(OWN_CLAUSE_SPLIT).flatMap((y) => y.split(OWN_COMMA_SPLICE)).map((y) => y.trim())) if (c.length > 8 && !DENIES.test(c) && firstPersonFact(c) && !OWN_PAST.test(c) && !OWN_COMPLEMENT.test(c) && !out.some((o) => o.c === c)) out.push({ i, c });
+      for (const c of x.split(OWN_CLAUSE_SPLIT).flatMap((y) => y.split(OWN_COMMA_SPLICE)).map((y) => y.trim())) if (c.length > 8 && !DENIES.test(c) && firstPersonFact(c) && !OWN_PAST.test(c) && !OWN_COMPLEMENT.test(c) && !out.includes(c)) out.push(c);
     }
-  });
-  return out.map((o) => o.c);
+  }
+  return out;
 }
 // Review of PR #871 (B2): the sentence uses a word as an employer's name: "Apple has", "Apple's team", "Apple and Google hire",
 // "Goldman would", "at Apple", "for Apple", "joining Apple".

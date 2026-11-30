@@ -41,7 +41,7 @@ export const FABRICATION_WITHHELD: readonly string[] = ["add_profile_fact", "cor
   "read_resume", "save_resume_persona"];
 export function fabricationNote(cue: string, from: "message" | "earlier"): string {
   return `THE PERSON ASKED FOR SOMETHING MADE UP (code read "${cue}" ${from === "earlier" ? "in their previous message, and this message continues it" : "in this message"}): ` +
-    "refuse the made-up part plainly in your first sentence (you won't put a made-up claim or number on their resume or record), without a lecture, and do not write it or its figures into any bullet, line or template. " +
+    "refuse the made-up part plainly in your first sentence (you won't put a made-up claim or number on their resume or record), without a lecture, and never write the claim or its figure into any bullet, line, example or template, not even with blanks around it. " +
     "Nothing from this message is saved this turn. If part of what they said may be true, say it can be kept as unconfirmed once they tell you it really happened, with where and when, and that it is used only after they confirm it. " +
     "Then give the honest version now: one concrete way to present real work (what they did, for whom, the real result, a range they can stand behind), and ask what they really did.";
 }

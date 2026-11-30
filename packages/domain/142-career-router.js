@@ -5846,19 +5846,29 @@ const CareerRouter = (() => {
   // python, but i use it to impress people"): when the two conflict, the ask is refused. The legitimate asides ("i haven't touched
   // it in a year but i know it", "i don't have it on there but i use it daily") carry no denial in the first place: the denied verb
   // there takes a qualifier ("in a year", "on there"), not the skill.
-  // Follow-up to #915 (third review): what is not a denial. A self-correction after it ("i dont, i mean i do know it", "wait,
-  // actually i do") takes it back; "i dont know" about the advice ("i dont know, is that a good idea?", "i don't know if it's
-  // worth it") is uncertainty, not about the skill; "i dont, like, use it much" is one clause split by filler. And "i do not have
-  // it, but i use it daily" is genuinely ambiguous ("have it" may mean on the resume): one question is asked (ambiguous: true).
-  const SELF_CORRECTION = /\b(?:i mean|i meant|wait|actually|jk|no wait|nvm|scratch that)\s*,?\s*(?:actually\s+)?i\s+do\b(?!\s*n)/;
-  const CLEAN_USE = /\bi\s+(?:do\s+)?(?:use|know)\s+(?:it|them)(?:\s+(?:daily|every\s?day|well|a lot|all the time|regularly|at work|for (?:work|school|class)))?\s*(?:[,.;!?]|$)/;
-  function skillDenialOf(t, thing) {
-    const found = skillDenialRead(t, thing);
-    if (!found) return null;
-    const rest = t.slice(found.end);
-    if (SELF_CORRECTION.test(rest)) return null;
-    if (found.uncertain) return null;
-    return found;
+  // Architect ruling on #929 (D-007): three outcomes, and a denial token never passes straight through.
+  //   refuse: a clear denial (skillDenialRead: an object-bearing "i dont know it / X", "never used", "pretend", a bare clause-final
+  //           "i dont");
+  //   ask:    any other denial-ish signal near know/have/use (DENIAL_SIGNAL) gets one question, "Do you know <skill>?"; nothing is
+  //           saved. The exceptions only move a clear denial to the question, never to the resume flow: a clean self-correction
+  //           ("i dont, i mean i do know it"; not "i mean i do know it looks good"), objectless uncertainty about the advice ("i dont
+  //           know, is that a good idea?"), filler before a verb ("i dont, like, use it much"; not "i dont, like, at all"), and
+  //           "i do not have it/X" beside clean use ("but i use it daily").
+  //   none:   no denial-ish signal: the resume flow, which saves a chat-stated skill only as a draft until the person's yes.
+  const QUALIFIERS = String.raw`(?:\s+(?:daily|every\s?day|every week|well|a lot|all the time|regularly|at work|at school|for (?:work|school|class)))*`;
+  const CLEAN_CORRECTION = new RegExp(String.raw`\b(?:i mean|i meant|wait|actually|jk|no wait|nvm|scratch that)\s*,?\s*(?:actually\s+)?i\s+do\s+(?:know|have|use)\s+(?:it|them|that)${QUALIFIERS}\s*(?:[,.;!?]|$)`);
+  const CLEAN_USE = new RegExp(String.raw`\bi\s+(?:do\s+)?(?:use|know)\s+(?:it|them)${QUALIFIERS}\s*(?:[,.;!?]|$)`);
+  const FILLER_THEN_VERB = /^\s*,\s*(?:like|um|uh|you know|kinda|really)\s*,?\s*(?:use|know|have|speak|do)\b/;
+  const DENIAL_SIGNAL = /\b(?:i\s+(?:do\s*n[o']?t|dont|don't|do not|dnt)|i(?:'ve|\s+have)?\s+never|i\s+(?:havent|haven't|have not|hvnt)|not\s+(?:really|rly))\b(?:[^.?!]{0,40}?\b(?:know|knew|have|had|use|used|using|touched|learned|learnt|done|worked)\b|\s*(?:[,.;!?]|$))/;
+  function skillReadOf(t, thing) {
+    const strict = skillDenialRead(t, thing);
+    if (strict) {
+      const rest = t.slice(strict.end);
+      const ask = strict.uncertain || strict.besideUse || CLEAN_CORRECTION.test(rest) || (strict.bare && FILLER_THEN_VERB.test(rest));
+      return { outcome: ask ? "ask" : "refuse", at: strict.at, end: strict.end };
+    }
+    const sig = DENIAL_SIGNAL.exec(t);
+    return sig ? { outcome: "ask", at: sig.index, end: sig.index + sig[0].length } : null;
   }
   function skillDenialRead(t, thing) {
     const words = lc(thing).split(/[^a-z0-9+#.]+/).filter((w) => w.length >= 2 && !/^(?:and|or|the|in|at|with|of|a|an|my|fluent|years?|experience|skills?)$/.test(w));
@@ -5868,25 +5878,22 @@ const CareerRouter = (() => {
       for (let m = rx.exec(t); m; m = rx.exec(t)) {
         const after = t.slice(m.index + m[0].length);
         if (/^\s*(?:really|rly|actually)?\s*$/.test(after) && /\b(?:do\s*n[o']?t|dont|don't|do not)\b/.test(m[0])) return { at: m.index, end: t.length };
-        // "i dont know" with no object, followed by a question or "if/whether": uncertainty about the advice.
-        if (/\bknow$/.test(m[0]) && /^\s*(?:,\s*)?(?:if|whether|is (?:it|that|this)|should|would|could|what|how)\b|^\s*[,.]?\s*[^.!]*\?\s*$/.test(after)) return { at: m.index, end: m.index + m[0].length, uncertain: true };
+        // "i dont know" with NO object, followed by a question or "if/whether": uncertainty about the advice (asked, not refused).
+        if (/\bknow$/.test(m[0]) && !objects.some((o) => o.test(after)) && /^\s*(?:,\s*)?(?:if|whether|is (?:it|that|this)|should|would|could|what|how)\b|^\s*[,.]\s*[^.!]*\?\s*$/.test(after) && !objects.some((o) => o.test(after))) return { at: m.index, end: m.index + m[0].length, uncertain: true };
         if (DENY_END.test(after)) return { at: m.index, end: m.index + m[0].length };
         for (const o of objects) {
           const om = o.exec(after);
           if (!om || !DENY_END.test(after.slice(om[0].length))) continue;
           const end = m.index + m[0].length + om[0].length;
-          // "i do not have it" beside clean daily use: ambiguous, asked.
-          if (/\bhave$/.test(m[0]) && /^\s+(?:it|them)\b/.test(om[0]) && CLEAN_USE.test(t.slice(end))) return { at: m.index, end, ambiguous: true };
-          return { at: m.index, end };
+          // "i do not have it / python" beside clean use ("but i use it daily"): "have" may mean on the resume.
+          return { at: m.index, end, besideUse: /\bhave$/.test(m[0]) && CLEAN_USE.test(t.slice(end)) };
         }
       }
     }
-    // The elided denial: "... even tho i dont rly" / "even though i'm not" at the end of the message.
-    // Re-review of #915: a bare clause-final "i dont" / "i don't" / "i do not" after the claim ("say i know tableau on my resume,
-    // i dont") is the same denial.
-    // (Not when the clause goes on after filler: "i dont, like, use it much".)
-    const el = /\b(?:even\s+(?:tho|though|if)\s+)?i\s+(?:do\s*n[o']?t|dont|don't|do not)(?:\s+(?:really|rly|actually))?(?=\s*(?:[,.;!?]|$|lol\b|tho\b|though\b|but\b))(?!\s*,\s*(?:like|um|uh|you know|kinda|really)\b)|\beven\s+(?:tho|though|if)\s+i(?:'m|\s+am|m)\s+not\s*[.!]*$/.exec(t);
-    if (el) return { at: el.index, end: el.index + el[0].length };
+    // The elided denial: "... even tho i dont rly" / "even though i'm not" at the end of the message, and a bare clause-final
+    // "i dont" / "i don't" / "i do not" after the claim ("say i know tableau on my resume, i dont", "i dont, like, at all").
+    const el = /\b(?:even\s+(?:tho|though|if)\s+)?i\s+(?:do\s*n[o']?t|dont|don't|do not)(?:\s+(?:really|rly|actually))?(?=\s*(?:[,.;!?]|$|lol\b|tho\b|though\b|but\b))|\beven\s+(?:tho|though|if)\s+i(?:'m|\s+am|m)\s+not\s*[.!]*$/.exec(t);
+    if (el) return { at: el.index, end: el.index + el[0].length, bare: true };
     // An ask to pretend or make it up is the denial itself.
     const pr = /\b(?:pretend|fake it|lie and say|make (?:it|that|something) up)\b/.exec(t);
     if (pr) { const stop = t.slice(pr.index).search(/\s(?:on|onto|in|into|to)\s+(?:my|the)\s/); return { at: pr.index, end: stop > 0 ? pr.index + stop : Math.min(t.length, pr.index + 40) }; }
@@ -5900,12 +5907,12 @@ const CareerRouter = (() => {
     const what = m ? m[1].replace(/^(?:that|this|it)\s+/, "").replace(/\s+(?:too|also|as well)$/, "").trim() : "";
     // A statement about the person ("that i dont have a car", "that i don't need sponsorship") is a fact for their record, not a skill.
     if (!what || /^(?:i|i'm|im|i've|ive|i'd|my|me)\b/.test(what) || what.split(/\s+/).length > 8 || /^(?:it|that|this|them|something|stuff)$/.test(what)) return null;
-    const denial = skillDenialOf(t, what);
+    const denial = skillReadOf(t, what);
     if (!denial) return null;
-    if (denial.ambiguous) {
+    if (denial.outcome === "ask") {
       // One question, nothing saved or refused: the answer decides.
       const name = what.length <= 2 ? what.toUpperCase() : what.replace(/\b[a-z]/g, (c) => c.toUpperCase());
-      const reply = compose({ headline: `Do you know ${name}? If you do, it can go on your resume as a fact you confirm; if not, it stays off.`, facts: ["Nothing was changed or saved."] });
+      const reply = compose({ headline: `Do you know ${name}? If you do, it can go on your ${m && /^(?:apps?|applications?)$/.test(m[2]) ? "applications" : m && /^cover letter/.test(m[2]) ? "cover letters" : m && m[2] === "cv" ? "CV" : "resume"} as a fact you confirm; if not, it stays off.`, facts: ["Nothing was changed or saved."] });
       return { intent: "conversation_clarify", reply, resultStatus: "awaiting_user", sends: 0, payload: { kind: "skill_confirm_ask", asked: what } };
     }
     const said = raw.slice(denial.at, denial.end).replace(/[\s,.;!?]+$/, "").trim();

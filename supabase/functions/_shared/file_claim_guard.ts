@@ -26,9 +26,15 @@ export function fileClaimSentences(reply: string): string[] {
 const DOC_NOUN = /\b(?:resumes?|résumés?|cvs?|cover letters?|pdfs?|word (?:file|copy|document)|docx)\b/i;
 // ("one page" / "a one-page PDF" is the document's length, not another page.)
 const OTHER_NOUN = /\b(?:(?<!\b(?:one|single|two|three|1|2|3|per)[- ])pages?|docs?|documents?|Files?|trackers?|spreadsheets?|sheets?|briefs?)\b/;
-const CLAUSE_SPLIT = /\s*(?:,\s*(?:and|but|plus)\s+|;\s*|\s[—–-]\s|,\s+|\s+and\s+|\s+but\s+|\s+plus\s+)\s*/;
+// (Ruling on #929: "... is attached with a prep page for Stripe" splits at "with" too, so the true PDF part is kept.)
+const CLAUSE_SPLIT = /\s*(?:,\s*(?:and|but|plus)\s+|;\s*|\s[—–-]\s|,\s+|\s+and\s+|\s+but\s+|\s+plus\s+|\s+with\s+(?=(?:a|an|the|your|my)\s))\s*/;
+// The kinds of document a clause names: a resume (or CV) and a cover letter are two; "PDF" or "Word copy" alone names none new.
+const DOC_KINDS: [string, RegExp][] = [["resume", /\b(?:resumes?|résumés?|cvs?)\b/i], ["cover letter", /\bcover letters?\b/i]];
+const kindsIn = (text: string) => DOC_KINDS.filter(([, rx]) => rx.test(text)).length || (DOC_NOUN.test(text) ? 1 : 0);
 // A sentence read clause by clause: docOnly (every claim in it is the delivered document), or the sentence with the other claims cut.
-function docClauses(sentence: string): { docOnly: boolean; kept: string | null } {
+// delivered: how many documents ride the turn (true: some, count unknown). A sentence naming more kinds than were delivered is not
+// backed by them (ruling on #929: "resume PDF and cover letter PDF" with one PDF delivered).
+function docClauses(sentence: string, delivered: number = Infinity): { docOnly: boolean; kept: string | null } {
   const body = sentence.trim().replace(/[.!]+$/, "");
   const parts = body.split(CLAUSE_SPLIT).filter((x) => x.trim());
   const kept: string[] = [];
@@ -39,7 +45,7 @@ function docClauses(sentence: string): { docOnly: boolean; kept: string | null }
     if (DOC_NOUN.test(c)) doc = true;
     kept.push(c);
   }
-  if (!dropped) return { docOnly: doc, kept: null };
+  if (!dropped) return { docOnly: doc && kindsIn(kept.join(" ")) <= delivered, kept: null };
   if (!doc || !kept.length) return { docOnly: false, kept: null };
   let text = kept.join(", ");
   // "Your resume and interview prep document are attached." -> "Your resume is attached."
@@ -47,31 +53,28 @@ function docClauses(sentence: string): { docOnly: boolean; kept: string | null }
   if (state && !/\b(?:is|are|attached|here'?s|here is|made|put|built|i|i've)\b/i.test(text)) text += ` is ${state[1]}`;
   return { docOnly: false, kept: `${text}.` };
 }
-function claimedPieces(text: string, documentDelivered: boolean): number[] {
+type Delivered = boolean | number | undefined;
+const countOf = (d: Delivered) => (d === true ? Infinity : typeof d === "number" ? d : 0);
+function claimedPieces(text: string, documentDelivered: Delivered): number[] {
   const ps = pieces(String(text ?? ""));
-  return fileClaimPieces(String(text ?? "")).filter((i) => !(documentDelivered && docClauses(ps[i].text).docOnly));
+  const n = countOf(documentDelivered);
+  return fileClaimPieces(String(text ?? "")).filter((i) => !(n > 0 && docClauses(ps[i].text, n).docOnly));
 }
 // The claims a reply makes that no delivered document backs (career_reply_writer.ts reads these too).
-export function fileClaimsIn(text: string, o: { documentDelivered?: boolean } = {}): string[] {
+export function fileClaimsIn(text: string, o: { documentDelivered?: Delivered } = {}): string[] {
   const ps = pieces(String(text ?? ""));
-  return claimedPieces(text, !!o.documentDelivered).map((i) => ps[i].text.trim());
+  return claimedPieces(text, o.documentDelivered).map((i) => ps[i].text.trim());
 }
-// Whether the reply describes a delivered document (code's own reply on a document turn).
-export function documentClaimed(text: string): boolean {
-  const ps = pieces(String(text ?? ""));
-  return fileClaimPieces(String(text ?? "")).some((i) => { const d = docClauses(ps[i].text); return d.docOnly || d.kept !== null; });
-}
-
-function rewriteText(text: string, documentDelivered = false): string {
+function rewriteText(text: string, documentDelivered: Delivered = false): string {
   const ps = pieces(String(text ?? ""));
   const claimed = new Set(claimedPieces(text, documentDelivered));
   if (!claimed.size) return String(text ?? "").trim();
   const drop = new Set<number>();
   for (const i of claimed) {
     const body = ps[i].text.trim();
-    if (documentDelivered) {
+    if (countOf(documentDelivered) > 0) {
       // The true PDF part of the sentence is kept; the claims beside it go.
-      const d = docClauses(body);
+      const d = docClauses(body, countOf(documentDelivered));
       if (d.kept) { ps[i] = { ...ps[i], text: d.kept }; continue; }
     }
     const h = HEADLINE.exec(body);
@@ -90,10 +93,10 @@ function rewriteText(text: string, documentDelivered = false): string {
 
 export interface ClaimOut { reply: string; parts?: string[]; [k: string]: unknown }
 // madeLinks: the links of the Files made this turn (minted by code). A claim stands only when one of them is in the reply.
-// o.documentDelivered: a document rides this turn (handler-career: turnDocuments, result.documents, artifact.pdf).
-export function guardFileClaim<T extends ClaimOut>(out: T, madeLinks: string[], o: { documentDelivered?: boolean } = {}): { out: T; rewritten: boolean; claims: string[] } {
+// o.documentDelivered: how many documents ride this turn (handler-career: turnDocuments, result.documents, artifact.pdf); true: some.
+export function guardFileClaim<T extends ClaimOut>(out: T, madeLinks: string[], o: { documentDelivered?: Delivered } = {}): { out: T; rewritten: boolean; claims: string[] } {
   const reply = String(out?.reply ?? "");
-  const doc = !!o.documentDelivered;
+  const doc = o.documentDelivered;
   const ps = pieces(reply);
   const found = claimedPieces(reply, doc).map((i) => ps[i].text.trim());
   if (!found.length) return { out, rewritten: false, claims: [] };

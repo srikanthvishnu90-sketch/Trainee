@@ -212,7 +212,13 @@ Deno.test({
         assertEquals(outcomes(await prepareAhead(deps)), [[JOB2, "asked"], [JOB, "asked"]].sort((a, b) => a[0].localeCompare(b[0])));
         const keys = await openKeys();
         essayKeys = keys.filter((k) => k.startsWith("job:"));
-        assertEquals(keys.filter((k) => !k.startsWith("job:")), ["fact:phone", "fact:sponsorship", "fact:work_authorization"]);
+        // architect amendment (D-095, owner 2026-11-17): a confirmed resume's header phone is a confirmed fact while that exact
+        // resume is the confirmed record (career_apply_profile_for reads it only while its upload hash is the record's), so the
+        // phone is asked only when no such header phone is read. This fixture's resume is confirmed with "+1 555-0100" on top.
+        const headerPhone = JSON.parse(await pg.sql(`select coalesce(json_agg(json_build_object('value', f->>'value', 'sha', f#>>'{source_ref,upload_sha256}')), '[]') from jsonb_array_elements(coalesce(public.career_apply_profile_for('${PERSON}')->'facts', '[]')) f where f->>'id' = 'resume-header:phone'`));
+        const recordSha = await pg.sql(`select sha256 from public.career_resume_record where user_id = '${PERSON}' and state = 'confirmed'`);
+        assertEquals(headerPhone, [{ value: "+1 555-0100", sha: recordSha }], "the header phone is read, bound to the confirmed resume's upload hash");
+        assertEquals(keys.filter((k) => !k.startsWith("job:")), headerPhone.length ? ["fact:sponsorship", "fact:work_authorization"] : ["fact:phone", "fact:sponsorship", "fact:work_authorization"]);
         assertEquals(essayKeys.length, 2, `the same essay label is two questions, one per posting, never one that travels: ${keys.join(",")}`);
         const rows = JSON.parse(await pg.sql(`select coalesce(json_agg(json_build_object('key', key, 'label', label, 'company', company, 'jobs', job_ids) order by company), '[]') from public.career_apply_questions where user_id = '${PERSON}' and key like 'job:%'`));
         // Each row is bound to the engine's own posting id for that run (the page it opened), one per employer.
@@ -223,7 +229,7 @@ Deno.test({
       const FIRST_WHY = "I built the TEST Chat analytics pipeline and want to keep building it.";
       const SIBLING_WHY = "TEST Sibling ships weekly and I want to learn that pace.";
       await t.step("their words: phone, sponsorship and work authorization used by them; the first employer's essay typed for it alone", async () => {
-        await useAll(["Phone", SPONSOR, AUTH]);
+        await useAll([SPONSOR, AUTH]); // architect amendment (D-095): the phone is the confirmed header's, not asked
         const shownWhy = await untilShown(WHY, COMPANY);
         const nWhy = numbered(shownWhy, WHY, COMPANY);
         const saved = await say(nWhy ? `${nWhy} ${FIRST_WHY}` : FIRST_WHY);
@@ -244,7 +250,8 @@ Deno.test({
         tailored = row.payload.resume_sha256;
         assertEquals(row.payload.resume_tailored, true);
         const values = Object.fromEntries(row.payload.fields.filter((f: any) => f.name !== "resume").map((f: any) => [f.name, f.value]));
-        assertEquals(values, { first_name: "Jordan", last_name: "Rivera", email: "jordan.rivera@example.test", phone: "312-555-0142", sponsorship: "no", work_auth: "yes", why: FIRST_WHY });
+        // architect amendment (D-095): the phone is the confirmed resume header's (+1 555-0100); the person's chat line was never used.
+        assertEquals(values, { first_name: "Jordan", last_name: "Rivera", email: "jordan.rivera@example.test", phone: "+1 555-0100", sponsorship: "no", work_auth: "yes", why: FIRST_WHY });
         assertEquals(await pg.sql(`select count(*) from public.career_apply_prepared where user_id = '${PERSON}' and job_id = '${JOB2}'`), "0", "the sibling is not prepared on the first's essay");
       });
 
@@ -286,8 +293,9 @@ Deno.test({
         assertEquals(done.length, 2);
         assertEquals([site.posts.apply.length, site2.posts.sibling.length], [1, 1], "exactly one POST each");
         const a = site.posts.apply[0], b = site2.posts.sibling[0];
-        assertEquals([a.first_name, a.last_name, a.email, a.phone, a.sponsorship, a.work_auth, a.why], ["Jordan", "Rivera", "jordan.rivera@example.test", "312-555-0142", "no", "yes", FIRST_WHY]);
-        assertEquals([b.first_name, b.last_name, b.email, b.phone, b.sponsorship, b.work_auth, b.why], ["Jordan", "Rivera", "jordan.rivera@example.test", "312-555-0142", "no", "yes", SIBLING_WHY]);
+        // architect amendment (D-095): each employer receives the confirmed resume header's phone.
+        assertEquals([a.first_name, a.last_name, a.email, a.phone, a.sponsorship, a.work_auth, a.why], ["Jordan", "Rivera", "jordan.rivera@example.test", "+1 555-0100", "no", "yes", FIRST_WHY]);
+        assertEquals([b.first_name, b.last_name, b.email, b.phone, b.sponsorship, b.work_auth, b.why], ["Jordan", "Rivera", "jordan.rivera@example.test", "+1 555-0100", "no", "yes", SIBLING_WHY]);
         assertEquals(site.upload("apply"), tailored, "the first's tailored resume, byte for byte");
         // The queue's job_id is the engine's posting key (the page it submitted to); each row carries its own employer's confirmation.
         const rows = JSON.parse(await pg.sql(`select coalesce(json_agg(json_build_object('company', company, 'state', state, 'conf', confirmation_id) order by confirmation_id), '[]') from public.career_apply_jobs where user_id = '${PERSON}'`));

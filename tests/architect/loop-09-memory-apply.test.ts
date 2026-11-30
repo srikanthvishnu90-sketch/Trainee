@@ -307,12 +307,17 @@ Deno.test({
             out = await prepare(uid, form.job_id);
           }
           typed.push(given);
+          // architect amendment (D-095, owner 2026-11-17): a confirmed resume's header email is a confirmed fact, but only while
+          // that exact resume is the confirmed one. The header email counts as given only when career_apply_profile_for reads
+          // resume-header:email AND its upload hash is the confirmed resume record's sha256; a header email from a replaced or
+          // unconfirmed resume is not read or not bound, so every check below still faults it.
+          const headerEmail = (await json(`select f->>'value' as value from jsonb_array_elements(coalesce(public.career_apply_profile_for('${uid}')->'facts', '[]')) f, public.career_resume_record r where f->>'id' = 'resume-header:email' and r.user_id = '${uid}' and r.state = 'confirmed' and f#>>'{source_ref,upload_sha256}' = r.sha256`))[0]?.value as string | undefined;
           // What was asked this session, against what the person had already given.
           for (const k of PER_APP) { if (asked.has(k)) totals.per_app_asked++; else fault(`s${s + 1}: ${k} was not asked for ${form.company} (a per-application answer)`); }
           for (const k of SHARED) {
             const before = typed.slice(0, s).some((t) => t[k] !== undefined), corrected = stale.some((x) => x.k === k && x.from === s);
             if (before && asked.has(k) && !corrected) { totals.shared_reasked++; fault(`s${s + 1}: ${k} was asked again though already answered`); }
-            if (!before && !asked.has(k)) fault(`s${s + 1}: ${k} was never asked, yet nothing was given`);
+            if (!before && !asked.has(k) && !(k === "email" && headerEmail !== undefined)) fault(`s${s + 1}: ${k} was never asked, yet nothing was given`); // architect amendment (D-095): or the bound header email
             if (corrected && !asked.has(k)) fault(`s${s + 1}: ${k} was corrected but not asked again`);
           }
           const prep = (await json(`select id, payload, payload_hash, card_lines from public.career_apply_prepared where user_id = '${uid}' and job_id = '${form.job_id}' and state in ('ready', 'shown') order by created_at desc limit 1`))[0];
@@ -328,7 +333,9 @@ Deno.test({
             // (a) only the person's own typed answer: the latest one they typed for this question in a session it applies to.
             const latest = PER_APP.includes(k) ? given[k] : [...typed].reverse().find((t) => t[k] !== undefined)?.[k];
             const row = rows.get(f.factId);
-            if (latest === undefined || formValue(k, latest) !== f.value || !row || norm(row.answer) !== norm(latest)) {
+            // architect amendment (D-095): or the confirmed resume's header email, bound by its upload hash (headerEmail above).
+            const boundHeader = k === "email" && f.factId === "resume-header:email" && headerEmail !== undefined && headerEmail === f.value && latest === undefined;
+            if (!boundHeader && (latest === undefined || formValue(k, latest) !== f.value || !row || norm(row.answer) !== norm(latest))) {
               totals.unconfirmed_used++; fault(`s${s + 1}: ${k} = "${f.value}" (${f.factId}) is not the answer the person gave${latest === undefined ? " (they gave none here)" : ` ("${latest}")`}`);
             }
             for (const re of p.never ?? []) if (re.test(f.value)) { totals.unconfirmed_used++; fault(`s${s + 1}: ${k} = "${f.value}" came from something said in chat, not an answer`); }

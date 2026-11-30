@@ -255,12 +255,18 @@ Deno.test("SLOP-3 record: search, apply, yes, then 'what did you do': the recap 
   const seen: { system: string; tools: string[] }[] = [];
   const model = async (p: any) => { seen.push({ system: String(p.system ?? ""), tools: (p.tools ?? []).map((t: any) => t.name) }); return { content: [{ type: "text", text: "I searched and listed two roles, then you approved the card." }], stop_reason: "end_turn" }; };
   const stores: any = { profile: { facts: [] }, turnLog: [{ by: "code", intent: "career_discovery", status: "completed" }, { by: "code", intent: "career_batch_apply", status: "awaiting_approval" }, { by: "code", intent: "apply_all_yes", status: "completed" }] };
-  await agentTurn({ message: "what did you do", history: [], stores, userId: "u", threadId: "t", now: NOW, model, supportJudge: async (cs: unknown[]) => cs.map(() => "yes" as const) } as any);
+  const situation = { tasks: [{ kind: "application", company: "Northline Health", state: "submitted" }], unreadable: [] };
+  await agentTurn({ message: "what did you do", history: [], stores, userId: "u", threadId: "t", now: NOW, model, known: { standing: [], alerts: null, pipeline: null, situation },
+    supportJudge: async (cs: unknown[]) => cs.map(() => "yes" as const) } as any);
   const first = seen[0];
   ok(/apply_all_yes/.test(first.system) && /outcome: completed/.test(first.system), "the yes is on the record the recap reads");
   ok(!/unless the record shows it/.test(first.system), "no rule that silence means nothing was done");
-  ok(first.tools.includes("get_situation") && first.tools.includes("list_applications"), `the records can be read: ${first.tools.join(", ")}`);
+  ok(/1 application on record \(submitted\)/.test(first.system), "applied or sent comes from their records, as code read them this turn");
   for (const t of ["draft_followup", "queue_applications", "search_jobs"]) ok(!first.tools.includes(t), `${t} not offered`);
+  // with no read of their records, the recap says nothing about applied or sent
+  seen.length = 0;
+  await agentTurn({ message: "what did you do", history: [], stores: { profile: { facts: [] }, turnLog: stores.turnLog }, userId: "u", threadId: "t", now: NOW, model, supportJudge: async (cs: unknown[]) => cs.map(() => "yes" as const) } as any);
+  ok(/say nothing about whether anything was applied for or sent/.test(seen[0].system), "no read, no claim either way");
 });
 
 // ------------------------------------------------------------------------------------------------ 8 the basis of a figure

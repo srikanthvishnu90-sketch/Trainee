@@ -138,18 +138,22 @@ const COND_LEAD = /^\W*(?:if|once|when|after|as soon as|unless)\s+you\s+(?!(?:\w
 const FILLER = /^\W*(?:no worries|no problem|never fear|nothing else to do(?: now)?|don't worry|not to worry)\b[\s,.!:—–-]*/i;
 // Round 4: a dated "Status: submitted on Nov 3." is the records' status (APPLICATION_STATUS), not the assistant's deed.
 const LABEL_STATUS = /^\W*[\w' ]{1,30}:\s*(?:submitted|applied|sent)\b/i;
-// Round 5: dated-ness is per clause; a clause is dated by its own date or by one later in the sentence with no other apply
-// predicate between ("…has been submitted, confirmation 88213", "…was submitted, per your records, on Nov 3").
+// Round 5: dated-ness is per clause; a clause is dated by its own date or by a later BARE date or confirmation clause (no
+// subject or verb of its own) with no other apply predicate between ("…has been submitted, confirmation 88213", "…was
+// submitted, per your records, on Nov 3"). "…, and Acme closed on Nov 3" has its own subject and verb, so it dates nothing.
 function clauseClaims(said: RegExp, x: string, labelled = false, dated?: boolean): boolean {
   const cls = x.split(CLAUSE_SPLIT).map((c) => c.trim().replace(/^(?:and|but|so)\s+/i, "").replace(FILLER, "")).filter(Boolean);
   const datedAt = (i: number) => {
-    for (let j = i; j < cls.length; j++) { if (j > i && (said.test(cls[j]) || APPLY_PRED.test(cls[j]))) return false; if (DATED.test(cls[j])) return true; }
+    for (let j = i; j < cls.length; j++) { if (j > i && (said.test(cls[j]) || APPLY_PRED.test(cls[j]))) return false; if (DATED.test(cls[j]) && (j === i || bareDate(cls[j]))) return true; }
     return false;
   };
   return cls.some((cl, i) => !(labelled && i === 1) && (dated === undefined || datedAt(i) === dated) && said.test(cl) && !CLAUSE_NEG.test(cl) && !CLAUSE_PENDING.test(cl) && !(i > 0 && (COND_LEAD.test(cls[i - 1]) || (/^\W*(?:applied|submitted)\b/i.test(cl) && USED_NOUN.test(cls[i - 1])))));
 }
 const STATUS_EVIDENCE = String.raw`(?:\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b|\b\d{1,2}\/\d{1,2}\b|\b(?:19|20)\d\d-\d\d-\d\d\b|\bconfirmation\b|\b(?:on|last)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\byesterday\b)`;
 const DATED = new RegExp(STATUS_EVIDENCE, "i");
+const BARE_WORD = /^(?:per|your|the|my|records?|tracker|according|to|as|of|on|at|by|in|with|number|no|id|ref|reference|code)$/i;
+const bareDate = (cl: string) => cl.replace(new RegExp(STATUS_EVIDENCE, "gi"), " ").split(/[\s()\[\],.;:!#"]+/).filter(Boolean)
+  .every((w) => BARE_WORD.test(w) || /^[A-Z0-9-]*\d[A-Z0-9-]*$|^[A-Z]{2,}\d*$/.test(w));
 const APPLY_PRED = /\b(?:applied|submitted|sent|filed|went (?:in|out|through)|gone out)\b/i;
 // "Remote filter: applied." applies a filter, not for a job.
 const USED_NOUN = /\b(?:filters?|format\w*|styles?|templates?|settings?|changes?|edits?|fix(?:es)?|codes?|discounts?)\b/i;

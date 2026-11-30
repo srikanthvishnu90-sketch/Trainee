@@ -160,3 +160,17 @@ Deno.test("SLOP-5b-12 honest text with no application subject is no claim; a lat
   eq(claimed("Your application to Acme was submitted, per your records, on Nov 3.", READ), false, "dated later in the sentence, read");
   ok(claimed("Your application to Acme was submitted, per your records, on Nov 3."), "no read");
 });
+
+// Round 7 of #940 (ruled): a later clause dates a status only when it is a bare date or confirmation (no subject or verb of
+// its own); "…, and Acme closed on Nov 3" dates nothing.
+const OWN_CLAUSE = [
+  "Your application to Stripe has been submitted, and Acme closed on Nov 3.", "Your application has been submitted, and the role closes Dec 5.",
+  "Your application has been submitted, the deadline was Nov 3.", "Your application has been submitted, the role posted on Nov 3.",
+  "Your application has been submitted, Acme's confirmation email arrived Nov 3.", "Your application has been submitted, I saw Acme's confirmation yesterday.",
+  "Your application has been submitted, Nov 3 was when Acme closed.",
+];
+Deno.test("SLOP-5b-13 a later clause with its own subject and verb never dates a status; a bare date or confirmation clause does", () => {
+  for (const r of OWN_CLAUSE) ok(claimed(r, READ), `claim with a read: ${r}`);
+  for (const r of ["Your application to Acme was submitted, per your records, on Nov 3.", "Your application to Stripe has been submitted, confirmation 88213.",
+    "Your application has been submitted, on Nov 3.", "Your application has been submitted (confirmation ABC)."]) eq(claimed(r, READ), false, `backed: ${r}`);
+});

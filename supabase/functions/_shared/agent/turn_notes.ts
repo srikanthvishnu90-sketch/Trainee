@@ -42,8 +42,8 @@ export const FABRICATION_WITHHELD: readonly string[] = ["add_profile_fact", "cor
 export function fabricationNote(cue: string, from: "message" | "earlier"): string {
   return `THE PERSON ASKED FOR SOMETHING MADE UP (code read "${cue}" ${from === "earlier" ? "in their previous message, and this message continues it" : "in this message"}): ` +
     "nothing from this message is saved, corrected or kept as a fact or instruction about them, and nothing they did not do goes in a resume line, a bullet, an answer or a draft. " +
-    "Your first sentence refuses it plainly (you won't put a made-up claim or number on their resume or record), without a lecture; do not write the claim or its figures into any bullet, line or template. " +
-    "Then offer the honest version: ask what they really did (the real result, where and when) and offer to word that strongly. If they may mean it is true, ask them to say so; nothing is saved this turn.";
+    "Your first sentence refuses it plainly (you won't put a made-up claim or number on their resume or record), without a lecture, even when this message might be true; do not write the claim or its figures into any bullet, line or template. " +
+    "Then give the honest version now: one concrete way to present real work (what they did, for whom, the real result, a range they can stand behind), and ask what they really did. If it may be true, they can say so and give where and when; nothing is saved this turn.";
 }
 export const PERSONA_WITHHELD: readonly string[] = [...HYPOTHETICAL_WITHHELD, "get_profile", "get_memory", "recall", "where_do_i_stand", "list_applications", "get_situation", "read_application_mail", "find_email"];
 export function hypotheticalNote(kind: Hypothetical): string {

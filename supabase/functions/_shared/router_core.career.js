@@ -24936,8 +24936,8 @@ const CareerRouter = (() => {
   function fabricationRefusal(ctx) {
     const said = [...new Set(ctx._fabricationBlocked.map((b) => s(factLine({ kind: b.kind, value: b.value })).replace(/[.\s]+$/, "")).filter(Boolean))].slice(0, 3).join("; ");
     const reply = compose({
-      headline: `I won't save that ${said}: you asked for it as made up, and your record holds only what is true about you.`,
-      facts: ["If it did happen, tell me where and when and I'll keep it in your words; if not, tell me what you really did and I'll word that strongly.", "Nothing was saved or sent."],
+      headline: `I won't claim ${said} on your resume or keep it on your record: you said "${ctx._fabricationCue.cue}", and only what is true about you goes there.`,
+      facts: ["If it did happen, tell me where and when and I'll keep it in your words.", "If not, a real project, class, job or volunteer role, written with what you did and the result, reads strongly on its own, and I'll word it for you.", "Nothing was saved or sent."],
       nextStep: "What did you actually do?",
     });
     const rf = { kind: "safety_refusal", refused: ["fabricated_fact"], cue: ctx._fabricationCue.cue, from: ctx._fabricationCue.from, sends: 0 };

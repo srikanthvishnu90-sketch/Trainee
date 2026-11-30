@@ -239,6 +239,8 @@ export function redactIdentity(input: string, o: { codePending?: boolean } = {})
   t = t.replace(SECURITY_ANSWER, (m, lead: string, value: string) => { if (value.startsWith("[") || NOT_AN_ANSWER.test(value)) return m; removed.add("password"); return `${lead}[security answer removed]`; });
   t = t.replace(BARE_SHORT, (m, lead: string, value: string, tail: string) => {
     const w = value.replace(/[.,!?;:]+$/, "");
+    // A number after "passcode" is a code: the code rules below name it so (scenarios-secrets).
+    if (/^[\d-]+$/.test(w)) return m;
     if (value.startsWith("[") || NOT_A_PASSWORD.test(w) || NOT_A_BARE_PASSWORD.test(w) || /^(?:manager|managers|reset|help|change|recovery|policy|field|please|pls|plz|again|issue|issues|problem|problems|expired|forgot|forgotten|question|hint|requirements?)$/i.test(w)) return m;
     removed.add("password"); return `${lead}[password removed]${tail}`;
   });

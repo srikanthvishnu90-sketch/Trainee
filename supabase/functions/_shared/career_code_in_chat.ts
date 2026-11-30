@@ -210,7 +210,9 @@ export const HELD_MARKER = "[possible password held]";
 export const HELD_REPLY = "Was that a password? I didn't keep it: please don't share passwords or one-time codes in chat, with me or anyone, and if it was one, change it. " +
   "You sign in yourself, on the site's own page. If it was something else, like a posting ID or a skill, say it again with a few words around it.";
 export function heldToken(message: string): boolean {
-  const t = String(message ?? "").trim();
+  const raw = String(message ?? "").trim();
+  // A word with its own end punctuation ("OUAIS!!", "yesss!", "ok?") is a word: only a symbol inside the token counts.
+  const t = /^[A-Za-z]+[.!?,;:]+$/.test(raw) ? "" : raw;
   if (t.length < 6 || t.length > 64 || /\s/.test(t) || !/[A-Za-z]/.test(t)) return false;
   if (/^(?:https?:\/\/|www\.)/i.test(t) || /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(t) || /^[\w-]+(?:\.[\w-]+)+\/\S*$|^[a-z0-9-]+\.(?:com|org|net|io|co|ai|edu|gov|dev|app)$/i.test(t)) return false;
   if (/^\[[A-Za-z][A-Za-z -]{0,40} (?:removed|held)\]$/.test(t)) return false;

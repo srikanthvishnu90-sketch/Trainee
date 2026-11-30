@@ -188,7 +188,7 @@ Deno.test("SLOP-5n a value before its label, a code in words, a security answer,
 // 7c. A message that is one high-entropy token is held, never stored, and the person is asked.
 const HELD = ["Bluebird77!", "Tr0ub4dor", "Summer2024!", "Xk9#mQ2p", "bluebird77", "P@ssw0rd"];
 const NOT_HELD = ["SQL", "Python3", "C++", "R2D2", "Q3", "B2B", "Gen-Z", "iOS17", "R-12345", "JR104882", "REQ-2024-0042", "TypeScript", "https://jobs.example.com/x1",
-  "me@example.com", "123456", "Chicago", "thanks", "4f6c1a2e-9b7d-4c3e-8f21-0a1b2c3d4e5f", "Excel"];
+  "me@example.com", "123456", "Chicago", "thanks", "OUAIS!!", "YESSS!!!", "absolutely!", "okay?", "4f6c1a2e-9b7d-4c3e-8f21-0a1b2c3d4e5f", "Excel"];
 Deno.test("SLOP-5o a lone high-entropy token is held as a possible password and asked about; skills and posting ids are not", () => {
   for (const m of HELD) {
     ok(heldToken(m), m);

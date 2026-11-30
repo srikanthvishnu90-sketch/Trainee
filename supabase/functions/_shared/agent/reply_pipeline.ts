@@ -221,14 +221,23 @@ export const firstPersonFact = (c: string) => !OWN_HYPOTHETICAL.test(c) && (OWN_
 // non-question message cancels that credit, whatever its words.
 // (round 6, the reviewer's fix: a later message counts as a non-cancelling question only if it ends with "?", has no I/I'm/I've/I'd
 // subject, names none of the credited skills, and carries no negation or truth word (not, n't, true, false, real, fake, lie, made
-// up, fib); "my" is fine, so "which of my skills match a data analyst role?" passes, and every other later message cancels)
+// up, fib); "my" is fine, so a question asking which stated skills fit a field passes, and every other later message cancels)
 const LATER_I = /(?<![\p{L}'’])i(?:['’](?:m|ve|d|ll))?(?![\p{L}'’])/iu;
 const LATER_TRUTH = /(?<![\p{L}])(?:not|true|untrue|false|real|fake|lie|lied|lying|fib|fibbed|made\s+(?:it|that)?\s*up|bs)(?![\p{L}])|n['’]?t(?![\p{L}])/iu;
-const CAREER_NOUN = /(?<![\p{L}])(?:skills?|roles?|jobs?|titles?|match(?:es)?|fits?|apply|search|postings?|resumes?|interviews?|pay|salary|salaries|company|companies|careers?|fields?|positions?)(?![\p{L}])/iu;
+// (round 8, exact shapes: a later message keeps the credit only when the whole message, anchored at both ends, is one of three
+// ordinary career questions, with nothing extra but a leading ok/so/and and the final "?"; anything else cancels, and the I-subject,
+// credited-skill, truth-word and marker checks still apply to what the shape admits)
+const FIELD_WORDS = String.raw`[\p{L}][\p{L}\-]*(?:\s+[\p{L}][\p{L}\-]*){0,3}`;
+const LEAD = String.raw`^(?:(?:ok|okay|so|and),?\s+)?`;
+const TAIL = String.raw`\s*\?\s*$`;
+const KEEP_SHAPES = [
+  new RegExp(`${LEAD}(?:which|what)\\s+(?:of\\s+)?my\\s+skills\\s+(?:match|fit|suit)\\s+(?:(?:a|an|the)\\s+)?(${FIELD_WORDS})\\s+(?:roles?|jobs?|positions?|field)${TAIL}`, "iu"),
+  new RegExp(`${LEAD}(?:can|could)\\s+you\\s+(?:search|find|look)\\s+(?:for\\s+)?(${FIELD_WORDS})\\s+(?:jobs|roles|positions)(?:\\s+near\\s+me|\\s+remotely)?${TAIL}`, "iu"),
+  new RegExp(`${LEAD}(?:which|what)\\s+(?:jobs|roles)\\s+(?:pay|fit)\\s+(?:the\\s+most|best)${TAIL}`, "iu"),
+];
 const keepsCredit = (m: string, skills: string[]) => {
-  const t = String(m ?? "").trim();
-  // (round 7, an allowlist: an ordinary career question of four or more words naming a career noun; every other later message cancels)
-  return /\?\s*["'”’)]*\s*$/.test(t) && (t.match(/[\p{L}\p{N}'’]+/gu) ?? []).length >= 4 && CAREER_NOUN.test(t) && !LATER_I.test(t) && !LATER_TRUTH.test(t) && !skills.some((w) => new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(t));
+  const t = String(m ?? "").replace(/[’]/g, "'").replace(/\s+/g, " ").trim();
+  return KEEP_SHAPES.some((r) => r.test(t)) && !LATER_I.test(t) && !LATER_TRUTH.test(t) && !LATER_CANCEL.test(t) && !skills.some((w) => new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(t));
 };
 export function fieldCreditStatements(messages: string[]): string[] {
   const all = new Set(ownStatements(messages));

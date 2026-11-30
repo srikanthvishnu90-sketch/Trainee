@@ -42,7 +42,8 @@ export async function answerOneByOne(say: Say, answers: [RegExp | string, string
       const said: string[] = [];
       for (const [n, q] of many) {
         const k = left.findIndex(([re]) => typeof re === "string" ? q.includes(re) : re.test(q));
-        if (k >= 0) said.push(`${n} ${left.splice(k, 1)[0][1]}`);
+        // Architect amendment (D-093, ruling a): "use 1" is that question's offered draft, so on a numbered line it is "N use N".
+        if (k >= 0) { const v = left.splice(k, 1)[0][1]; said.push(`${n} ${/^use \d+$/i.test(v) ? `use ${n}` : v}`); }
       }
       if (!said.length) throw Error(`none of the questions shown is one to answer: ${s.reply}`);
       const r = await say(said.join("\n"));

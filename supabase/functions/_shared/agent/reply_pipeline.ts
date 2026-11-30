@@ -335,7 +335,10 @@ export function missingSpecifics(clause: string, units: EvidenceUnit[], strict =
 const POSTING_CLAIM = /\b(?:openings?|postings?|posted|vacanc(?:y|ies)|hiring|hires|listings?|listed|job ads?|positions? (?:open|available)|(?:is|are) open|apply (?:to|for|at)|apply you|now accepting|(?:send|submit) (?:your|my|the) (?:resume|application)s? to|available (?:near|in|around|now|right now)|(?:jobs?|roles?|positions?|work)\s+(?:\w+\s+){0,4}?(?:near|around|close to)\s+(?:you|your|me|here)|(?:near|around) (?:you|your|me)\b[^.?!]{0,40}\b(?:jobs?|roles?)|in your (?:city|area|town))\b/i;
 // (a posting denied, "not postings", "no openings", claims none)
 const NO_POSTING = /\b(?:not|no|never|nor|zero|0)\s+(?:an?\s+|any\s+)?(?:[\p{L}-]+\s+){0,2}?(?:openings?|postings?|listings?|vacanc(?:y|ies))\b/giu;
-const forClaim = (us: EvidenceUnit[], text: string) => POSTING_CLAIM.test(String(text).replace(NO_POSTING, " ")) ? us.filter((u) => u.kind !== "suggestion" && u.kind !== "said") : us;
+// (R13b, dev H022: "All the skills you listed match: …" is no posting claim; what the person listed, named or told is their own words)
+const GENERAL_FIELD = /(?<![\p{L}])(?:commonly|typically|usually|generally|often|in\s+general)\s+(?:involves?|uses?|includes?|calls?\s+for|relies\s+on|needs?)(?![\p{L}])/iu;
+const YOU_SAID = /(?<![\p{L}])you(?:['’]ve|\s+have)?\s+(?:just\s+|already\s+)?(?:listed|named|mentioned|told\s+me|gave|said|shared|described)(?![\p{L}])/giu;
+const forClaim = (us: EvidenceUnit[], text: string) => POSTING_CLAIM.test(String(text).replace(NO_POSTING, " ").replace(YOU_SAID, " ")) ? us.filter((u) => u.kind !== "suggestion" && u.kind !== "said") : us;
 const TAG_AFTER_STOP = /([.!?])(["'\u201d)\]]*)[ \t]*(\[E\d+(?:\s*,\s*E\d+)*\])/g;
 // "those four", "these 3", "the two": a count referring back to items
 const COUNT_REF = /\b(those|these|the)\s+(two|three|four|five|six|seven|eight|nine|ten|[2-9]|10)\b/i;
@@ -612,6 +615,20 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
   // (review of a339b806a, B3: a field knowledge example or class word credited to them must be in the words of theirs a clause rests on)
   const theirWords = ledger.units.filter((u) => u.kind === "said" || u.kind === "record").map((u) => u.text).join("\n");
   const usesSaid = (t: string, u: EvidenceUnit) => ledger.units.filter((x) => x.uses).every((x) => !usesTermsUnsaid(t, x.text, u.text).length);
+  // R13b (S3 sitting on 2ce1481ed, dev H022 on almost every pass; D-100 amended): a clause that maps the person's OWN stated skills
+  // to what a field commonly involves, worded with the field as its grammatical subject ("All the skills you named match: data
+  // analyst work commonly involves a database query language (your SQL), a spreadsheet (Excel) …"), was never a D-100 pair: the
+  // pair read only a clause whose subject is "you", so every such mapping dropped and the empty-search floor answered instead. Such a
+  // clause is judged as the pair too, against their words and the field-knowledge unit together, only when it is about them, carries
+  // no pay, status, outcome, posting, employer or Trainee claim, and every name and figure in it is in one unit of their own words
+  // or confirmed record (ownStatements: first person, never someone else's skill, a wish or a plan; figures as whole numbers). The
+  // rest of D-100 stands: a field-knowledge term credited to them must be in their words, and the judge must say yes to both halves.
+  const ownUnits = ledger.units.filter((u) => u.kind === "said" || u.kind === "record");
+  // (its field half is general knowledge, as the unit words it, "commonly involves": never a role's, a posting's or a team's
+  // requirement, "The role requires SQL, which you know", "Your SQL fits their reporting team", "their team needs you")
+  const mapsOwn = (t: string, whole = t) => aboutThem(t) && GENERAL_FIELD.test(whole) && !SAID_THIRD.test(whole) && !SAID_EMBEDDED_ROLE.test(whole) && !SAID_TRAINEE.test(t) && !SAID_MONEY.test(t) && !SAID_STATUS.test(t) && !hireStatus(t) && !OUTCOME_THEM.test(t) &&
+    !NOT_PAIR.test(t) && !POSTING_CLAIM.test(t.replace(NO_POSTING, " ").replace(YOU_SAID, " ")) && !saidBarred(t) && !mentioned(t).length && !unknownIn(t) &&
+    ownUnits.some((u) => wholeNumbersIn(t, u.text) && hardParts(t).names.length > 0 && !missingSpecifics(t, [u], true).some((m) => /\d/.test(m) || !jobTitleWord(m, t)));
   lines.forEach((l, a) => l.forEach((x, b) => {
     if (/^\s*(?:https?:\/\/\S+\s*)*$/.test(x)) return;
     const { ids, text } = tagsOf(x);
@@ -673,7 +690,7 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
       // (round 12: an unknown subject rests only on a unit that names it as its employer; a carried subject never rests on a posting
       // record whose employer code cannot tell, which is some other employer's posting)
       // (S3 r12c: the person's own words back only a clause about them, never one about an employer)
-      const allowedUnits = forClaim(units, c).filter(notUsesFor(c)).filter((u) => !(subject && !ownSubj && !u.owner && u.source === "an earlier reply in this chat") && !(u.kind === "said" && (subject || saidBarred(c) || saidBarred(text) || !saidSubject(c) || !usesSaid(c, u))) &&
+      const allowedUnits = forClaim(units, c).filter(notUsesFor(c)).filter((u) => !(subject && !ownSubj && !u.owner && u.source === "an earlier reply in this chat") && !(u.kind === "said" && (subject || saidBarred(c) || saidBarred(text) || !(saidSubject(c) || mapsOwn(c, text)) || !usesSaid(c, u))) &&
         (unknownSubject(subject) ? namesAsEmployer(u, subject!) :
           mine(u, subject) || (!!subject && !ownSubj && !u.owner && !u.posting && (anyNamed.get(u.id) ?? []).length === 0)));
       if (!allowedUnits.length) return fail(a, b, text, subject ? `no cited unit is about ${subject}` : "it names no employer, and every unit that could hold it is one employer's", subject);
@@ -748,7 +765,7 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
     // it. The judge holds the rest: a yes means each half is stated by its own passage. Never for a clause with an employer subject or
     // frame (c.units holds their unit only then; saidBarred), a posting claim (forClaim), or a pay, status or outcome claim.
     let paired = false, pairAsks: { k: number; claim: string; source: string }[] = [];
-    if (o.judge && !c.subject && saidSubject(c.clause) && !saidBarred(c.clause) && !saidBarred(c.claim) && !NOT_PAIR.test(c.clause) && !POSTING_CLAIM.test(c.clause.replace(NO_POSTING, " ")) &&
+    if (o.judge && !c.subject && (saidSubject(c.clause) || mapsOwn(c.clause, c.claim)) && !saidBarred(c.clause) && !saidBarred(c.claim) && !NOT_PAIR.test(c.clause) && !POSTING_CLAIM.test(c.clause.replace(NO_POSTING, " ").replace(YOU_SAID, " ")) &&
       !hp.quant.length && !hp.years.length && hp.numbers.length === (c.clause.match(/\d+(?:[.,]\d+)?/g) ?? []).length) {
       const roleHalf = ledger.units.filter((u) => u.kind === "suggestion");
       const own = (u: EvidenceUnit) => wholeNumbersIn(c.clause, u.text) && !missingSpecifics(c.clause, [u], true).some((m) => /\d/.test(m) || !jobTitleWord(m, c.clause)) &&

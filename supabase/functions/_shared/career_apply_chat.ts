@@ -445,7 +445,8 @@ export interface ApplyChatDeps {
   // R13 messy intent: what the person typed, when the handler routes by a plainer reading of it (said back before the batch).
   typed?: string;
   // R13 messy intent: the File of a fit ask's matches, each with what its posting asks for (code-built; absent, the chat lists them).
-  roleFile?: (title: string, rows: (ShortlistEntry & { needs: string })[]) => Promise<string | null>;
+  // D-110 (2): made as the F-05 family's stored view (fitFileView) through FileService.createFamily; returns the File's link.
+  roleFile?: (title: string, view: unknown) => Promise<string | null>;
   postings: { search(words: string[], limit: number): Promise<any[]> };
   wants: WantStore;
   apps: () => Promise<AppRow[]>;
@@ -492,6 +493,8 @@ export type ApplyChatResult = {
   ask?: EmployerQuestion[];
   // The posting screen (career_apply_gate.ts): what was screened out and why, and the facts asked once.
   screen?: GateResult;
+  // D-110 (4): the draft-only side asks of the same message (an outreach draft), for the handler's networking turn.
+  side?: string[];
 };
 
 // SERIAL-1420 (b) / SERIAL-1430: the person's pace from the database, in its three states (career_apply_pace_state): none
@@ -782,14 +785,18 @@ export function messyAskFor(o: { message: string; shortlist?: ShortlistEntry[] |
   // #890's list reader takes a plainly typed ask on the thread's list itself (its filter, "except the ones at <employer>", the
   // list's numbers); this turn takes the messy spelling of it, and a count with a tail #890 can't read ("the top 3 of them
   // except google").
-  if (threadList.length && clean && !clean.unreadList && typedPlain) return null;
+  // D-110 (1): except where #890 found a clause it could not read and this reader reads it as an exclusion ("but not amazon"):
+  // then the exclusion is applied and named, as on the messy form; a clause neither reads still asks.
+  const cleanUnread = clean?.search?.unread ?? clean?.what?.unread;
+  const readsWhatCleanCannot = !!cleanUnread && exclusionsOf(r).length > 0 && !r.unread.length && !r.kinds.length && !r.qualify;
+  if (threadList.length && clean && !clean.unreadList && typedPlain && !readsWhatCleanCannot) return null;
   // "apply to all of them" / "the top 3 from that list" with nothing more is the list ask as before; with a limit it is that
   // list, filtered ("all of them except the ones at google").
   if (r.list) return threadList.length && compound(r) ? r : null;
   // A clause the clean reader read as unread ("above 150k in chicago") is said back in its words, never searched for.
   const cu: string | undefined = clean?.search?.unread ?? clean?.what?.unread;
   // Only for a plainly typed ask: on slop the clean reader's "unread" is the slop itself ("in chicgo", "that sponser").
-  if (cu && typedPlain && !r.qualify && !r.kinds.length && !exclusionsOf(r).length) {
+  if (cu && typedPlain && !r.qualify && !r.kinds.length && !r.also.length && !exclusionsOf(r).length) {
     r.unread = r.unread.length ? r.unread.map((u) => lower(cu).includes(lower(u)) ? cu : u) : [cu];
     // Never searched for: the clause leaves the role words ("swe jobs that i'd get" is "swe jobs").
     const at = lower(r.role).indexOf(lower(cu).replace(/\s+in\s+.*$/, ""));
@@ -819,6 +826,26 @@ const requirementsOf = (p: any): string => {
 };
 function shownList(es: ShortlistEntry[], max = 8, extra?: (e: ShortlistEntry) => string): string {
   return `${es.slice(0, max).map((e, i) => `${i + 1}. ${nameOf(e)}${e.location ? ` (${e.location})` : ""}${extra ? ` - ${extra(e)}` : ""}`).join("; ")}${es.length > max ? `; and ${es.length - max} more` : ""}`;
+}
+// D-110 (2): the F-05 view of a fit ask's matches (file_family_roles.ts ShortlistInput). Each role shows what its posting asks for
+// beside the person's confirmed facts, says it was not checked against every requirement, and offers nothing that prepares or
+// sends (the stored F-05 answers no post). Built by code from the postings on file and the confirmed facts only (D-007).
+export function fitFileView(title: string, rows: { e: ShortlistEntry; p: any }[], facts: any[], now: number): Record<string, unknown> {
+  const confirmed = (facts ?? []).filter((f) => f && !f.needs_confirmation && f.status !== "draft").map((f) => String(f.text ?? f.value ?? f.label ?? "").trim()).filter(Boolean).slice(0, 4);
+  const mine = confirmed.length ? `Your confirmed facts: ${confirmed.join("; ")}.` : "None of your facts are confirmed yet.";
+  return {
+    token: "", title, review: null, updatedAt: new Date(now).toISOString(), sourcesChecked: "Postings on file", back: null, readOnly: true,
+    rows: rows.map(({ e, p }, i) => ({
+      ref: `fit${i + 1}`, logo: null, snippet: "", full: null, status: null, tag: null, resume: null, byHand: false,
+      payShown: null, payGroup: "unlisted", payNote: null, payConv: null, place: String(e.location ?? p?.location ?? "location unknown"),
+      checkedAt: p?.last_seen_at ?? null,
+      job: { job_id: String(e.id ?? ""), company: String(e.company ?? ""), title: String(e.title ?? ""), location: String(e.location ?? ""), url: String(e.url ?? ""), pay: null, level: null,
+        remote: /\bremote\b/i.test(String(e.location ?? "")) ? "remote" : null, posted_at: p?.posted_at ?? null, first_seen_at: p?.first_seen_at ?? null, deadline: null, source: null,
+        reasons: [], gaps: [], company_domain: null },
+      why: [`The posting asks for: ${requirementsOf(p)}. ${mine}`],
+      uncertain: "Not checked against every requirement: this is what the posting lists beside what you confirmed, not a finding that you qualify.",
+    })),
+  };
 }
 export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<ApplyChatResult> {
   const intent = APPLY_QUEUE_INTENT;
@@ -908,7 +935,8 @@ export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<App
     if (sp) fit = cands.filter((e) => { try { const p = raw.get(String(e.id ?? "")); const f = fitOf({ ...(p ?? {}), title: p?.title ?? e.title, company: p?.company ?? e.company, location: p?.location ?? e.location }, sp); return !f.excluded && (f.bucket === "Match" || f.bucket === "Safety"); } catch { return false; } });
     const shown = (fit.length ? fit : cands).slice(0, r.n ?? undefined);
     const req = (e: ShortlistEntry) => `needs: ${requirementsOf(raw.get(String(e.id ?? "")))}`;
-    const file = o.roleFile ? await o.roleFile(`${restateOf({ ...r, qualify: false })}`, shown.map((e) => ({ ...e, needs: requirementsOf(raw.get(String(e.id ?? ""))) }))).catch(() => null) : null;
+    const fileTitle = `Fit check: ${restateOf({ ...r, qualify: false })}`.slice(0, 80);
+    const file = o.roleFile ? await o.roleFile(fileTitle, fitFileView(fileTitle, shown.map((e) => ({ e, p: raw.get(String(e.id ?? "")) })), o.facts ?? [], o.now)).catch(() => null) : null;
     const lead = !sp ? `None of your facts are confirmed yet, so I can't tell which of the ${cands.length} match them; here they are with what each posting asks for` :
       fit.length ? `${fit.length} of the ${cands.length} match your confirmed facts on what the postings list (I haven't checked every requirement against you)` :
       `None of the ${cands.length} is a clear match for your confirmed facts; here they are with what each posting asks for`;
@@ -922,9 +950,20 @@ export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<App
     const ask = r.kinds.length ? ` Which of these employers should I leave out as ${r.kinds.join(" or ")}?` : ` Say "${plain}" to queue all ${cands.length} without it.`;
     return { reply: `${said} ${unread}${kinds}, so I haven't queued anything. ${found} ${leftOut ? `${leftOut} ` : ""}${shownList(cands)}.${ask}`, status: "none", intent, queued: [], refused: [] };
   }
-  const also = r.also.length ? ` You also asked: "${r.also.join("; ")}". ${r.also.some((a) => /\btailor/.test(a)) ? "Each application gets a resume tailored to it when it's prepared; " : ""}${r.also.some((a) => !/\btailor/.test(a)) ? "the rest I haven't done in this message, so send it on its own and I'll do it." : ""}` : "";
+  // D-110 (4): a second ask in the same message. Every draft-only side task is done now: tailoring is part of each preparation;
+  // an outreach draft ("message the recruiters") is the networking turn's, which the handler runs on `side` (drafts shown,
+  // nothing sent; any send needs its own yes). Cover letters are said plainly to be unavailable. Anything else is named back.
+  const OUTREACH = /\b(?:message|msg|email|e-mail|text|dm|reach\s+out|write\s+to|draft\s+(?:a\s+)?(?:note|message|email)s?)\b/;
+  const side = r.also.filter((a) => OUTREACH.test(a) && !/\bcover\s*letters?\b/.test(a));
+  const lines: string[] = [];
+  if (r.also.some((a) => /\btailor/.test(a))) lines.push("Each application gets a resume tailored to it when it's prepared.");
+  if (r.also.some((a) => /\bcover\s*letters?\b/.test(a))) lines.push("Cover letters aren't available yet, so none were written.");
+  const rest = r.also.filter((a) => !/\btailor/.test(a) && !/\bcover\s*letters?\b/.test(a) && !side.includes(a));
+  if (rest.length) lines.push(`I haven't done "${rest.join("; ")}" in this message; send it on its own and I'll do it.`);
+  const also = lines.length ? ` ${lines.join(" ")}` : "";
   const res = (await applyManyTurn(o, { list: cands, missing: [], note: `${said} ${found} ${leftOut ? `${leftOut} ` : ""}`, ...(r.n ? { n: r.n } : {}) }))!;
   // A turn that stops before the queue (no resume on file, the pace unread) still says its reading first.
+  if (side.length) return { ...res, side, reply: `${res.reply.startsWith(said) ? "" : `${said} `}${res.reply}${also}`.trim() };
   return { ...res, reply: `${res.reply.startsWith(said) ? "" : `${said} `}${res.reply}${also}`.trim() };
 }
 export async function applyManyTurn(o: ApplyChatDeps, given?: { list: ShortlistEntry[]; missing: Missing[]; note: string; n?: number }): Promise<ApplyChatResult | null> {

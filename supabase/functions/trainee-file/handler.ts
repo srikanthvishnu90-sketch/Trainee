@@ -40,6 +40,7 @@ import { byHandUrl, FEED_ROWS, foreignFact, hashTag, isSecretField, NOT_YOURS, l
 import { checkedAt, studentWindowOf } from "../_shared/search_shortlist.ts"; // R10 WO-C
 import { submitLabel } from "../_shared/submit_capability.ts"; // R10 owner ruling
 import { familyPage, familyStatePage } from "../_shared/file_family.ts";
+import { rolesShortlistFile } from "../_shared/file_family_roles.ts"; // D-110 (2): the stored fit list
 import { type FamilyRecordsByFamily, isServedFamily, SERVED_POSTS, type ServedFamily, servedFamilyFile, servedState } from "../_shared/file_family_serve.ts";
 
 export type { AppRow } from "../_shared/file_page.ts";
@@ -658,6 +659,17 @@ async function handleKind(o: { g: Exclude<Awaited<ReturnType<FileService["get"]>
   // chat, this File's export, a source page, or shown off with its reason until its own POST (S1-S6) is served.
   // A family made with a ref (rec.data.live) loads its view now (d.familyRecords); a stored view is never shown in its place.
   // A post reaches only that family's own handler, and only for an action it serves (SERVED_POSTS); any other is refused, unchanged.
+  // D-110 (2): a "that I qualify for" ask's fit list, the F-05 family drawn from its stored, read-only view (career_apply_chat.ts
+  // fitFileView). F-05 stays out of the served stored-view families (the live roles page is file_family_live.ts's): this page has
+  // no form at all, so any post to it is refused unchanged; its only controls are the postings' own links, Export and the chat.
+  if (rec.data?.from_code === true && rec.data?.family === "F-05" && rec.data?.view?.readOnly === true) {
+    if (action) return o.state("Not done", ["That is not something this page can do. Nothing was changed or sent."], 400);
+    if (fields.get("format") === "json") return new Response(JSON.stringify({ family: "F-05", title: rec.data.title ?? null, view: rec.data.view }, null, 2), { status: 200, headers: { ...(await headers("application/json; charset=utf-8", d.env)), "content-disposition": `attachment; filename="trainee-file-${rec.id}.json"` } });
+    const botUrl = (d.env.get("TRAINEE_BOT_URL") || "").trim(), bot = /^https:\/\//.test(botUrl) ? botUrl : null;
+    const tz = d.timeZone ? await d.timeZone(u).catch(() => null) : null;
+    const f = rolesShortlistFile({ ...rec.data.view, back: bot, readOnly: true });
+    return o.html(familyPage({ ...f, back: bot, menu: [{ label: "Export", effect: "download", href: "?format=json" }, ...(bot ? [{ label: "Back to chat", effect: "open" as const, href: bot }] : [])] }, { now: d.now(), tz }));
+  }
   if (rec.data?.from_code === true && isServedFamily(rec.data?.family)) {
     const fam = rec.data.family as ServedFamily, src = d.familyRecords?.[fam], frec = { id: rec.id, data: rec.data };
     const botUrl = (d.env.get("TRAINEE_BOT_URL") || "").trim(), bot = /^https:\/\//.test(botUrl) ? botUrl : null;

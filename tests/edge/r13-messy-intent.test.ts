@@ -186,3 +186,37 @@ Deno.test("named roles typed messy: read in the plain shape, said back, the same
   await v.turn("dont aply to the da role at lumen");
   eq(await v.queued(), []);
 });
+
+// D-110 (2): a fit ask shows the F-05 File, made from a stored view: each match with what its posting asks for beside the
+// confirmed facts, no eligibility claim, and nothing on it that prepares, approves or sends.
+Deno.test("D-110: the fit ask's F-05 File", async () => {
+  const { rolesShortlistFile } = await import("../../supabase/functions/_shared/file_family_roles.ts");
+  const { familyPage } = await import("../../supabase/functions/_shared/file_family.ts");
+  const rows = [posting("Data Analyst", "Chicago, IL"), posting("Data Analyst", "Chicago, IL")];
+  let made: { title: string; view: any } | null = null;
+  const db = memoryPostingsDb();
+  await db.putMany(rows);
+  const r = await applyTurn({ message: "aply to every da job in chi that i qualify for", userId: "u1", now: T, wants: memoryWantStore(), apps: async () => [], facts: [{ text: "SQL, 2 years", status: "confirmed" }],
+    shortlist: null, postings: { search: async (w: string[], n: number) => await db.search(w, n) }, resumeOnFile: async () => true,
+    roleFile: async (title: string, view: unknown) => { made = { title, view }; return "https://trainee.example/f/abc"; } } as any);
+  assert(made, r?.reply);
+  assert(/https:\/\/trainee\.example\/f\/abc/.test(r!.reply) && /Nothing is queued on a fit ask/.test(r!.reply), r!.reply);
+  // As trainee-file/handler.ts draws a stored read-only F-05.
+  const html = familyPage(rolesShortlistFile(made!.view), { now: T, tz: "America/Chicago" });
+  assert(/The posting asks for: SQL, Python/.test(html) && /Your confirmed facts: SQL, 2 years/.test(html), "requirements beside the confirmed facts");
+  assert(/not a finding that you qualify/.test(html) && !/\byou qualify\b(?! )/.test(html.replace(/not a finding that you qualify/g, "")), "no eligibility claim");
+  assert(!/<form[^>]*method="post"/i.test(html) && !/type="checkbox"/.test(html), "nothing on it posts or selects");
+  assert(/Listed, not prepared/.test(html) && !/Ready to prepare/.test(html), "it says nothing is prepared");
+});
+
+// D-110 (4): a second ask in the same message: draft-only side tasks go to the networking turn (drafts, nothing sent); cover
+// letters are said plainly to be unavailable; tailoring is part of preparation.
+Deno.test("D-110: side asks: outreach drafts handed on, cover letters said unavailable, nothing sent", async () => {
+  const rows = [posting("Data Analyst", "Chicago, IL"), posting("Data Analyst", "Chicago, IL")];
+  const w = await world(rows);
+  const r: any = await w.turn("apply to every da job in chi and message the recruiters at each one");
+  eq(r?.side, ["message the recruiters at each one"], r?.reply);
+  const v = await world(rows);
+  const c: any = await v.turn("apply to every da job in chi and write cover letters for each and tailor my resume");
+  assert(/Cover letters aren't available yet/.test(c.reply) && /resume tailored to it/.test(c.reply) && !c.side, c.reply);
+});

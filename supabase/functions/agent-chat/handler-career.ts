@@ -1165,7 +1165,12 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
           // and stored as the ingest stores it (career_apply_link.ts). CAREER_APPLY_LINK=off turns the read off.
           link: Deno.env.get("CAREER_APPLY_LINK") === "off" ? null
             : { db: supabasePostingsDb(admin), fetchFeed: boardFetchFeed((i, init) => fetch(i, init).then(asAsked), { timeoutMs: 8000, personLink: true }) },
-          message: reach?.apply ?? tailorApply?.apply ?? message, ...(reach?.apply || tailorApply?.apply ? {} : { typed: typedMessage }), userId: user.id, now: Date.now(), postings: supabasePostingsDb(admin), wants: supabaseWantStore(admin),
+          message: reach?.apply ?? tailorApply?.apply ?? message, ...(reach?.apply || tailorApply?.apply ? {} : { typed: typedMessage }),
+          // D-110 (2): a fit ask's matches as the F-05 File (a stored view that prepares and sends nothing).
+          roleFile: async (title: string, view: unknown) => {
+            const r = await createFileService({ store: supabaseFileKindStore(admin), env: Deno.env, now: Date.now }).createFamily!(user.id, "F-05", title, view);
+            return r.ok ? (r.url ?? r.webApp ?? null) : null;
+          }, userId: user.id, now: Date.now(), postings: supabasePostingsDb(admin), wants: supabaseWantStore(admin),
           apps: () => supabaseApplications(admin)(user.id),
           facts: screenFacts,
           // The batch ask ("apply to these") reads the postings this thread last listed, as the router kept them.
@@ -1248,8 +1253,8 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       // attachment (a contacts file to import) stays code's.
       const g1SendDraft = boundaryOf(message) === "send" && G1_WRITE_ASK.test(message) && !(Array.isArray(body.attachments) && body.attachments.length);
       // Spec F.2: a research ask that says not to contact anyone never starts networking (a people list, intros, outreach).
-      const networking = !(g1Brain && !(Array.isArray(body.attachments) && body.attachments.length)) && !g1SendDraft && !researchOverAction(message) && !draftThread && !emailAsk && !billing && !card && !mock && !asked && !which && !emailed && !outreachAns && !repliesAns && !cloud && !cardYes && !paced && !employerAns && (!queued || (!!reach && !queued.ask?.length)) && !f08 && !stood && !status && !receiptAns && !siteNo && !planned && !careerTask && !careerBatch && !host.isHostControlled(message, ctx)
-        ? await networkingTurn({ message: queued && reach ? reach.outreach : message, userId: user.id, threadId: tid, now: Date.now(), state: ctx as unknown as Record<string, unknown>, store: outreachStore, events, postings: supabaseReferralPostings(admin),
+      const networking = !(g1Brain && !(Array.isArray(body.attachments) && body.attachments.length)) && !g1SendDraft && !researchOverAction(message) && !draftThread && !emailAsk && !billing && !card && !mock && !asked && !which && !emailed && !outreachAns && !repliesAns && !cloud && !cardYes && !paced && !employerAns && (!queued || ((!!reach || !!queued.side?.length) && !queued.ask?.length)) && !f08 && !stood && !status && !receiptAns && !siteNo && !planned && !careerTask && !careerBatch && !host.isHostControlled(message, ctx)
+        ? await networkingTurn({ message: queued && reach ? reach.outreach : queued?.side?.length ? queued.side[0] : message, userId: user.id, threadId: tid, now: Date.now(), state: ctx as unknown as Record<string, unknown>, store: outreachStore, events, postings: supabaseReferralPostings(admin),
             attachments: Array.isArray(body.attachments) ? (body.attachments as any[]).filter((a) => a && typeof a === "object").map((a) => ({ name: String(a.name ?? "contacts.csv"), mime: typeof a.mime === "string" ? a.mime : "", text: typeof a.text === "string" ? a.text : null })) : [],
             model: chatSwitches(Deno.env).networkingDraft ? (payload: any) => callModel(careerModelConfig(Deno.env), payload, { meter: netMeter, role: "chat" }) : null,
             previousAsk: async () => {
@@ -1428,7 +1433,10 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
         if (asking) agentMeta = { employer_question: queued.ask };
         // R9-G: the email half of the same message, drafted by the networking turn: both answers, the draft batch last, so
         // "send 1" answers it (OUTREACH_INTENT). The application keeps its own card and its own yes.
-        if (reach && networking) {
+        // D-110 (4): a draft-only side ask of a messy mass-apply message: its drafts are shown, nothing is sent (each send needs
+        // its own yes); one the networking turn does not take is said back as not done.
+        if (!reach && queued.side?.length && !networking) out = { ...out, reply: `${queued.reply} I couldn't draft "${queued.side.join("; ")}" in this message, so nothing was drafted or sent; say it on its own and I'll draft it.` };
+        if ((reach || queued.side?.length) && networking) {
           const parts = networking.parts ? [queued.reply, ...networking.parts] : null;
           out = { reply: `${queued.reply}\n\n${networking.reply}`, intent: networking.intent, resultStatus: networking.status, contained: false, handler: "apply_queue", ...(parts ? { parts } : {}) };
           agentMeta = { ...(agentMeta ?? {}), compound_outreach: true };

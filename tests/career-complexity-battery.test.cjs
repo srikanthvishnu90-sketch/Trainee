@@ -177,8 +177,10 @@ test("c08/c26 (BUG-177): mass-apply demands get the guardrail's own refusal, not
     const [t1] = ALL[cid];
     assert.equal(t1.res.intent, "intent_refusal", cid);
     assert.equal(t1.res.resultStatus, "blocked", cid);
-    // SERIAL-1480: applications carry no daily cap beyond the person's own pace (20261025140000); the refusal says so.
-    assert.match(t1.res.reply, /no daily cap on applications beyond the pace you set yourself/);
+    // SERIAL-1480: applications carry no daily cap beyond the person's own pace (20261025140000).
+    // SLOP-3 (slop battery S0042, S0075): the refusal is one honest line about what it refuses, that nothing is submitted
+    // without the person's yes to the exact applications; the cap sentence beside it read as a contradiction and is gone.
+    assert.match(t1.res.reply, /nothing is submitted until you say yes to the exact applications/);
     assert.doesNotMatch(t1.res.reply, /capped at 15 a day/);
   }
 });

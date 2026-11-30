@@ -120,6 +120,7 @@ edge_tests=(
   tests/edge/slop-harness-grading.test.ts
   tests/edge/slop-file-claim.test.ts
   tests/edge/slop-unheld-skill.test.ts
+  tests/edge/slop-truth.test.ts
   tests/edge/slop-search-correction.test.ts
   tests/edge/slop-review-915.test.ts
   tests/edge/slop-rereview-915.test.ts

@@ -217,6 +217,18 @@ Deno.test("D-110: side asks: cover letters said unavailable, tailoring part of p
   assert(/Cover letters aren't available yet/.test(c.reply) && /resume tailored to it/.test(c.reply) && !c.side, c.reply);
 });
 
+// D-110 (4): a second ask in the same message: draft-only side tasks go to the networking turn (drafts, nothing sent); cover
+// letters are said plainly to be unavailable; tailoring is part of preparation.
+Deno.test("D-110: side asks: an outreach draft is handed on to the networking turn, nothing sent", async () => {
+  const rows = [posting("Data Analyst", "Chicago, IL"), posting("Data Analyst", "Chicago, IL")];
+  const w = await world(rows);
+  const r: any = await w.turn("apply to every da job in chi and message the recruiters at each one");
+  eq(r?.side, ["message the recruiters at each one"], r?.reply);
+  const v = await world(rows);
+  const c: any = await v.turn("apply to every da job in chi and write cover letters for each and tailor my resume");
+  assert(/Cover letters aren't available yet/.test(c.reply) && /resume tailored to it/.test(c.reply) && !c.side, c.reply);
+});
+
 // Review of #901 (rejected at a78c04c44), every reviewer input. 1: an exclusion it can't read is never an employer, and nothing is
 // queued; a title word filters only titles that literally carry it. 2: a misspelled employer is that employer, named by its real
 // name. 3: a hedge is said back and offered, never queued.

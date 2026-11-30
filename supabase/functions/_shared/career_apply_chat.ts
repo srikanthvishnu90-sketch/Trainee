@@ -493,6 +493,8 @@ export type ApplyChatResult = {
   ask?: EmployerQuestion[];
   // The posting screen (career_apply_gate.ts): what was screened out and why, and the facts asked once.
   screen?: GateResult;
+  // D-110 (4): the draft-only side asks of the same message (an outreach draft), for the handler's networking turn.
+  side?: string[];
 };
 
 // SERIAL-1420 (b) / SERIAL-1430: the person's pace from the database, in its three states (career_apply_pace_state): none
@@ -1039,16 +1041,20 @@ export async function messyManyTurn(o: ApplyChatDeps, r0: MassRead): Promise<App
     const ask = r.kinds.length ? ` Which of these employers should I leave out as ${r.kinds.join(" or ")}?` : ` Say "${plain}" to queue all ${cands.length} without it.`;
     return { reply: `${said} ${unread}${kinds}, so I haven't queued anything. ${found} ${leftOut ? `${leftOut} ` : ""}${shownList(cands)}.${ask}`, status: "none", intent, queued: [], refused: [] };
   }
-  // D-110 (4): a second ask in the same message: tailoring is part of each preparation; cover letters are said plainly to be
-  // unavailable. Anything else is named back, not done.
+  // D-110 (4): a second ask in the same message. Every draft-only side task is done now: tailoring is part of each preparation;
+  // an outreach draft ("message the recruiters") is the networking turn's, which the handler runs on `side` (drafts shown,
+  // nothing sent; any send needs its own yes). Cover letters are said plainly to be unavailable. Anything else is named back.
+  const OUTREACH = /\b(?:message|msg|email|e-mail|text|dm|reach\s+out|write\s+to|draft\s+(?:a\s+)?(?:note|message|email)s?)\b/;
+  const side = r.also.filter((a) => OUTREACH.test(a) && !/\bcover\s*letters?\b/.test(a));
   const lines: string[] = [];
   if (r.also.some((a) => /\btailor/.test(a))) lines.push("Each application gets a resume tailored to it when it's prepared.");
   if (r.also.some((a) => /\bcover\s*letters?\b/.test(a))) lines.push("Cover letters aren't available yet, so none were written.");
-  const rest = r.also.filter((a) => !/\btailor/.test(a) && !/\bcover\s*letters?\b/.test(a));
+  const rest = r.also.filter((a) => !/\btailor/.test(a) && !/\bcover\s*letters?\b/.test(a) && !side.includes(a));
   if (rest.length) lines.push(`I haven't done "${rest.join("; ")}" in this message; send it on its own and I'll do it.`);
   const also = lines.length ? ` ${lines.join(" ")}` : "";
   const res = (await applyManyTurn(o, { list: cands, missing: [], note: `${said} ${found} ${leftOut ? `${leftOut} ` : ""}`, ...(r.n ? { n: r.n } : {}) }))!;
   // A turn that stops before the queue (no resume on file, the pace unread) still says its reading first.
+  if (side.length) return { ...res, side, reply: `${res.reply.startsWith(said) ? "" : `${said} `}${res.reply}${also}`.trim() };
   return { ...res, reply: `${res.reply.startsWith(said) ? "" : `${said} `}${res.reply}${also}`.trim() };
 }
 export async function applyManyTurn(o: ApplyChatDeps, given?: { list: ShortlistEntry[]; missing: Missing[]; note: string; n?: number }): Promise<ApplyChatResult | null> {

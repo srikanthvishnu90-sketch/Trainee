@@ -20,7 +20,7 @@ Legend: **yes** = code path and a fixture test; **code** = code path, no fixture
 |---|---|---|---|---|---|
 | greenhouse | 4,622 | 140,965 | yes / yes / yes / yes / yes / fixture-only regex | yes / yes / yes / yes / yes / page text (`SUCCESS`, `ID`) | yes |
 | lever | 1,543 | 55,498 | yes / yes / yes / yes / yes / fixture-only regex | yes / yes / yes / yes / yes / page text | yes |
-| ashby | 3,433 | 58,646 | no (`site_not_supported`) | yes / yes / yes / yes / yes / page text | yes |
+| ashby | 3,433 | 58,646 | yes, exact host `jobs.ashbyhq.com` (D-106; needs it in `APPLY_VM_ALLOW_HOSTS`) | yes / yes / yes / yes / yes / page text | yes |
 | smartrecruiters | 300 | 130,530 | no | yes / yes (open shadow roots, R9) / yes / yes / yes / page text | no |
 | workday | 1,232 | 296,300 | no | no (`UNTESTED_ATS_HOST`) | fill only, person signs in and submits |
 | breezy | 4,593 | 43,617 | no | no | no |
@@ -192,7 +192,7 @@ portal's own refusals.
 
 ### Round 2 (architect rulings of 2026-11-16), measured in CI (`browser-bench`, branches `bench/browser-strict-r2` / `-r3`, never a PR)
 
-Rulings applied: the apply VM drives Ashby (migration `20261116150000`, not applied live; held back from trunk in release 13's apply lane, which carries the rest of the stack, until the owner applies that migration: `ag/rs-06-ashby-vm`); the dry run stays strict (Personio's
+Rulings applied: the apply VM drives Ashby (migration `20261116150000`, not applied live; D-106, owner approval 2026-11-29: it ships through the release path, applied by go-live behind the production gate); the dry run stays strict (Personio's
 Turnstile is a handed-off wall); open postings only (each row re-checked at the start of its run, closed rows reported apart);
 `checkSettleMs` unchanged. CI 44021741347 measured head dd0672e8, CI 44026400136 head 951df0b3 (Teamtailor job_id and slider, Workable
 drawn radio, Greenhouse react-select chips, the simulated upload's progress events). "Answered" counts reached Submit, with the

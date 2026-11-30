@@ -64,6 +64,13 @@ serve((req) => {
       });
     },
     finishedBatches: supabaseBatches(admin),
+    // D-108: a project without 20261129130000 has no flush; nothing to gather there (its trigger asks per posting).
+    reprepareFlush: async (nowIso) => {
+      const r = await admin.rpc("career_apply_reprepare_flush", { p_now: nowIso });
+      if (r.error && /career_apply_reprepare_flush|PGRST202/i.test(`${r.error.code ?? ""} ${r.error.message}`)) return 0;
+      if (r.error) throw new Error(`gather the found questions: ${r.error.message}`);
+      return Number(r.data ?? 0);
+    },
     readyApplications: async () => {
       const { data, error } = await admin.from("career_apply_prepared").select("id,user_id,company,card_lines,created_at")
         .eq("state", "ready").order("created_at", { ascending: true }).limit(2000);

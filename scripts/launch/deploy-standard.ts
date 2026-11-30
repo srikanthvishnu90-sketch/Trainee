@@ -82,7 +82,7 @@
 import { parse as parseYaml } from "npm:yaml@2.9.1";
 import { REPLY_CODE as REPLY_CODE_PATHS } from "./reply-code.ts";
 import { parseProductionBrain, parseReleaseFlags, RELEASE_CONFIG_PATH } from "../../supabase/functions/agent-chat/release_config.ts";
-import { gitTree, meetsSubscriptionBar, type Sitting, S3_SUBSCRIPTION, SUBSCRIPTION_DIR, type SubMeasurement, subscriptionMeasurementOf } from "./s3-subscription.ts";
+import { gitTree, meetsSubscriptionBar, type Sitting, S3_SUBSCRIPTION, SUBSCRIPTION_DIR, type SubMeasurement, subscriptionMeasurementOf, verifySubscriptionEvidence } from "./s3-subscription.ts";
 
 export type CheckId = "S1" | "S2" | "S3" | "S4" | "S5" | "S6";
 export const ALL_CHECKS: CheckId[] = ["S1", "S2", "S3", "S4", "S5"];
@@ -486,6 +486,33 @@ export async function s3(src: Sources, sha: string, deployed: string | null): Pr
   return { id: "S3", pass, summary: `${cb} pass rate ${(cand.m.rate * 100).toFixed(1)}% ${pass ? ">=" : "<"} deployed ${db === cb ? "" : `${db} `}${(dep.m.rate * 100).toFixed(1)}%`, evidence };
 }
 
+// OWNER RULING D-111 (owner, 2026-11-30, in the architect's chat, answering a direct question with "Accept this comparison
+// (Recommended)"). Release 13b's deploy run 46355043247 failed S3 only: the deployed SHA b862a7d7d9 (release 12c) has a
+// subscription sitting (measured 18c6e9b83a, 37/38 on all five passes) that S3 could no longer read as comparable, for two
+// reasons: (1) #890 added supabase/functions/_shared/career_prepared_card.ts, unchanged and present at
+// both SHAs, to the reply-code list, so every older sitting's recorded reply-code tree stopped matching; (2) #890 changed the
+// eval runner on subscription runs only (the support judge's clock and the CLI stream limit), not the set, the judges, the
+// harness or how a case is graded (the judge clock can change which sentences a reply keeps; the owner accepted that). For THIS deployed SHA only, S3 verifies that exact sitting in full (every check of
+// verifySubscriptionEvidence) with the reply-code list as it stood when it was recorded, and compares the candidate with it
+// exactly, without requiring equal eval code. Bound to that SHA and that path: the next production deploy changes the
+// deployed SHA and the ruling stops applying by itself.
+export const S3_RULING_D111 = {
+  deployed: "b862a7d7d980b5f37430ba8bd02ac24bafb3715e",
+  sitting: "evals/career/subscription/18c6e9b83a07e01153c50400ad40e48f21951b80/2026-11-29T04-05-15.597Z.json",
+  replyListAdded: ["supabase/functions/_shared/career_prepared_card.ts"],
+} as const;
+export const d111Applies = (deployed: string | null) => deployed === S3_RULING_D111.deployed;
+async function d111Deployed(src: Sources, deployed: string, brain: string): Promise<{ m: SubMeasurement | null; why: string }> {
+  const sittings = src.subscriptionSittings ? await src.subscriptionSittings() : [];
+  const s = sittings.find((x) => x.path === S3_RULING_D111.sitting);
+  if (!s) return { m: null, why: `${S3_RULING_D111.sitting} is not recorded on ci/brain-eval` };
+  const added = new Set<string>(S3_RULING_D111.replyListAdded);
+  const oldList = (paths: readonly string[]) => paths === REPLY_CODE_PATHS ? paths.filter((p) => !added.has(p)) : paths;
+  const tree = (sha: string, paths: readonly string[]) => src.tree(sha, oldList(paths));
+  const r = await verifySubscriptionEvidence(s.text, { path: s.path, candidate: deployed, lineage: await sameReplyCode(src, deployed), tree, setText: await src.fileAt(deployed, S3_SUBSCRIPTION.setPath), brain });
+  return { m: r.m, why: r.m ? "" : `${s.path} is refused: ${r.why}` };
+}
+
 // D-091: the candidate's subscription measurement (verified), judged on the 95% bar for every pass; against a deployed SHA
 // other than D-056's, also not below the deployed SHA's own subscription measurement on the same set size and eval code
 // (the set, the judges, the harness, the runner: EVAL_CODE). The set name, harness and judge fingerprint need no comparison
@@ -498,6 +525,15 @@ async function s3Subscription(src: Sources, sha: string, deployed: string, m: Su
   const head = `SUBSCRIPTION (D-091): ${cb} worst pass ${m.worst}/${m.size} ${bar ? ">=" : "<"} ${S3_SUBSCRIPTION.barPercent}%`;
   if (!bar || d056Applies(deployed)) return { id: "S3", pass: bar, summary: `${head}${d056Applies(deployed) ? ` (owner ruling D-056 for deployed ${short(deployed)})` : ""}`, evidence };
   const dep = await subscriptionOf(src, deployed, db);
+  if (d111Applies(deployed) && (!dep.m || dep.m.size !== m.size || dep.m.evalTree !== m.evalTree)) {
+    const r = await d111Deployed(src, deployed, db);
+    if (!r.m || r.m.size !== m.size) {
+      return { id: "S3", pass: false, summary: `${head}, but OWNER RULING D-111's deployed sitting cannot stand${r.why ? ` (${r.why})` : ` (set size ${r.m?.size} is not ${m.size})`}`, evidence };
+    }
+    evidence.push(`deployed  ${short(deployed)}: SUBSCRIPTION ${r.m.path}, ${db}, ${passesOf(r.m)}, mean ${(r.m.rate * 100).toFixed(1)}%; OWNER RULING D-111: verified with the reply-code list of its own sitting (${S3_RULING_D111.replyListAdded.join(", ")} added to the list later, unchanged) and compared across the eval-runner change`);
+    const pass = m.passed * r.m.passes >= r.m.passed * m.passes; // exact, no tolerance
+    return { id: "S3", pass, summary: `${head}; OWNER RULING D-111 for deployed ${short(deployed)}: subscription pass rate ${(m.rate * 100).toFixed(1)}% ${pass ? ">=" : "<"} deployed ${(r.m.rate * 100).toFixed(1)}%`, evidence };
+  }
   if (!dep.m || dep.m.size !== m.size || dep.m.evalTree !== m.evalTree) {
     return { id: "S3", pass: false, summary: `${head}, but deployed ${short(deployed)} has no comparable subscription measurement${dep.why ? ` (${dep.why})` : ""}`, evidence };
   }

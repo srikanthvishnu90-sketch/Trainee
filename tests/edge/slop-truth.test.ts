@@ -130,7 +130,7 @@ Deno.test("SLOP-3 recap: 'what did you actually do' reads as a recap ask; a ques
 Deno.test("SLOP-3 recap: the turn is answered from code's record of what earlier turns did, with no draft or write tool offered", async () => {
   const seen: { system: string; tools: string[] }[] = [];
   const model = async (p: any) => { seen.push({ system: String(p.system ?? ""), tools: (p.tools ?? []).map((t: any) => t.name) }); return { content: [{ type: "text", text: "I wrote a draft follow-up to Northline here in chat; nothing was sent." }], stop_reason: "end_turn" }; };
-  const stores: any = { profile: { facts: [] }, turnLog: [{ at: NOW - 60000, by: "brain", tools: [{ name: "draft_followup", effect: "read" }] }] };
+  const stores: any = { profile: { facts: [] }, turnLog: [{ by: "brain", tools: [{ name: "draft_followup", effect: "read" }] }] };
   const draft = "Hi [Name],\n\nI'm following up on my application for the [role] position at Northline.\n\nDraft, not sent.";
   const r: any = await agentTurn({ message: "wait waht did you actually do just now", history: [{ role: "user", content: "write a follow up to northline" }, { role: "assistant", content: draft }],
     stores, userId: "u", threadId: "t", now: NOW, model, supportJudge: async (cs: unknown[]) => cs.map(() => "yes" as const) } as any);
@@ -190,7 +190,7 @@ Deno.test("SLOP-3 refusal: the brain is told to refuse LinkedIn automation in on
 // ------------------------------------------------------------------------------------------------ 6 undo the watch just set
 Deno.test("SLOP-3 undo: 'actually stop the alerts' and 'nvm cancel that' after a watch was set stop the alerts that stand", () => {
   for (const [set, m] of [["watch for analyst jobs in chicago for me", "actually stop the alerts"], ["send me remote data jobs every morning", "nvm cancel that and yeah thats it i think so"],
-    ["watch for analyst jobs in chicago for me", "ACTUALLY STOP THE ALERTS"], ["send me remote data jobs every morning", "so like me, actually stop the alerts"]]) {
+    ["watch for analyst jobs in chicago for me", "ACTUALLY STOP THE ALERTS"], ["send me remote data jobz every morning", "i asked before and u didnt do it properly, nvm cancel that and do it right"], ["send me remote data jobs every morning", "so like me, actually stop the alerts"]]) {
     const ctx = fresh();
     eq(host.runTurn(set, ctx).intent, "career_watch_create", set);
     const out = host.runTurn(m, ctx);

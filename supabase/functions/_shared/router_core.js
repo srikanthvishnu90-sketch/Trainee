@@ -50037,7 +50037,7 @@ const CareerRouter = (() => {
     // brain, which reads another store, answered them "no alerts are set" over a watch that stood.
     if (/\bstop (all )?((my|the|these|those) )?(job )?alerts\b/.test(t) || /\bno more alerts\b/.test(t) || /\bturn off (my |the )?(job )?alerts\b/.test(t)) return { op: "stop" };
     if (frame && /^\s*(ok|okay|alright)?[,.]?\s*stop( it)?[.!]?\s*$/.test(t) && !alertPendingElsewhere(ctx)) return { op: "stop" };
-    if (frame && /^\s*(?:(?:ok|okay|nvm|never ?mind|actually|no wait|wait)[,.]?\s+)*(?:cancel|undo)\s+(?:that|it)\b/.test(t) && !alertPendingElsewhere(ctx)) return { op: "stop" };
+    if (frame && /\b(?:cancel|undo)\s+(?:that|it)\b/.test(t) && !/\b(?:application|draft|email|message|search|interview|reminder)s?\b/.test(t) && !alertPendingElsewhere(ctx)) return { op: "stop" };
     if (/\b(delete|remove|drop)\s+(all|every)\b/.test(t) && alertNoun) return { op: "remove_all" };
     if (/\bstop watching\b/.test(t) || /\bunwatch\b/.test(t)) return { op: "remove" };
     if (/\b(delete|remove|drop|get rid of)\b/.test(t) && (alertNoun || frame)) return { op: "remove" };

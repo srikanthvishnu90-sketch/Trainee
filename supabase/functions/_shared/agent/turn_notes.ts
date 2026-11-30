@@ -642,7 +642,7 @@ export function recapAskOf(message: string): boolean {
   const t = lc(message).replace(/[^\p{L}\p{N}'\s]/gu, " ").replace(/\s+/g, " ").trim();
   return t.length <= 200 && RECAP.test(t);
 }
-export interface TurnRecord { at: number; by: "brain" | "router"; intent?: string | null; tools?: { name: string; effect: string | null }[] }
+export interface TurnRecord { by: "brain" | "router"; intent?: string | null; tools?: { name: string; effect: string | null }[] }
 export const TURN_LOG_MAX = 8;
 // The record kept on the thread (stores.turnLog), newest last, bounded.
 export function noteTurnRecord(stores: Record<string, unknown> | null | undefined, rec: TurnRecord): void {

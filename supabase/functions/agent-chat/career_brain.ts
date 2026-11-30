@@ -676,7 +676,7 @@ export async function agentTurn(o: {
   // S3 r12 (dev H010): the questions a practice session the brain answered asked, for code's next serve (career_staged.ts recordPrepAsked).
   if (withSupport.reply && withSupport.stopped === "final") recordPrepAsked(o.stores as Record<string, any>, o.toolPolicy?.intent ?? null, String(withSupport.reply));
   // SLOP-3: this turn on the thread's record, for a later "what did you do" (only the calls that ran).
-  noteTurnRecord(o.stores as Record<string, unknown>, { at: o.now, by: "brain", tools: (withSupport.tool_calls ?? []).filter((c) => c.ok).map((c) => ({ name: c.name, effect: c.effect ?? null })) });
+  noteTurnRecord(o.stores as Record<string, unknown>, { by: "brain", tools: (withSupport.tool_calls ?? []).filter((c) => c.ok).map((c) => ({ name: c.name, effect: c.effect ?? null })) });
   return know ? { ...withSupport, knowledge: { playbooks: know.playbooks, unknown: know.unknown, stage: know.stage } } : withSupport;
 }
 // SLOP-3 (S0102): the rule for an ask to act on one of the three sites, as an instruction for this turn; the model writes every word.

@@ -680,7 +680,7 @@ const CareerHost = (() => {
       noteTurn(ctx, out && out.intent);
       try {
         const log = Array.isArray(ctx.turnLog) ? ctx.turnLog : [];
-        ctx.turnLog = log.concat([{ at: typeof ctx.now === "number" ? ctx.now : Date.parse(ctx.now) || null, by: "router", intent: (out && out.intent) || null }]).slice(-TURN_LOG_MAX);
+        ctx.turnLog = log.concat([{ by: "router", intent: (out && out.intent) || null }]).slice(-TURN_LOG_MAX);
       } catch { /* the record never breaks a turn */ }
       return out;
     }

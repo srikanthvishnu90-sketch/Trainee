@@ -21,6 +21,23 @@ import { type IntroDueRow, runIntroReminders } from "../_shared/career_people_re
 import { runPeopleSweeps } from "../_shared/career_people_sweep.ts";
 import { type Batch, runBatchCloseouts } from "../_shared/batch_closeout.ts";
 
+// D-108: the flush's RPC (career_apply_reprepare_flush, 20261129130000), how many batches it asked. Review of #917 (a): 0 only when
+// the function is not there (PostgREST PGRST202 "not in the schema cache", or Postgres 42883 "function ... does not exist": a project
+// without the migration, where the trigger still asks per posting). Any other error (a permission, a refusal, a timeout) is the
+// step's error, recorded on the run, never a silent 0.
+// deno-lint-ignore no-explicit-any
+export function supabaseReprepareFlush(admin: { rpc: (fn: string, args: any) => PromiseLike<{ data: any; error: any }> }) {
+  return async (nowIso: string): Promise<number> => {
+    const r = await admin.rpc("career_apply_reprepare_flush", { p_now: nowIso });
+    if (r.error) {
+      const code = String(r.error.code ?? ""), msg = String(r.error.message ?? "");
+      if (code === "PGRST202" || code === "42883" || /^function [^ ]*career_apply_reprepare_flush\b.* does not exist/i.test(msg)) return 0;
+      throw new Error(`gather the found questions: ${msg}`);
+    }
+    return Number(r.data ?? 0);
+  };
+}
+
 export interface ProactiveDeps {
   env: { get(k: string): string | undefined };
   store: () => AlertStore & Outbox;

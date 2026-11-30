@@ -266,6 +266,8 @@ Deno.test("R13/8 D-007 repro: a file a batch made in round 1 is never sent in ro
   eq((r.body as any).sha256, w.baseRow.sha256, "the stale file is not handed out");
   // A payload that still sends the round-1 file as tailored is refused; the base resume, not tailored, is stored.
   eq((await w.call("rpc", prepared(t1.sha256, { resume_tailored: true }))).status, 422);
+  // Nor untagged: the stale file under the base file's name (review of #899 round 3).
+  eq((await w.call("rpc", prepared(t1.sha256))).status, 422, "the stale round-1 file, untagged, is refused");
   eq((await w.call("rpc", prepared(w.baseRow.sha256))).status, 200);
   // The sandbox in round 2: the posting's old file is not theirs, so the resume is made again from the record as it is now.
   const call = async (op: string, extra: Record<string, unknown> = {}) => { const x = await w.call(op, extra); if (x.status !== 200) throw new Error(`${op}: ${x.status}`); return x.body; };
@@ -283,4 +285,24 @@ Deno.test("R13/8 D-007 repro: a file a batch made in round 1 is never sent in ro
     const fallback = await tailoredOrKept(call, { render, cache: newBatchCache() })(cand, dir, noContact);
     eq([fallback?.sha256, fallback?.tag ?? null], [w.baseRow.sha256, null], "the base resume, not tailored");
   } finally { await Deno.remove(dir, { recursive: true }); }
+});
+
+Deno.test("R13/9 a person's own tailored file that no longer matches their record falls back safely to the base resume", async () => {
+  const p = person({ extra: [{ kind: "experience", title: "Data Intern, Bar Inc, June 2023 - August 2023", text: "Built weekly Excel reports for Bar Inc sales" }] });
+  const description = "Data Analyst. Requirements: Python, Excel. Entry level.";
+  const own = await tailorForBatch({ userId: USER, profile: p, render, now: NOW, contact: "confirmed", posting: posting("Birch Data (TEST)", description) });
+  const base = await tailorForBatch({ userId: USER, profile: p, render, now: NOW, contact: "confirmed", posting: posting("Other (TEST)", "Requirements: Go, Kubernetes.", "Software Engineer") });
+  assert(own.ok && base.ok);
+  if (!own.ok || !base.ok) return;
+  // Their own file ("tailor ... and apply with it", origin person) is used while it matches their record.
+  const w = await bridgeWorld({ base: base.pdf, tailored: own.pdf, profile: p, description });
+  eq(((await w.call("resume", { posting: POST })).body as any).sha256, own.sha256);
+  eq((await w.call("rpc", prepared(own.sha256))).status, 200);
+  // Once they remove Bar Inc, the guard rejects that file: the base resume is handed out and only it can be stored.
+  const fixed = structuredClone(p);
+  fixed.facts = fixed.facts.filter((f: any) => !/Bar Inc/.test(`${f.title} ${f.text}`));
+  w.setProfile(fixed);
+  eq(((await w.call("resume", { posting: POST })).body as any).sha256, w.baseRow.sha256);
+  eq((await w.call("rpc", prepared(own.sha256))).status, 422);
+  eq((await w.call("rpc", prepared(w.baseRow.sha256))).status, 200);
 });

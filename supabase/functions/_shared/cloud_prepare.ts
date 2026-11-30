@@ -291,7 +291,12 @@ export async function handlePrepareBridge(op: string, body: any, d: PrepareBridg
               const profile = await d.rpc("career_apply_profile_for", { p_user: user });
               const bytes = Uint8Array.from(atob(String(kept.b64 ?? "")), (ch) => ch.charCodeAt(0));
               args.p_payload = { ...payload, resume_tailoring: tailoringFromFile({ lines: await pdfLines(bytes), title: String(posting.title ?? ""), description: String(posting.description ?? ""), profile, now: now }) };
-            } else if (payload.resume_tailoring !== undefined) return refuse(422, "card refused: a tailoring summary on a resume that is not tailored");
+            } else {
+              if (payload.resume_tailoring !== undefined) return refuse(422, "card refused: a tailoring summary on a resume that is not tailored");
+              // Review of #899 round 3: an untagged application sends exactly the file this bridge hands out for the posting
+              // (already checked against the current record), never another stored file under the base file's name.
+              if (!kept || payload.resume_sha256 !== kept.sha256) return refuse(422, "card refused: the resume sent is not the file kept for this posting");
+            }
           }
           // A try names no prepared application from the sandbox: only career_apply_prepare_for (checked above) links one, and
           // never with outcome 'ready' (that is what a stored, checked application records itself).

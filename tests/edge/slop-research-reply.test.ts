@@ -302,7 +302,8 @@ Deno.test("SLOP-6 review 4/2: any 'you'll / you'd + verb' about life at the comp
   const none = { role: null, interview: false };
   assertNode.equal(assumesPerson("The bank is profitable; however you'll be in a cost-cutting unit.", none), true);
   assertNode.equal(assumesPerson("Lakefront pays interns hourly - you'd earn $28/hr there.", none), true);
-  for (const s of ["You'll find their 10-K on the SEC site.", "You'd see the pay range on the posting.", "You will want to check the about page."]) assertNode.equal(assumesPerson(s, none), s === "You will want to check the about page.", s);
+  // (review 5: "want to / need to / should" + a tip verb is a tip too)
+  for (const s of ["You'll find their 10-K on the SEC site.", "You'd see the pay range on the posting.", "You will want to check the about page."]) assertNode.equal(assumesPerson(s, none), false, s);
   assertNode.equal(await readingOf("The bank is profitable; however you'll be in a cost-cutting unit."), null);
 });
 
@@ -324,4 +325,25 @@ Deno.test("SLOP-6 review 4/4: the File brief says there is no reading beyond the
 Deno.test("SLOP-6 review 4/5: a first-person interview wins over someone else's", () => {
   assertNode.equal(saidInterview("my friend referred me and I have an interview friday"), true);
   assertNode.equal(saidInterview("my friend has an interview there, I don't"), false);
+});
+
+// ---------------------------------------------------------------------------------------------- review 5 of #939 (46dd417aa)
+Deno.test("SLOP-6 review 5/1: could, might, may and 'can expect to' + a verb are assumptions too, with the same tip exemption", () => {
+  const none = { role: null, interview: false };
+  for (const s of ["You could earn $28/hr there.", "You might be placed in the reporting team.", "You can expect to start in reporting.", "You may join the finance team."])
+    assertNode.equal(assumesPerson(s, none), true, s);
+  for (const s of ["You could check Glassdoor for reviews.", "You may want to read their 10-K."]) assertNode.equal(assumesPerson(s, none), false, s);
+});
+
+Deno.test("SLOP-6 review 5/2: want to / need to / should + a tip verb stands", () => {
+  const none = { role: null, interview: false };
+  for (const s of ["You'll want to read their latest annual report.", "You'll need to apply through their careers site.", "You will want to check the about page.", "You should visit their newsroom."])
+    assertNode.equal(assumesPerson(s, none), false, s);
+  assertNode.equal(assumesPerson("You'll want to lead with your SQL project.", none), true);
+});
+
+Deno.test("SLOP-6 review 5/3: a dropped sentence after the first takes the whole reading", async () => {
+  assertNode.equal(await readingOf("Quarry looks healthy. Still, you'd join a frozen team.", `${ABOUT_TEXT} Quarry looks healthy.`), null);
+  // a single sentence still keeps its company clauses
+  assertNode.ok(/growth is slow/.test(String(await readingOf("Quarry is not hiring broadly, since you'd join a frozen team, and growth is slow."))));
 });

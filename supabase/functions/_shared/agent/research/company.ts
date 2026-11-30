@@ -169,7 +169,9 @@ const INTERVIEW_WORD = /(?<![\p{L}])(?:interview\p{L}*|final round|phone screen|
 // before it, "not sure what to expect at my interview"; and someone else's interview, "my friend has an interview", is not theirs)
 const NEGATED_INTERVIEW = /(?<![\p{L}])(?:no|not|never|without|haven['’]?t|hasn['’]?t|don['’]?t|doesn['’]?t|didn['’]?t|isn['’]?t|aren['’]?t|dont|havent)(?![\p{L}])(?:\s+[\p{L}'’]+){0,3}?\s+(?:interview|final round|phone screen|recruiter call|onsite)/iu;
 const OTHERS_INTERVIEW = /(?<![\p{L}])(?:my|his|her|their|a)\s+(?:friend|roommate|brother|sister|mom|dad|mother|father|partner|wife|husband|classmate|colleague|coworker|cousin|son|daughter)s?(?![\p{L}])[^.!?\n]{0,30}(?:interview|final round|phone screen|onsite)/iu;
-export const saidInterview = (said: string) => String(said ?? "").split(/(?<=[.!?])\s+|\n+/).some((x) => INTERVIEW_WORD.test(x) && !NEGATED_INTERVIEW.test(x) && !OTHERS_INTERVIEW.test(x));
+// (review 4 of #939: a first-person interview in the same sentence wins: "my friend referred me and I have an interview friday")
+const OWN_INTERVIEW = /(?<![\p{L}])(?:i\s+(?:have|had|got)|i['’]ve(?:\s+got)?|i['’]m\s+interviewing|my\s+(?:[\p{L}-]+\s+)?(?:interview|final round|phone screen|onsite))(?![\p{L}])/iu;
+export const saidInterview = (said: string) => String(said ?? "").split(/(?<=[.!?])\s+|\n+/).some((x) => INTERVIEW_WORD.test(x) && !NEGATED_INTERVIEW.test(x) && (!OTHERS_INTERVIEW.test(x) || OWN_INTERVIEW.test(x)));
 // Review of #939: the role is the person's only when they typed it. Re-review: as one phrase (its words in order, a plural or a hyphen
 // allowed), in a sentence that does not negate it ("i'm not a financial analyst"); words scattered over the chat are not a role.
 export function roleSaid(role: string, said: string): boolean {
@@ -193,7 +195,9 @@ const ROLE_REF = /(?<![\p{L}])(?:the|this|that|their)\s+(?:[\p{L}-]+\s+){0,2}(?:
 // (re-review of #939: only what states the person's role, level, plans, fit or experience; a tip about where to look or what a page
 // says, "You'll find their 10-K on the SEC site", "You could check Glassdoor", "If you apply, the posting says ...", stands)
 const DIRECT = [
-  /(?<![\p{L}])you(?:['’]ll|['’]d|\s+will|\s+would|\s+could|\s+might)\s+(?:likely\s+|probably\s+|also\s+)?(?:work|start|join|use|report|build|own|manage|support|sit|spend|handle|lead|be\s+(?:working|joining|interviewing|applying|part|reporting|placed|starting|on\s+the|in\s+the|a|an|the|expected)|want\s+to\s+lead)(?![\p{L}])/iu,
+  // (review 4 of #939: any "you'll / you'd / you will / you would" + a verb is life at the company, "you'll be in a cost-cutting
+  // unit", "you'd earn $28/hr there"; only the tip verbs, where to look, are not: "You'll find their 10-K on the SEC site")
+  /(?<![\p{L}])you(?:['’]ll|['’]d|\s+will|\s+would)\s+(?!(?:likely\s+|probably\s+|also\s+|then\s+)?(?:find|check|look|see|search|read)(?![\p{L}]))\p{L}/iu,
   /(?<![\p{L}])as\s+an?\s+(?:[\p{L}-]+\s+){0,2}?(?:new\s+grad|grad|graduate|intern|student|junior|senior|entry[- ]level\p{L}*|hire|candidate|applicant|analyst|engineer|developer|associate)(?![\p{L}])/iu,
   /(?<![\p{L}])(?:since|because|as|now\s+that|given\s+that)\s+you(?:['’]re|['’]ve|\s+are|\s+have|\s+had|\s+got)(?![\p{L}])/iu,
   /(?<![\p{L}])you(?:['’]re|\s+are)\s+(?:a|an|the|entry|junior|senior|new|early|strong|well|good|great|qualified|ready|likely|interviewing|applying|joining|working|hired|starting|moving|aiming|targeting)(?![\p{L}])/iu,
@@ -374,8 +378,15 @@ export async function researchCompany(i: { company: string; role?: string | null
   // at its clauses, each clause that states nothing about the person is kept, in order, and the result passes the reading's own code
   // guard above (figures on its pages, initiatives they state, most of its words on them). Nothing is added to it.
   if (focus === "all" && d.frame && assumes) {
-    const parts = squash(d.frame.text).replace(/^my reading:\s*/i, "").split(/,\s*(?:and|so|while|which|but|since|because|where)\s+|;\s*|\s+[—–-]\s+|(?<=[.!])\s+|,\s*(?=(?:since|because|as|so)\s+you)/i)
-      .map((x) => x.trim().replace(/[.,;:]+$/, "")).filter((x) => x.split(/\s+/).length >= 4 && !assumesPerson(x, { role, interview }));
+    // (review 4 of #939: the cut keeps each connective with its clause; a dropped clause that is a caveat or a negation, "but its
+    // recent layoffs ...", "but not in the clinics ...", takes the whole reading with it, since what is left would say more than the
+    // reading did; a company clause after the cut, ", and growth is slow", stays)
+    const CAVEAT = /^(?:but|however|although|though|except|yet|while|not|which|whereas|unless)(?![\p{L}])/iu;
+    const pieces = squash(d.frame.text).replace(/^my reading:\s*/i, "").split(/,\s*(?=(?:and|so|but|however|although|though|except|yet|while|which|whereas|unless|since|because|where|as|not)(?![\p{L}]))|;\s*|\s+[—–-]\s+|(?<=[.!])\s+/iu)
+      .map((x) => x.trim().replace(/[.,;:]+$/, "")).filter(Boolean);
+    const gone = pieces.filter((x) => assumesPerson(x, { role, interview }));
+    const parts = gone.some((x) => CAVEAT.test(x)) ? [] : pieces.filter((x) => !assumesPerson(x, { role, interview }) && x.split(/\s+/).length >= 2)
+      .map((x, k) => k === 0 ? x : x.replace(/^(?:and|so)\s+/i, ""));
     const kept = parts.length ? `${parts.join("; ").replace(/^\p{Ll}/u, (c) => c.toUpperCase())}.` : "";
     if (!kept || factLine(kept) || !labelledReading(kept)) drop("frame_assumes_person", "frame", { text: squash(d.frame.text) });
   }
@@ -549,7 +560,8 @@ export function enforceCompanyReply(reply: string, r: CompanyResult, checked = f
   const out = [text];
   if (r.frame) out.push(`My interpretation, not a sourced fact: ${r.frame.text} ${cite(r.frame.cite)}`);
   // Architect ruling on #939: with no reading left, one line says so; none is made up.
-  else if (r.focus === "all") out.push("My reading: none beyond the page facts above.");
+  // (the label is the reading's own, "My interpretation, not a sourced fact", which architect tests pin)
+  else if (r.focus === "all") out.push("My interpretation, not a sourced fact: none beyond the page facts above.");
   if (r.questions.length) out.push(`Questions you could ask:\n${r.questions.map((q, k) => `${k + 1}. ${q.text} ${cite(q.cite)}`).join("\n")}`);
   const unk = [...r.unknowns, ...limits.map((l) => `Source ${l}.`), ...r.unread];
   if (unk.length) out.push(`Not established by these sources:\n${unk.map((u) => `- ${u}`).join("\n")}`);

@@ -1924,10 +1924,11 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       // are held to their tool calls in agent/loop.ts.)
       // Review of #915: the same check runs again on the final text, after the reply writer (below). Re-review: a document that rides
       // the turn (a tailored resume's PDF) backs only the sentence that describes it; every other File claim is still checked.
+      // Ruling on #929: the documents that ride this turn, counted (the guard and the writer key on these, not on reply wording).
+      const documentsThisTurn = () => { const r = (out as any).result; return Math.max(turnDocuments.length, Array.isArray(r?.documents) ? r.documents.length : 0, r?.artifact?.pdf ? 1 : 0); };
       const fileClaimCheck = () => {
         if (out.handler === "agent") return;
-        const r = (out as any).result;
-        const documentDelivered = !!(turnDocuments.length || (Array.isArray(r?.documents) && r.documents.length) || r?.artifact?.pdf);
+        const documentDelivered = documentsThisTurn();
         const g = guardFileClaim(out as any, madeFileLinks, { documentDelivered });
         if (g.rewritten) { out = g.out as typeof out; agentMeta = { ...(agentMeta || {}), file_claim_rewritten: g.claims.map((c) => c.slice(0, 120)).slice(0, 3) }; }
       };
@@ -2022,7 +2023,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
         const written = await writeReply({ on: true, message, handler: out.handler ?? null, channel: writerChannel((body as any)?.channel),
           facts: factsForTurn({ reply: out.reply, intent: out.intent, resultStatus: out.resultStatus ?? null, effects: turnEffects, situation,
             counts: (agentMeta as any)?.apply_summary ? summaryFacts((agentMeta as any).apply_summary) : null,
-            appliedOk: (agentMeta as any)?.apply_summary ? (agentMeta as any).apply_summary.applied_ok : null }),
+            appliedOk: (agentMeta as any)?.apply_summary ? (agentMeta as any).apply_summary.applied_ok : null, documents: documentsThisTurn() }),
           model: (payload) => callModel(wCfg, payload, { meter: wMeter, role: "chat" }) })
           .catch((e) => { console.error("reply writer: today's reply stands:", e?.message ?? e); return null; });
         if (written && written.text.trim()) {

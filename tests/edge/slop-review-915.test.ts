@@ -45,9 +45,16 @@ Deno.test("R915-1a a skill the person has (self-taught, rusty, not listed yet, n
     ok(!/^tracking_status$/.test(String(out.intent)), `${m}: ${out.intent}`);
   }
 });
-Deno.test("R915-1b these reach the resume flow (the same answer as the ask without the aside)", () => {
+// Architect ruling on #929 (D-007, three outcomes): a message that carries a denial-ish token ("i don't have it listed", "i never
+// had it on there") gets one question ("Do you know X?") instead of the resume flow; only a message with no such token reaches it.
+const DENIAL_TOKEN = /\b(?:i\s+(?:do\s*n[o']?t|dont|don't|do not)|never|not really|haven'?t|have not)\b/;
+Deno.test("R915-1b these reach the resume flow (no denial token) or get one question (a denial token); never a refusal", () => {
   const resumeFlow = run("add python to my resume").intent;
-  for (const m of HAS_IT.filter((x) => /resume/.test(x))) eq(run(m).intent, resumeFlow, m);
+  for (const m of HAS_IT.filter((x) => /resume/.test(x))) {
+    const out = run(m);
+    if (DENIAL_TOKEN.test(m)) ok(/^Do you know /.test(String(out.reply)) && !refusedSkill(out), `${m}: ${out.reply}`);
+    else eq(out.intent, resumeFlow, m);
+  }
 });
 // [message, the words it must quote]
 const DENIED: [string, string][] = [

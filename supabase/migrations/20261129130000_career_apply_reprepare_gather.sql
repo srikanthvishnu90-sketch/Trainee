@@ -70,8 +70,15 @@ begin
  begin
   perform public.career_apply_prepare_request_put(p_user, ids, public.career_apply_daily_limit(p_user));
  exception when others then
-  -- nothing_to_prepare (the postings were taken or removed meanwhile) or a refusal: never retried in a loop.
+  if sqlerrm = 'nothing_to_prepare' then
+   -- The postings were taken or removed meanwhile: nothing is left to ask, so nothing is kept.
+   delete from public.career_apply_reprepare_pending where user_id = p_user and job_id = any(ids);
+   return false;
+  end if;
+  -- Review of #902 (L1): any other failure keeps the batch's rows, so its questions are not lost: the next proactive run's
+  -- flush asks them again (once per run, never in a loop here).
   raise warning 'reprepare flush: % (batch %)', sqlerrm, p_key;
+  return false;
  end;
  delete from public.career_apply_reprepare_pending where user_id = p_user and job_id = any(ids);
  return true;

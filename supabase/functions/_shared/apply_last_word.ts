@@ -34,3 +34,30 @@ export async function lastPromptRow(admin: any, threadId: string, select = "meta
   for (const row of r.data ?? []) if (!isInformational(row?.meta)) return row;
   return null;
 }
+
+// Review of #902 at ecff1b52d (M1, D-MS-1: a texted yes approves exactly the batch shown): a batch's digest
+// (status:closeout:<card>..., batch_closeout.ts) is a report, so it never ends a question set's answer above, but it is the last
+// thing the person was shown and it asks for a different reply ("say done"). After it, a plain yes (no reply-to: iMessage, the web
+// app) is no longer bound to an older application card or hand-off card: the card is still approved by a tap or by a reply to the
+// card's own message, and a plain yes is asked which card it means (cardTurn, "which_card"). Receipts, the weekly digest and an
+// employer's confirmation line (status:confirmed:) ask for nothing and still never end a waiting yes.
+export const ASKS_OTHER_REPLY_STATUS = /^status:closeout:/;
+// deno-lint-ignore no-explicit-any
+export const asksOtherReply = (meta: any): boolean => !!meta && meta.proactive === true && meta.kind === "status" &&
+  ASKS_OTHER_REPLY_STATUS.test(String(meta.outbox_key ?? ""));
+
+// What a plain yes binds to: the prompt row lastPromptRow returns, and whether a report that asks for a different reply was
+// delivered after it (then `prompt` is what that yes would have bound to, `shadowed` is true and `by` is the newest such report:
+// the yes binds to nothing).
+// deno-lint-ignore no-explicit-any
+export async function yesPromptRow(admin: any, threadId: string, depth = 25): Promise<{ prompt: any | null; shadowed: boolean; by: any | null }> {
+  const r = await admin.from("agent_messages").select("meta").eq("thread_id", threadId).eq("role", "assistant").order("id", { ascending: false }).limit(depth);
+  if (r.error) throw new Error(`read the last reply: ${r.error.message}`);
+  // deno-lint-ignore no-explicit-any
+  let by: any = null;
+  for (const row of r.data ?? []) {
+    if (!isInformational(row?.meta)) return { prompt: row, shadowed: !!by, by };
+    if (!by && asksOtherReply(row?.meta)) by = row;
+  }
+  return { prompt: null, shadowed: !!by, by };
+}

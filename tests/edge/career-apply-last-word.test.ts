@@ -5,7 +5,7 @@
 import { assertEquals } from "jsr:@std/assert@1";
 import { isInformational, lastPromptRow } from "../../supabase/functions/_shared/apply_last_word.ts";
 import { QUESTIONS_INTENT, supabaseQuestionStore } from "../../supabase/functions/_shared/career_apply_questions.ts";
-import { CARD_INTENT, supabaseCardStore } from "../../supabase/functions/_shared/career_apply_cards.ts";
+import { CARD_INTENT, cardTurn, cardWaiting, supabaseCardStore } from "../../supabase/functions/_shared/career_apply_cards.ts";
 import { HANDOFF_CARD_INTENT, supabaseHandoffStore } from "../../supabase/functions/_shared/career_apply_handoff.ts";
 import { liveOfferRow } from "../../supabase/functions/_shared/apply_all_yes.ts";
 import { supabaseRepliesStore } from "../../supabase/functions/_shared/career_outreach_replies.ts";
@@ -94,4 +94,64 @@ Deno.test("review of #897 (B1): card at 10:00, the outreach run's yes-prompt at 
   assertEquals(await card.lastShownCard(T), null, "so no application card is shown last: a yes approves no card");
   assertEquals(await supabaseHandoffStore(stubAdmin(rows) as any).lastShown(T), null, "nor a hand-off card");
   assertEquals(await supabaseRepliesStore(stubAdmin(rows) as any).shownBatch("u", T), "11111111-2222-3333-4444-555555555555", "the yes is the outreach batch's");
+});
+
+// Review of #902 at ecff1b52d (M1, D-MS-1: a texted yes approves exactly the batch shown). A batch's digest (status:closeout:...)
+// delivered after a card was the last thing shown, and it asks for a different reply ("say done"): a plain yes with no reply-to
+// (iMessage, the web app) no longer binds to the older card. A tap or a reply to the card's own message still answers it.
+const cardRow = (id: number, card = "card-7") => ({ id, thread_id: T, role: "assistant", meta: { intent: CARD_INTENT, card_id: card } });
+
+Deno.test("review of #902 (M1): card, then a batch's digest: the card is no longer the one a plain yes binds to", async () => {
+  const s = supabaseCardStore(stubAdmin([cardRow(20), status(21, "status:closeout:x#1")]));
+  assertEquals(await s.lastShownCard(T), null, "a plain yes is not bound to the older card");
+  assertEquals(await (s as any).shadowedCard?.(T), "card-7", "the card behind the digest, for the one line that asks");
+});
+
+Deno.test("review of #902 (M1): receipts, the weekly digest and a confirmation line after the card still leave it bound", async () => {
+  const s = supabaseCardStore(stubAdmin([cardRow(20), receipt(21), receipt(22, "digest"), status(23, "status:confirmed:job-1")]));
+  assertEquals(await s.lastShownCard(T), "card-7");
+  assertEquals(await (s as any).shadowedCard?.(T) ?? null, null);
+  assertEquals(await s.lastAssistantIntent(T), CARD_INTENT);
+});
+
+Deno.test("review of #902 (M1): a batch's digest after a hand-off card: a plain yes binds to no hand-off card", async () => {
+  const h = { id: 30, thread_id: T, role: "assistant", meta: { intent: HANDOFF_CARD_INTENT, handoff_card: { id: "job-3", hash: "h3" }, handoff_cards: [{ id: "job-3", hash: "h3" }] } };
+  const s = supabaseHandoffStore(stubAdmin([h, status(31, "status:closeout:card-1#2")]) as any);
+  assertEquals(await s.lastShown(T), null);
+  assertEquals(await s.lastShownAll!(T), []);
+  assertEquals(await supabaseHandoffStore(stubAdmin([h, receipt(31)]) as any).lastShown(T), { id: "job-3", hash: "h3" }, "a receipt still leaves it bound");
+});
+
+// A card store over the stubbed thread, with one open card of three applications; answer() records what would be approved.
+function cardStoreWith(rows: Row[], cardOfMessage?: (id: string | number) => string | null) {
+  const answered: unknown[] = [];
+  const base = supabaseCardStore(stubAdmin(rows));
+  const card = { id: "card-7", items: [1, 2, 3].map((n) => ({ n, prepared_id: `p${n}`, payload_hash: `h${n}` })), shown_at: "2026-11-30T10:00:00Z" };
+  const store = {
+    ...base,
+    pending: async () => [],
+    latestOpen: async () => card,
+    answer: async (_u: string, id: string, approve: number[]) => { answered.push({ id, approve }); return approve.map((n) => ({ n, ok: true })) as any; },
+    cardOfMessage: async (_t: string, id: string | number) => cardOfMessage ? cardOfMessage(id) : null,
+    cardState: async () => "open" as const,
+  };
+  return { store: store as any, answered };
+}
+
+Deno.test("review of #902 (M1): a plain 'yes' after the digest approves nothing and asks, in one line, about the card for 3 applications", async () => {
+  const { store, answered } = cardStoreWith([cardRow(20), status(21, "status:closeout:x#1")]);
+  const out = await cardTurn({ message: "yes", userId: "u", threadId: T, now: Date.parse("2026-11-30T12:00:00Z"), store });
+  assertEquals(out?.status, "which_card");
+  assertEquals(out?.card_id, "card-7", "the line carries the card's id, so the next yes answers exactly that card");
+  assertEquals(String(out?.reply).includes("3 applications"), true, String(out?.reply));
+  assertEquals(String(out?.reply).split("\n").length, 1);
+  assertEquals(answered, [], "nothing approved or declined");
+  assertEquals(cardWaiting(out!), true);
+});
+
+Deno.test("review of #902 (M1): after the digest, a yes replying to the card's own message still answers that card", async () => {
+  const { store, answered } = cardStoreWith([cardRow(20), status(21, "status:closeout:x#1")], (id) => String(id) === "20" ? "card-7" : null);
+  const out = await cardTurn({ message: "yes", userId: "u", threadId: T, now: Date.parse("2026-11-30T12:00:00Z"), store, replyTo: 20 });
+  assertEquals(out?.status === "which_card", false);
+  assertEquals((answered[0] as any)?.id, "card-7", String(out?.reply));
 });

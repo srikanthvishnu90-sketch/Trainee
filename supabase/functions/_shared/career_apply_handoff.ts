@@ -12,7 +12,7 @@
 //   "yes"       -> only when this thread's last reply showed that card: career_apply_handoff_yes_as with the card's hash. The VM
 //                  presses Submit only if the page still holds exactly that card. Any other text approves nothing.
 // Code decides every step; no model, no canned facts: every name and answer shown comes from the row the VM wrote.
-import { lastPromptRow } from "./apply_last_word.ts";
+import { yesPromptRow } from "./apply_last_word.ts";
 import { readApproval } from "./approval_words.ts";
 
 export const HANDOFF_INTENT = "career_apply_handoff";
@@ -179,12 +179,16 @@ export function supabaseHandoffStore(admin: { from(t: string): any; rpc(n: strin
     async done(userId, id) { return must(await admin.rpc("career_apply_handoff_done_as", { p_user: userId, p_id: id }), "hand-off done") ?? { ok: false }; },
     async yes(userId, id, cardHash) { return must(await admin.rpc("career_apply_handoff_yes_as", { p_user: userId, p_id: id, p_card_hash: cardHash }), "hand-off yes") ?? { ok: false }; },
     async lastShownAll(threadId) {
-      const all = (await lastPromptRow(admin, threadId))?.meta?.handoff_cards;
+      // Review of #902 (M1): after a batch's digest (it asks for "done") a plain yes binds to no older hand-off card.
+      const { prompt, shadowed } = await yesPromptRow(admin, threadId);
+      const all = shadowed ? null : prompt?.meta?.handoff_cards;
       return Array.isArray(all) ? all.filter((m: any) => m && typeof m.id === "string" && typeof m.hash === "string").map((m: any) => ({ id: m.id, hash: m.hash })) : [];
     },
     async lastShown(threadId) {
       // A receipt, status line or digest delivered since the hand-off card is not its last word (apply_last_word.ts).
-      const m = (await lastPromptRow(admin, threadId))?.meta?.handoff_card;
+      // Review of #902 (M1): a batch's digest delivered after it is: a plain yes then binds to no older hand-off card.
+      const { prompt, shadowed } = await yesPromptRow(admin, threadId);
+      const m = shadowed ? null : prompt?.meta?.handoff_card;
       return m && typeof m.id === "string" && typeof m.hash === "string" ? { id: m.id, hash: m.hash } : null;
     },
   };

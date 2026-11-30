@@ -22,6 +22,7 @@ import { fitOf, scoringProfileFor } from "./career_search.ts";
 import { refusesSponsorship, sameEmployerName } from "./posting_constraints.ts";
 import { US_CITIES } from "./posting_place.ts";
 import { actShaped, applyClauseOf, applyMention, cancelOf, crisisOf, employerDistance, hedgeOf, nearEmployer, pauseOf, statementShaped, tidyWords } from "./career_ask_shape.ts";
+import { namedCanon } from "./career_named_canon.ts";
 // FEATURE 1 (2026-10-25): positions in the list, the listed postings checked on file, no resume on file, the server
 // prepare asked for the rows queued, and the coverage line (career_apply_from_chat.ts).
 import { contentOf, type GateResult, gateSummary } from "./career_apply_gate.ts";
@@ -587,6 +588,17 @@ export async function applyTurn(o: ApplyChatDeps): Promise<ApplyChatResult | nul
     if (many) return await linksApplyTurn(o, many);
     const linked = await linkApplyTurn(o);
     if (linked) return linked;
+  }
+  // R13 messy intent: named roles typed messy ("aply to the da rols at lumen n the da role at stripe") are read in the plain
+  // shape (career_messy_ask.ts namedCanon) and said back first; the handler routes by that reading and passes what was typed.
+  const plainNamed = applyAsk(o.message);
+  if (!namedAsks(o.message) && (!plainNamed || plainNamed.company === plainNamed.company.toLowerCase())) {
+    const nc = namedCanon(o.message);
+    if (nc && (namedAsks(nc) || applyAsk(nc))) return await applyTurn({ ...o, message: nc, typed: o.typed ?? o.message });
+  }
+  if (o.typed && namedCanon(o.typed) === o.message && (namedAsks(o.message) || applyAsk(o.message))) {
+    const r = await applyTurn({ ...o, typed: undefined });
+    return r ? { ...r, reply: `I read that as: ${o.message.replace(/^apply to /, "")}. ${r.reply}` } : r;
   }
   // R9-G: several named roles in one ask: each found on file as the single ask finds it, then one batch.
   const named = namedAsks(o.message);

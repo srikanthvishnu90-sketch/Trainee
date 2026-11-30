@@ -34,7 +34,7 @@ export const SHARED_REPLY_MODULES = [
   "career_outreach_gmail.ts", "career_outreach_replies.ts", "career_path.ts", "career_people_gmail.ts",
   "career_people_import.ts", "career_people_page.ts", "career_people_provider.ts", "career_people_sites.ts",
   "career_referrals.ts", "career_router_evidence.ts", "career_search.ts", "career_send_rail.ts", "career_situation.ts",
-  "career_staffing_agencies.ts", "career_tailor.ts", "career_url_shape.js", "career_voice_link.ts", "channel.ts",
+  "career_staffing_agencies.ts", "career_tailor.ts", "career_watch_alerts.ts", "career_url_shape.js", "career_voice_link.ts", "channel.ts",
   "channel_adapters.ts", "channel_card_tap.ts", "channel_shape.ts", "channel_text.ts", "conversation.ts", "essay_draft.ts", "essay_draft_baseline.ts",
   "fact_quarantine.ts", "fact_schema.ts", "file_design.ts", "file_kinds.ts", "file_link.ts", "file_page.ts", "file_service.ts", "file_session.ts",
   "identity_redact.ts", "length_limit.ts", "link_check.ts", "model_budget.ts", "model_calls.ts", "model_gateway.ts", "person_claims.ts", "person_claims_baseline.ts",
@@ -42,6 +42,8 @@ export const SHARED_REPLY_MODULES = [
   "brand.ts", "row_answer.ts", "telegram_jobs.ts", "apply_all_yes.ts", "apply_all_yes_flag.ts", "role_results.ts", "career_resume_replace.ts",
   // 2026-11-06: the staged decision reads the writer's PAYLOAD_INTENTS; the code-in-chat safety turn (handler-career.ts).
   "career_reply_writer.ts", "career_code_in_chat.ts",
+  // Slop fix 1b (2026-11-30): the writer's factCheck reads the File-claim guard's clause-level document exemption.
+  "file_claim_guard.ts",
   // 2026-11-07 (release 9 B): tailor_resume's layouts and gap report, and the version record it writes (career_tools.ts).
   "career_resume_design.ts", "career_resume_gaps.ts", "career_resume_outcomes.ts",
   // R10 (2026-11-08): the fifteen templates, their metrics, the format rater and the geometry reader it measures with.
@@ -76,6 +78,8 @@ export const SHARED_REPLY_MODULES = [
   "career_search_plan_writer.ts", "career_material_writer.ts", "career_path_comparisons.ts",
   // Mass apply (2026-11-17): the route each approved application takes, said on the card's yes (career_apply_cards.ts).
   "career_apply_send_route.ts",
+  // r13 apply lane (#902 split, PR A): which turn has the last word over a waiting answer or yes (apply_all_yes.ts, career_apply_cards.ts).
+  "apply_last_word.ts",
 ] as const;
 
 // D-036 (release flags, agent-chat/release_config.ts RELEASE_FLAGS): the code behind every flag the release serves ON that

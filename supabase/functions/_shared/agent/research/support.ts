@@ -420,6 +420,13 @@ const FRAGMENT = /^\s*(?:mostly|mainly|partly|largely)?\s*(?:because|so|and|but|
 export const quotable = (unit: string) => unit.length >= 20 && unit.length <= 300 && !QUOTE_MARK.test(unit) && safeToShow(unit) && !FRAGMENT.test(unit.replace(/^["'\u201c]/, ""));
 const ENTITY: Record<string, string> = { mdash: "—", ndash: "–", amp: "&", nbsp: " ", quot: '"', apos: "'", lt: "<", gt: ">", hellip: "...", rsquo: "'", lsquo: "'", ldquo: '"', rdquo: '"', bull: "•", middot: "·" };
 const decoded = (t: string) => t.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, e: string) => e[0] === "#" ? (() => { const n = /^#x/i.test(e) ? parseInt(e.slice(2), 16) : Number(e.slice(1)); return n > 31 && n < 0x10ffff ? String.fromCodePoint(n) : " "; })() : ENTITY[e.toLowerCase()] ?? m);
+// A posting's pay field ("Pay: $28/hr.", "Salary range: $85,000 - $95,000"): see indexPages.
+const PAY_FIELD = /^(?:pay|base pay|pay range|salary|salary range|compensation|wage|hourly rate|rate)\s*:\s*\S/i;
+const PAY_HEAD = /^(?:pay|base pay|pay range|salary|salary range|compensation|wage|hourly rate)\s*:?$/i;
+const MONEY = /(?:[$€£]\s?\d|\d\s?(?:usd|eur|gbp)\b)/i;
+// How many roles a title or heading names: its part before " at " cut at "and", "&", "/" and commas, each part with a role noun.
+const ROLE_NOUN = /(?<![\p{L}])(?:analysts?|engineers?|interns?|internships?|developers?|managers?|scientists?|designers?|associates?|coordinators?|specialists?|consultants?|accountants?|administrators?|assistants?|directors?|leads?|architects?|technicians?|representatives?|officers?|researchers?|strategists?|planners?|writers?|editors?)(?![\p{L}])/iu;
+const rolesIn = (t: string) => t.split(/\s+at\s+/i)[0].split(/\s*(?:\band\b|&|\/|,|\+)\s*/i).filter((x) => ROLE_NOUN.test(x)).length;
 const nameRe = (n: string) => new RegExp(`(?<![\\p{L}\\p{N}])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu");
 const clip = (t: string, n: number) => t.length > n ? `${t.slice(0, n - 1)}…` : t;
 // The end of a long text is what leads into the next unit: it is kept, and the start is cut.
@@ -566,6 +573,32 @@ export function indexPages(pages: { text: string; title?: string; url?: string; 
       // A heading: a short line of its own that is no sentence. With "#" marks its depth is known; without, it replaces the last one
       // of its kind and the chain keeps the three nearest.
       if (parts.length === 1 && !bullet && (/:$/.test(body) || hashes > 0 || (!/[.!?]$/.test(body) && body.split(" ").length <= 12 && !/\d/.test(body)))) heads = hashes ? [...heads.slice(0, hashes - 1), body] : [...heads, body].slice(-3);
+    }
+    // Slop-6 (salary_research: "Pay: $28/hr." on a posting page was no unit at all: too short to quote, and naming no employer, role
+    // or place, so no drafted pay line could stand on it): a field that holds only a pay figure has no subject of its own. Its subject
+    // is the posting, so it is read as one unit with the posting's own title line, the line of the page that is its title ("Data
+    // Analyst Intern at Lakefront Analytics: Pay: $28/hr."). Never with the sentence before it (review of #939: "The team also hires
+    // Senior Data Analysts in New York." would pin the pay on them), and never with a title that carries a money figure of its own.
+    // A "Pay range" heading over a figure line is the same field. With no title line on the page, nothing is joined. The judge still
+    // decides what the unit states.
+    // Re-review of #939 (a title "Analyst and Senior Analyst openings" would lend $28 to the senior role; a "Careers" listing with two
+    // pay fields would lose which figure is whose): the title is joined only when the page has exactly one pay field and the title
+    // names exactly one role. Otherwise a field is joined to the role title directly above it, when that line is one; else to nothing.
+    const fieldAt = (k: number): { field: string; above: number } | null => {
+      const u = raw[k], b = k > 0 ? raw[k - 1] : null;
+      if (u.bullet || u.note || u.header || u.text.length > 80) return null;
+      if (PAY_FIELD.test(u.text) && MONEY.test(u.text)) return { field: u.text, above: k - 1 };
+      if (b && PAY_HEAD.test(b.text) && b.line !== u.line && MONEY.test(u.text) && !/[\p{L}]{4,}/u.test(u.text.replace(/\b(?:usd|per|hour|hourly|year|yearly|annually|annual|month|week|plus|bonus|equity)\b/gi, ""))) return { field: `${b.text.replace(/:\s*$/, "")}: ${u.text}`, above: k - 2 };
+      return null;
+    };
+    const fields = raw.map((_, k) => ({ k, f: fieldAt(k) })).filter((x) => x.f) as { k: number; f: { field: string; above: number } }[];
+    const titleLine = raw.find((x) => title && squash(x.text).toLowerCase() === squash(title).toLowerCase() && !MONEY.test(x.text))?.text ?? null;
+    const titleOne = !!titleLine && rolesIn(titleLine) === 1;
+    for (const { k, f } of fields) {
+      const above = f.above >= 0 ? raw[f.above] : null;
+      const head = above && !above.bullet && !above.note && !MONEY.test(above.text) && !/[.!?]$/.test(above.text) && above.text.split(/\s+/).length <= 12 && rolesIn(above.text) === 1 ? above.text : null;
+      const subject = fields.length === 1 && titleOne ? titleLine : head && head !== titleLine ? head : null;
+      if (subject) raw[k] = { ...raw[k], text: `${subject}: ${f.field}` };
     }
     const top = raw.slice(0, 2).map((x) => x.text);
     const notes = raw.map((x, k) => ({ x, k })).filter(({ x }) => QUALIFIES.test(x.text) || DATE_LINE.test(x.text) || x.note);

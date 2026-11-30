@@ -16,9 +16,10 @@ import { careerSystemPrompt, MIRROR_RULES, shapeRulesFor } from "../_shared/agen
 import { approvalRulesText } from "../_shared/agent/approval_rules.ts";
 import { pipelineContracts, withContracts } from "../_shared/agent/task_contracts.ts";
 import { personDay } from "../_shared/agent/person_day.ts";
+import { chatWatchLine, chatWatchOf, deliveryLiveOf, watchOfState } from "../_shared/career_watch_alerts.ts";
 import { alertLine, type MemoryStore, type Pipeline, personBlock, type Standing } from "../_shared/agent/memory.ts";
 import type { ResearchDeps, ResearchResult } from "../_shared/agent/research/index.ts";
-import { enforceResearchReply, fallbackVerdict, stripUnseenLinks } from "../_shared/agent/research/reply.ts";
+import { enforceResearchReply, fallbackVerdict, researchFirst, stripUnseenLinks } from "../_shared/agent/research/reply.ts";
 import { type AdviceResult, enforceAdviceReply } from "../_shared/agent/research/advice.ts";
 import { enforceMarketReply, enforceMarketReplySupported, FAIL_CLOSED, type MarketDeps, type MarketResult, pureUnconfirmed, type ResearchCheck } from "../_shared/agent/research/market.ts";
 import { bare, keepSupported, personQuestion, recordCheck, splitSentences } from "../_shared/agent/research/support.ts";
@@ -40,6 +41,9 @@ import { styleBlock } from "../_shared/agent/style.ts";
 import { askedPartsOf, asksForDetail, boundaryNote, boundaryOf, capacityAskOf, capacityNote, correctionNote, correctionOf, DRAFT_TOOLS, draftAskOf, draftNote, historyAskOf, historyNote, HYPOTHETICAL_WITHHELD, hypotheticalNote, hypotheticalOf, lengthNote, multiAskNote, overLimit, partsMissing, partsNote, PERSONA_WITHHELD, planSearchAskOf, planSearchNote, whileWorkingNote, postingNote, postingRefOf, REPLY_LENGTH, replyLength, roastNote, roastOf, shownPayNote, shownPayOf, shownPayPlaces, statesNothing, textLength } from "../_shared/agent/turn_notes.ts";
 import { severalAsks } from "../_shared/ask_language.ts";
 import { confirmClaimsDropped } from "../_shared/agent/reply_guards.ts"; // S3 r12b
+import { CareerHost } from "../_shared/career_host.js";
+import { recapAskOf, recapNote, recapReadOf, type TurnRecord } from "../_shared/agent/turn_notes.ts";
+import { siteAsk } from "../_shared/career_outreach_track.ts";
 import { factCorrectionHints, factCorrectionNote, isOnePlace, plainAnswer, practiceAnswerNote, practiceAnswerOf, practiceAskIn, RESTORE_ASK_INTENT, restoreAnswerNote, staleFactNote, staleFactsOf } from "../_shared/agent/turn_notes.ts";
 import { answersFirst } from "../_shared/reply_rubric.ts";
 import type { AlertStore } from "../_shared/career_alert_store.ts";
@@ -75,13 +79,17 @@ export function afterErase<T extends { meta?: unknown }>(newestFirst: T[]): T[] 
 // nothing is kept (afterErase), and when more than 40 remain the thread is longer than the window, so a summary written
 // in code from the account's events goes into the system prompt after the person block.
 export const HISTORY_WINDOW = 40;
+// 2026-11-17 (ag/ma-09-link-list-input): a person's message over the chat's 4,000-character cap (only a pasted list of posting
+// links is let through, chat_input.ts) never reaches the model whole on a later turn either: it is clipped to the cap here.
+export const HISTORY_USER_MAX = 4000;
+const clipUser = (t: string) => t.length <= HISTORY_USER_MAX ? t : `${t.slice(0, HISTORY_USER_MAX)}\n[the rest of this message, ${t.length - HISTORY_USER_MAX} more characters, is not shown]`;
 export function historyWindow(newestFirst: { role: string; content: unknown; meta?: unknown }[]): { history: { role: "user" | "assistant"; content: string }[]; cut: boolean } {
   const kept = afterErase(newestFirst);
   return {
     cut: kept.length > HISTORY_WINDOW,
     history: kept.slice(0, HISTORY_WINDOW).reverse()
       .filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
-      .map((m) => ({ role: m.role as "user" | "assistant", content: m.content as string })),
+      .map((m) => ({ role: m.role as "user" | "assistant", content: m.role === "user" ? clipUser(m.content as string) : m.content as string })),
   };
 }
 // The summary when the window cut the thread, from the account's events (null: they could not be read, which is said).
@@ -216,11 +224,24 @@ export async function agentTurn(o: {
   // Review of #790 (round 3): a plain yes or no to code's own restore question (the marker the turn before carried).
   const restoreFact = o.restoreAsk && !hypo ? ((o.stores as any)?.profile?.facts ?? []).find((f: any) => f?.id === o.restoreAsk!.fact_id && f.withdrawn_by_owner) : null;
   const restoreAnswer = restoreFact ? plainAnswer(o.message) : null;
-  const turnNotes = [restoreAnswer ? restoreAnswerNote(restoreAnswer, String(restoreFact.id), String(restoreFact.text || restoreFact.title)) : "", stale.length ? staleFactNote(stale.map((f) => String(f.title || f.text))) : "", maybe.length ? factCorrectionNote(maybe.map((f) => String(f.title || f.text))) : "", practiceAnswer ? practiceAnswerNote() : "", hypo ? hypotheticalNote(hypo) : "", roast ? roastNote(roast) : "", meant.length ? postingNote(meant) : "", boundary ? boundaryNote(boundary) : "",
+  // SLOP-3 (S0084): "what did you actually do" is answered from code's record of the earlier turns, and no new work is done on it.
+  const recap = !hypo && recapAskOf(o.message);
+  if (o.stores && typeof o.stores === "object") delete (o.stores as any)._turnNoted; // a new turn: the record takes one entry for it
+  const recapRead = recapReadOf(o.known?.situation as any);
+  const turnLog: TurnRecord[] = Array.isArray((o.stores as any)?.turnLog) ? (o.stores as any).turnLog : [];
+  // SLOP-3 (S0102): an ask to act on LinkedIn, Indeed or Handshake (career_outreach_track.ts siteAsk; the chat declines it before the
+  // brain, this is the same rule where the brain is asked).
+  const site = siteAsk(o.message);
+  const turnNotes = [recap ? recapNote(turnLog, Array.isArray(listed) ? listed : [], recapRead) : "", site ? siteNote(site) : "", restoreAnswer ? restoreAnswerNote(restoreAnswer, String(restoreFact.id), String(restoreFact.text || restoreFact.title)) : "", stale.length ? staleFactNote(stale.map((f) => String(f.title || f.text))) : "", maybe.length ? factCorrectionNote(maybe.map((f) => String(f.title || f.text))) : "", practiceAnswer ? practiceAnswerNote() : "", hypo ? hypotheticalNote(hypo) : "", roast ? roastNote(roast) : "", meant.length ? postingNote(meant) : "", boundary ? boundaryNote(boundary) : "",
     correction ? correctionNote(correction) : "", typeof o.whileWorking === "string" ? whileWorkingNote(o.whileWorking) : severalAsks(o.message) ? multiAskNote() : "",
     draftAsk ? draftNote(draftLength.aim) : "", planSearch ? planSearchNote() : "", parts.length ? partsNote(parts) : "", capacity ? capacityNote() : "", historyAsk ? historyNote() : "", shownPay.length ? shownPayNote(shownPay) : "", lengthNote(replyLength(o.message, o.history, { restoreAnswer }))].filter(Boolean);
   const hypoWithheld = [...(hypo === "persona" ? PERSONA_WITHHELD : hypo ? HYPOTHETICAL_WITHHELD : []), ...(statesNothing(o.message) ? ["add_profile_fact"] : [])];
-  const block = o.known ? personBlock({ profile: hypo === "persona" ? null : o.stores.profile, ...o.known }) : null;
+  // SLOP-4 (S0154, review): a watch the chat saved is shown beside the stored alerts, as what it is (career_watch_alerts.ts
+  // chatWatchLine: on or stopped, delivery on or not, nothing assumed), so the brain never says "no alerts" over one.
+  const watchLine = hypo === "persona" ? "" : chatWatchLine(chatWatchOf(watchOfState(o.stores as Record<string, unknown>, o.userId), deliveryLiveOf(o.stores)));
+  const knownAlerts = o.known ? (o.known.alerts ?? null) : null;
+  const block0 = o.known ? personBlock({ profile: hypo === "persona" ? null : o.stores.profile, ...o.known, alerts: knownAlerts }) : null;
+  const block = block0 && watchLine ? `${block0}\n${watchLine}` : block0;
   const notes: string[] = [];
   for (const f of o.attachments ?? []) {
     const csv = /\.csv$/i.test(f.name) || /csv/.test(f.mime);
@@ -228,7 +249,7 @@ export async function agentTurn(o: {
   }
   const know: Knowledge | null = o.knowledge
     // D-060 (knowledge on): a hypothetical person is answered without their saved facts here too (MIRROR WA-1 gaps).
-    ? knowledgeFor(hypo === "persona" ? { profile: null, standing: null, alertsLine: null, situation: null, history: [], message: o.message } as any : { profile: o.stores.profile, standing: o.known?.standing, alertsLine: o.known ? alertLine(o.known.alerts) : null, situation: o.known?.situation ?? null, history: o.history, message: o.message })
+    ? knowledgeFor(hypo === "persona" ? { profile: null, standing: null, alertsLine: null, situation: null, history: [], message: o.message } as any : { profile: o.stores.profile, standing: o.known?.standing, alertsLine: o.known ? [alertLine(knownAlerts), watchLine].filter(Boolean).join(" ") : null, situation: o.known?.situation ?? null, history: o.history, message: o.message })
     : null;
   // D-060: trace.m keeps the turn's sourced result: a later research call that found nothing (the turn's one web search was
   // already used) never replaces it.
@@ -251,10 +272,11 @@ export async function agentTurn(o: {
   }
   // Gap #2 (coach depth): each job-search, apply and status tool carries its task contract in its run note (task_contracts.ts).
   const tools = withContracts([...withheld([...(o.toolPolicy?.withhold ?? []), ...hypoWithheld], [...careerTools({ postings: o.postings ?? (async () => []), alerts: o.alerts ?? null, memory: o.memory ?? null, events: o.events ?? null, confirmations: o.confirmations ?? null, tz: o.tz, mail: o.mail ?? null, interviews: o.interviews ?? null, digest: o.digest ?? null, outreach: o.outreach ?? null, verifier: o.verifier ?? null, tailor: o.tailor ?? null, hired: o.hired ?? null, wants: o.wants ?? null, limits: o.limits, posting: o.posting ?? null, situation: o.known?.situation ?? null, linkCheck: o.linkCheck ?? null, conversations: o.conversations ?? null, market: o.market ? { ...o.market, onResult: (r) => { if (r.status === "ok" || trace.m?.status !== "ok") trace.m = r; } } : null, postingRecheck: o.postingRecheck ?? null, applyFlow: o.applyFlow ?? null, research: o.knowledge && o.research ? { ...o.research, onResult: (r, m) => { if (r.status === "ok") trace.r = r; o.research?.onResult?.(r, m); }, onAdvice: (r) => { if (r.source || !trace.a?.source) trace.a = r; } } : null }), ...(o.capabilities ?? []), ...(o.paths ? [pathComparisonTool(o.paths)] : [])]), ...(o.shape && attachAsked(o.message) ? [attachTool()] : []), ...(o.files ? [createFileTool(o.files)] : []), ...(o.familyFiles ? [familyFileTool(o.familyFiles, o.files?.ttlHours() ?? 168)] : [])]);
+  if (recap) tools.splice(0, tools.length);
   const offered = new Set(tools.map((t) => t.name));
   let result = await runAgentTurn({
     process: processCheck({ draftAsk: draftAsk && DRAFT_TOOLS.some((n) => offered.has(n)), planSearch: planSearch && offered.has("search_jobs"), parts,
-      planFile: planSearch && offered.has("create_file"), history: historyAsk && offered.has("read_application_mail"), mail: !appHypo && offered.has("read_application_mail"), noneClaim: !appHypo, record: () => (ctx.turn as any)?.record, posting: meant.length > 0 && offered.has("get_posting"), shownPay,
+      planFile: planSearch && offered.has("create_file"), history: historyAsk && offered.has("read_application_mail"), mail: !appHypo && offered.has("read_application_mail"), noneClaim: !appHypo && !(recap && recapRead.verified), record: () => (ctx.turn as any)?.record, posting: meant.length > 0 && offered.has("get_posting"), shownPay,
       marketRate: !hypo && marketRateAskOf(o.message) && offered.has("research_market"), review: practiceAnswer || !!roast ? o.message : null, familyFile: !hypo && offered.has(FAMILY_FILE_TOOL) ? familyAskOf(o.message) : null }),
     system: careerSystemPrompt(localDay(o.now, o.tz)) + (ledger ? `\n\n${LEDGER_RULE}\n${ledger.block()}` : "") + "\n\n" + styleBlock(o.message) + (block ? "\n\n" + block : "") + (know ? "\n\n" + know.text : "") + (o.summary ? "\n\n" + o.summary : "") + (o.toolPolicy ? "\n\n" + o.toolPolicy.note : "") + "\n\n" + MIRROR_RULES + "\n\n" + approvalRulesText() + "\n\n" + turnNotes.join("\n\n") + (o.shape ? "\n\n" + shapeRulesFor(attachAsked(o.message)) : ""),
     history: o.history.slice(-HISTORY_WINDOW).map((m) => ({ role: m.role, content: String(m.content ?? "") })),
@@ -571,7 +593,8 @@ export async function agentTurn(o: {
   // Live-11 (C16, C17): the record is stated by code only when the person asked about their applications, or the reply itself
   // speaks of them; a pitch or a tracker turn that only read the mail is not told the list.
   const trackerUrl = (result.tool_calls ?? []).some((c) => c.name === "export_tracker" && c.ok) ? ((result as any).fileLinks ?? []).find((u: unknown) => typeof u === "string") as string | undefined : undefined;
-  if (appHypo || editTurn || !result.reply) { /* nothing stated */ }
+  // SLOP-3 review: a recap's applied-or-sent part already comes from code's own complete read of their records (recapReadOf).
+  if (appHypo || editTurn || !result.reply || (recap && recapRead.verified)) { /* nothing stated */ }
   else if (trackerUrl || statusQuestion(o.message) || saysNoApplications(result.reply) || /(?<![\p{L}])(?:appl(?:y|ied|ying|ication|ications)|submitted|rejections?|rejected|heard back|responses?)(?![\p{L}])/iu.test(result.reply)) {
     // Live-11 C16: a tracker made this turn, when they did not ask about their status, is said by code: that it was made, its link,
     // and what it holds in one line (the record's count, what was checked); the list itself is the page's.
@@ -660,13 +683,25 @@ export async function agentTurn(o: {
       anyFound: Array.isArray(withSupport.postings) && withSupport.postings.length > 0, routes, nextStep: emptyNextStep(emptyQ, verify) });
     if (floored) (withSupport as any).reply = withNotRun(floored, nrLines);
   }
+  // Slop-6: a research turn's reply opens with what research found (research/reply.ts researchFirst).
+  if (trace.m && withSupport.reply && withSupport.stopped === "final" && !withSupport.show) (withSupport as any).reply = researchFirst(String(withSupport.reply), { found: trace.m.status === "ok" });
   const nextStep = withSupport.reply && withSupport.stopped === "final" && !withSupport.show
     ? nextStepLine(String(withSupport.reply), (ctx.turn as any)?.emptySearch ?? null, Array.isArray(withSupport.postings) && withSupport.postings.length > 0,
       (q) => watchVerified(q, { hasProfile: hasProfileOn(o.stores), probe: routerWatchProbe(o.stores as Record<string, unknown>) })) : null;
   if (nextStep) (withSupport as any).reply = `${String(withSupport.reply).trimEnd()}\n\n${nextStep}`;
   // S3 r12 (dev H010): the questions a practice session the brain answered asked, for code's next serve (career_staged.ts recordPrepAsked).
   if (withSupport.reply && withSupport.stopped === "final") recordPrepAsked(o.stores as Record<string, any>, o.toolPolicy?.intent ?? null, String(withSupport.reply));
+  // SLOP-3: a turn that ran a tool goes on the thread's record, for a later "what did you do" (only the calls that ran). A turn
+  // answered in words leaves the stores as they were (its words are in the conversation).
+  const ran = (withSupport.tool_calls ?? []).filter((c) => c.ok);
+  if (ran.length) (CareerHost as any).noteTurnLog(o.stores as Record<string, unknown>, { by: "brain", tools: ran.map((c) => ({ name: c.name, effect: c.effect ?? null })) });
   return know ? { ...withSupport, knowledge: { playbooks: know.playbooks, unknown: know.unknown, stage: know.stage } } : withSupport;
+}
+// SLOP-3 (S0102): the rule for an ask to act on one of the three sites, as an instruction for this turn; the model writes every word.
+function siteNote(site: string): string {
+  return `THEY ASKED YOU TO ACT ON ${site.toUpperCase()} (code read it from their words). Trainee never automates ${site}: no messaging, connecting, applying or searching there. ` +
+    `Say so in ONE plain sentence that names ${site}, then do the allowed part in this same reply: for messages, write one short sample message they can copy and send themselves (placeholders for what you don't know; nothing is sent); ` +
+    "for applying, start the search for the roles on employers' own sites (or ask the one thing that search needs). No lecture about why mass messaging fails.";
 }
 
 // Review of #790 (rounds 3 and 4): whenever a fact was set aside this turn, code states it itself, once, as the first line, in the

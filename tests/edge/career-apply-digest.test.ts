@@ -270,6 +270,9 @@ Deno.test("D-107 reading: a batch of 20, item 2 hits email_code while 3-20 still
   const first = out.dump().outbox;
   assertEquals(first.map((m: any) => m.key), ["receipt:j2"], "item 1's routine outcome waits for the digest");
   assert(/Employer 2 is not finished: the employer emailed you a code/.test(first[0].text), first[0].text);
+  // The digest's one "done" prompt (DONE_PROMPT) rides the hand-off's own text, once: the digest will not prompt it again.
+  assert(first[0].text.endsWith(" When you've done it, say done once and I'll re-check it."), first[0].text);
+  assertEquals(first[0].text.split("say done").length, 2);
   const running = batch([job(1, "submitted_unconfirmed"), job(2, "needs_user", { reason: "email_code", handoff: { link: "https://jobs.example.test/2" } }),
     ...Array.from({ length: 18 }, (_, i) => job(i + 3, "driving"))]);
   assertEquals(await runBatchCloseouts({ outbox: out, now: t0, batches: async () => [running] }), 0, "no digest while 3-20 still drive");

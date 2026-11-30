@@ -88,7 +88,7 @@ export function batchCloseoutText(b: Batch, o: { update?: boolean; stuck?: boole
     return `${closeoutLine(row, b.tz)} Waiting on you: ${WAITING[String(i.job!.reason ?? "")] ?? "a step only you can take"}.${link}`;
   });
   const handed = waiting.filter((i) => i.job!.state === "needs_user" && !i.texted).length;
-  if (wait.length && handed) wait[wait.length - 1] += ` When you've done ${handed > 1 ? "them" : "it"}, say done once and I'll re-check ${handed > 1 ? "all of them together" : "it"}.`;
+  if (wait.length && handed) wait[wait.length - 1] += DONE_PROMPT(handed);
   // A batch unsettled STUCK_DAYS after the yes: what is still running, said as that; its outcome comes in its own message.
   const still = running.map((i) => {
     const name = `${i.title ? `${i.title} at ` : ""}${i.job?.company ?? i.company}`;
@@ -99,6 +99,9 @@ export function batchCloseoutText(b: Batch, o: { update?: boolean; stuck?: boole
   const tail = [...wait, ...still].length ? `\n${[...wait, ...still].join("\n")}` : "";
   return `${o.update ? `Update on your batch of ${b.items.length}` : `Your batch of ${b.items.length} is closed out`}, from the records:\n${body}${tail}`;
 }
+// The one "done" prompt for hand-offs: the digest's waiting list, and a batched hand-off's own text (runReceipts). "done" re-checks
+// every hand-off waiting on the person (career_apply_handoff.ts handoffTurn), so it binds to that application in either place.
+export const DONE_PROMPT = (handed: number) => ` When you've done ${handed > 1 ? "them" : "it"}, say done once and I'll re-check ${handed > 1 ? "all of them together" : "it"}.`;
 // What a hand-off asks of the person, in one clause (career_apply_receipts.ts NEEDS_YOU, shortened for the list).
 const WAITING: Record<string, string> = {
   bot_check: "a verification check only you can complete (Trainee never solves one): open the link, complete it, then press Submit",

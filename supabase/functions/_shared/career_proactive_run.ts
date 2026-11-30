@@ -14,6 +14,7 @@ import { freshWhenSeen } from "./career_fresh.ts";
 import type { AlertRow, AlertStore, Outbox } from "./career_alert_store.ts";
 import { interestsFromWatch } from "./career_watch_alerts.ts";
 import { planReceipts, receiptKey, type ReceiptRow } from "./career_apply_receipts.ts";
+import { DONE_PROMPT } from "./batch_closeout.ts";
 import { cardFor, type Prepared } from "./career_apply_cards.ts";
 import { candidates, type Classified, classifyMail, decidedAs, draftOffer, foldEvents, fromEmployer, type MailIn, planUpdates, type StatusEvent, type TrackedApp } from "./career_mail.ts";
 import type { ReadResult } from "./career_mail_gmail.ts";
@@ -287,7 +288,9 @@ export async function runReceipts(o: { outbox: Outbox; now: number; finished: (s
       // (the owner's option: "Individual texts only for something that needs your action"): a hand-off (needs_user) needs the
       // person's action, so it is texted now, in a batch too; the digest then lists it as waiting without prompting again.
       if (r.batched && row?.state !== "needs_user") continue;
-      if (!(await o.outbox.enqueue(r.userId, { key: r.key, kind: r.kind, text: r.text, at }))) continue;
+      // The digest's own "done" prompt rides a batched hand-off's text, since the digest will not prompt it again.
+      const text = r.batched ? `${r.text}${DONE_PROMPT(1)}` : r.text;
+      if (!(await o.outbox.enqueue(r.userId, { key: r.key, kind: r.kind, text, at }))) continue;
       n++;
       await recordEvent(o.events, {
         user_id: r.userId, at: o.now, kind: "application_finished", subject: row?.company ?? "",

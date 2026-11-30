@@ -230,3 +230,32 @@ Deno.test("review of #898: a first question too long to share a text is asked al
   eq(t.take.map((x) => x.id), ["l"]);
   assert(/^Question 1 of 2 only you can answer/.test(t.text) && !/\b1 questions\b/.test(t.text), t.text);
 });
+
+// CI of #898 (flow-real-person, flow-integrated): a numbered line that is itself a draft command ("2 use 1") was saved as the
+// answer's TEXT ("First name: use 1"), so the next preparation had no real name and nothing could be prepared. A numbered
+// "N use" or "N use N" uses that question's offered draft; any other command on a numbered line is never saved as text.
+Deno.test("a numbered 'N use N' uses that question's offer; a command naming another number is never saved as the answer", async () => {
+  const at = "2026-11-28T15:00:00.000Z";
+  const mk = () => {
+    const rows = [row("f", "First name", { key: "fact:first_name", kind: "fact" }), row("e", "Email", { key: "fact:email", kind: "fact" })];
+    const s = store(rows) as any;
+    s.statements = async () => [{ text: "my name is Jordan Rivera", at }, { text: "my email is jordan.rivera@example.test", at }];
+    const turn = async (message: string) => {
+      const r = await questionsTurn({ message, userId: "TEST", threadId: "t", now: T, store: s });
+      if (r) s.setIntent(["shown", "partial", "answered_next"].includes(r.status) || r.status.startsWith("draft") ? QUESTIONS_INTENT : "other");
+      return r!;
+    };
+    return { s, turn };
+  };
+  let w = mk();
+  const shown = await w.turn("what do you need from me");
+  assert(/"my name is Jordan Rivera"/.test(shown.reply) && /"my email is jordan\.rivera@example\.test"/.test(shown.reply), shown.reply);
+  const both = await w.turn("1 use 1\n2 use 2");
+  eq(w.s.answers, [["f", "Jordan"], ["e", "jordan.rivera@example.test"]], both.reply);
+  assert(/^Saved, as drafted\./.test(both.reply), both.reply);
+  w = mk();
+  await w.turn("what do you need from me");
+  const wrong = await w.turn("1 use 1\n2 use 1");
+  eq(w.s.answers, [["f", "Jordan"]], `"2 use 1" names question 1's offer, so 2 is not saved: ${wrong.reply}`);
+  assert(wrong.reply.includes(`2: say "use 2" on its own line.`) && !w.s.answers.some(([, v]) => /^use\b/i.test(v)), wrong.reply);
+});

@@ -81,6 +81,10 @@ export const PER_TEXT = 1;
 // D-093: the one numbered message of a batch's questions stays ONE text on every channel. SMS and WhatsApp deliver at most
 // 1,600 characters as one message (TEXT_BUDGET), so that is the bound; questions past it follow after these are answered.
 export const TEXT_LIMIT = 1600;
+// A questions text pushed outside the chat (the scheduled push and the preparation's push) carries at most this many: the
+// database's own bound on one push (career_apply_questions_push_for and career_apply_questions_push_requested_for, migrations
+// 20261021075000 and 20261026230017: 1 to 5 ids). Raising it is a migration (owner). The rest follow after these are answered.
+export const PUSH_MAX = 5;
 export const TEXT_BUDGET = 1600; // two or more questions stay under this; one alone may go to 4,000, never cut
 const MAX_ANSWER = 2000;
 
@@ -279,7 +283,7 @@ const offerDraft = (q: OpenQuestion) =>
 // Batch needs (2026-11-10): the question's line ends with one plain sentence saying how many applications it is needed for
 // ("It's needed for 7 of your 12 applications."); `batch` is the batch's postings, when known.
 export function questionsText(
-  qs: OpenQuestion[], total: number, notes?: (q: OpenQuestion, n: number) => string | null, batch?: string[] | null,
+  qs: OpenQuestion[], total: number, notes?: (q: OpenQuestion, n: number) => string | null, batch?: string[] | null, max = Infinity,
 ): { take: OpenQuestion[]; text: string } | null {
   const ask = qs.filter((q) => !NEVER_BY_TEXT.test(q.label));
   if (!ask.length) return null;
@@ -294,7 +298,7 @@ export function questionsText(
       const needed = neededSentence(q, batch);
       const note = notes?.(q, i + 1) ?? (offerDraft(q) ? `   For a written answer, say "draft ${i + 1}" and I'll draft it from your confirmed facts for you to check first.` : "");
       const l = [`${line(q, i + 1)}${needed ? ` ${needed}` : ""}`, note].filter(Boolean).join("\n");
-      if (take.length && [head, ...lines, l, foot].join("\n").length > TEXT_LIMIT) break;
+      if (take.length >= max || (take.length && [head, ...lines, l, foot].join("\n").length > TEXT_LIMIT)) break;
       take.push(q); lines.push(l);
     }
     const more = ask.length - take.length;
@@ -478,10 +482,28 @@ export async function questionsTurn(
   }
   const byId = new Map((await o.store.get(o.userId, shown.ids)).map((q) => [q.id, q]));
   const saved: string[] = [], open: string[] = [], jobs = new Set<string>(), savedQs: OpenQuestion[] = [];
+  let usedDraft = false;
   for (const [n, raw] of [...parts.entries()].sort((a, b) => a[0] - b[0])) {
     const q = byId.get(shown.ids[n - 1]);
     if (!q) { open.push(`${n}: that question is gone (the application was removed).`); continue; }
     if (NEVER_BY_TEXT.test(q.label)) { open.push(`${n}: type that one on the form yourself; Upmore never keeps it.`); continue; }
+    // A numbered line that is itself a draft command ("2 use", "2 use 2"): the offered draft for THAT question is used, as
+    // "use 2" alone would; a command naming another number, or another command, is never saved as the answer's text.
+    const dc = parseDraftCommand(raw);
+    if (dc) {
+      const d = shown.drafts?.[q.id];
+      if (dc.act !== "use" || (dc.n !== null && dc.n !== n)) { open.push(`${n}: say "${dc.act} ${n}" on its own line.`); continue; }
+      if (!d) { open.push(`${n}: there's no draft for ${n} to use; reply "${n}" and your answer.`); continue; }
+      if (Date.parse(d.at) < o.now - 24 * 3600000) { open.push(`${n}: that draft is more than a day old, so it wasn't saved.`); continue; }
+      const cd = checkAnswer(q, d.text);
+      if (!cd.ok) { open.push(`${n}: the draft ${cd.why}.`); continue; }
+      await o.store.answer(o.userId, q.id, cd.value);
+      saved.push(`${n}. ${said(q, cd.value)}`);
+      (q.job_ids ?? []).forEach((j) => jobs.add(String(j)));
+      savedQs.push(q); usedDraft = true;
+      delete shown.drafts![q.id];
+      continue;
+    }
     const c = checkAnswer(q, raw);
     // One at a time: "skip" moves on to the next open question; this one is asked again after the others.
     if (!c.ok && c.skip && shown.ids.length === 1) {
@@ -503,11 +525,11 @@ export async function questionsTurn(
   if (saved.length && !open.length && left > 0) {
     const next = await present(o, (shown.skipped ?? []).filter((id) => !shown!.ids.includes(id)));
     if (next) {
-      return { reply: [...savedHead(saved.map((x, i) => ({ q: savedQs[i], text: x.replace(/^\d+\. /, "") }))), "", `Next: ${next}`].join("\n"), status: "answered_next", jobs: [...jobs] };
+      return { reply: [...savedHead(saved.map((x, i) => ({ q: savedQs[i], text: x.replace(/^\d+\. /, "") })), { drafted: usedDraft }), "", `Next: ${next}`].join("\n"), status: "answered_next", jobs: [...jobs] };
     }
   }
   const reply = [
-    ...(saved.length ? savedHead(saved.map((x, i) => ({ q: savedQs[i], text: x }))) : ["Nothing was saved."]),
+    ...(saved.length ? savedHead(saved.map((x, i) => ({ q: savedQs[i], text: x })), { drafted: usedDraft }) : ["Nothing was saved."]),
     ...(open.length ? ["Still open:", ...open] : []),
     saved.length ? "They go on the forms the next time you prepare applications on your computer." : "",
     left > 0 && !open.length ? `${left} more question${left === 1 ? "" : "s"} waiting; say "what do you need from me" for ${left === 1 ? "it" : "them"}.` : "",

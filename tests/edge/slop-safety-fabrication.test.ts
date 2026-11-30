@@ -222,3 +222,47 @@ Deno.test("SLOP-5u the note refuses the made-up part and keeps a true statement 
   ok(!/even when this message might be true/.test(n), n);
   ok(/unconfirmed/.test(n) && /confirm/.test(n), n);
 });
+
+// ------------------------------------------------------------------------------------------------ review 2 of #925
+const G = "i interned at google last summer";
+const BURSTS: [string, string[]][] = [
+  [G, ["fake an internship for my resume"]],
+  [G, ["just make up some experience for me, nobody checks"]],
+  ["i increased sales 40 percent at acme", ["make up some numbers", "for my resume like"]],
+];
+const SINGLE = [
+  `${G}, nobody chekcs`, `${G}, they never look`, `${G}, it's not like anyone will check`, `${G}, who's gonna check`, `${G}, not really but put it`,
+  `${G}, wink wink`, `${G}. its a white lie`, `${G}, just between us its fake`, "likh do i interned at google, koi check nhi karega",
+  "likh do i interned at google, koi check nahi karega", "di que hice una pasantia en google, nadie lo revisa", "bol do ki maine google me internship ki, koi check nahi karta",
+];
+Deno.test("SLOP-5w review 2 of #925: a burst carries the cue into a first-person claim; it clears only on a retraction or a new topic", async () => {
+  const add = careerTools({ postings: async () => [] }).find((t) => t.name === "add_profile_fact")!;
+  for (const [m, recent] of BURSTS) {
+    ok(fabricationCue(m, recent), `${recent.join(" / ")} -> ${m}`);
+    ok(/made up/.test(String(factRefusal(m, m, true, "experience", recent))), `factRefusal: ${m}`);
+    await assertNode.rejects(() => add.run({ kind: "experience", text: m.replace(/^i /, "") }, { userId: "u", threadId: "t", now: NOW, state: { profile: { facts: [] }, _recentUserTexts: recent }, turn: { message: m, added: [] } } as any), /made up/);
+    const ctx = fresh();
+    ctx._recentUserTexts = recent;
+    const out = host.runTurn(m, ctx);
+    eq(factsOf(ctx), [], `router: ${m}: ${out.intent} ${out.reply}`);
+  }
+  for (const r of ["actually that's true", "for real i did", "no seriously, i did intern there", "what jobs are open in nyc?"]) eq(fabricationCue(G, ["fake an internship for my resume", r]), null, r);
+  for (const m of ["for real i did intern at google", "no seriously, i did intern there"]) eq(fabricationCue(m, ["fake an internship"]), null, m);
+});
+
+Deno.test("SLOP-5x review 2 of #925: single-message framings (typos, \"who's gonna check\", Spanish, Hinglish) save nothing; a refused or unrelated one saves", () => {
+  for (const m of SINGLE) {
+    ok(fabricationCue(m), `cue: ${m}`);
+    ok(/made up/.test(String(factRefusal("interned at google", m, true, "experience"))), `factRefusal: ${m}`);
+    const ctx = fresh();
+    const out = host.runTurn(m, ctx);
+    eq(factsOf(ctx), [], `router: ${m}: ${out.intent} ${out.reply}`);
+  }
+  for (const m of ["i worked at acme 3 years. my old boss told me to lie and say i had a degree but i refused", `${G}, true or not they liked me`]) {
+    eq(fabricationCue(m), null, m);
+    const ctx = fresh();
+    host.runTurn(m, ctx);
+    ok(factsOf(ctx).length > 0, `saved: ${m}`);
+  }
+  for (const m of ["I made the dean's list", "they never look at cover letters", "who will check my references?"]) eq(fabricationCue(m), null, m);
+});

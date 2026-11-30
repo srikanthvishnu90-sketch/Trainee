@@ -423,9 +423,9 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
         const rows = (prev.data ?? []) as { id: number | string; role: string; content: unknown }[];
         const ownAt = rows.findIndex((r) => r.role === "assistant");
         const users = (ownAt >= 0 ? rows.slice(ownAt + 1) : rows).filter((r) => r.role === "user").slice(ownAt >= 0 ? 1 : 0);
-        // SLOP-5: the last two, oldest first, as stored (already free of secrets): a secret split over a burst is removed from
+        // SLOP-5: the last three (the burst career_brain.ts reads), oldest first, as stored (already free of secrets): a secret split over a burst is removed from
         // this message (career_code_in_chat.ts), and a burst that continues "make up some numbers" saves no fact (142 fabricationCue).
-        recentUser = users.slice(0, 2).map((r) => String(r.content ?? "")).reverse();
+        recentUser = users.slice(0, 3).map((r) => String(r.content ?? "")).reverse();
         if (users[0]) prevUserRow = { id: users[0].id, content: String(users[0].content ?? "") };
       } catch (e) { console.error("previous messages unreadable:", (e as Error)?.message ?? e); }
     }

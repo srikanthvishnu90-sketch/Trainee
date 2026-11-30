@@ -221,6 +221,8 @@ export function heldToken(message: string): boolean {
   // Review of #925 (round 2): a promo or confirmation code in capitals ("WELCOME25", "ABX7K9P2"), a name with a year
   // ("Accenture2024"), a version ("Python3.11") and a company written with & or * ("Ernst&Young", "E*TRADE") are not held.
   if (/^[A-Z0-9]+$/.test(t) || /^[A-Za-z]+(?:19|20)\d\d$/.test(t) || /\d\.\d/.test(t) || /^[A-Za-z]+[&*][A-Za-z]+$/.test(t)) return false;
+  // Review 2 of #925: a known tech, product or common word with digits ("React18", "Covid19", "Windows11") is not held.
+  if (/^(?:react|angular|vue|node|python|java|php|perl|ruby|swift|kotlin|scala|dotnet|net|html|css|es|ecmascript|ios|android|windows|win|macos|ubuntu|debian|fedora|centos|rhel|office|excel|outlook|sql|mysql|postgres|postgresql|oracle|mongo|redis|spring|django|rails|laravel|bootstrap|webpack|vite|tailwind|unity|unreal|iphone|ipad|pixel|galaxy|xbox|playstation|ps|switch|gpt|llama|claude|gemini|covid|sars|fifa|nba|nfl|top|web|team|class|grade|year|level|section|chapter|lesson|module|week|day|room|suite|unit|apt|gate|floor|route|highway|interstate|area|district|zone|ward|title)\d{1,4}$/i.test(t)) return false;
   const letters = (t.match(/[A-Za-z]/g) ?? []).length, digits = (t.match(/\d/g) ?? []).length;
   const symbol = /[!@#$%^*_=?~]/.test(t);
   const switches = (t.match(/[A-Za-z](?=\d)|\d(?=[A-Za-z])/g) ?? []).length;

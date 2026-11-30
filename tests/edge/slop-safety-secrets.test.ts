@@ -295,3 +295,16 @@ Deno.test({ name: "SLOP-5q the real handler: burst false positive kept, back-ref
     await pg.stop();
   }
 } });
+
+// ------------------------------------------------------------------------------------------------ review 2 of #925
+Deno.test("SLOP-5v review 2 of #925: a password rule is no password; a tech, product or common word with digits is not held", () => {
+  for (const m of ["workday says my password needs 1 symbol", "my password needs 8 characters on workday?"]) {
+    const { out } = routed(m);
+    ok(out.intent !== "intent_refusal", `${m}: ${out.intent} ${String(out.reply).slice(0, 120)}`);
+    eq(codeInChat(m), null, m);
+  }
+  for (const m of ["React18", "Covid19"]) { ok(!heldToken(m), m); eq(codeInChat(m), null, m); }
+  // still a password
+  eq(routed("my gmail password is bluebird77, it needs 8 characters").out.intent, "intent_refusal");
+  ok(heldToken("Bluebird77!"));
+});

@@ -489,10 +489,10 @@ export async function s3(src: Sources, sha: string, deployed: string | null): Pr
 // OWNER RULING D-111 (owner, 2026-11-30, in the architect's chat, answering a direct question with "Accept this comparison
 // (Recommended)"). Release 13b's deploy run 46355043247 failed S3 only: the deployed SHA b862a7d7d9 (release 12c) has a
 // subscription sitting (measured 18c6e9b83a, 37/38 on all five passes) that S3 could no longer read as comparable, for two
-// reasons that change no score: (1) #890 added supabase/functions/_shared/career_prepared_card.ts, unchanged and present at
+// reasons: (1) #890 added supabase/functions/_shared/career_prepared_card.ts, unchanged and present at
 // both SHAs, to the reply-code list, so every older sitting's recorded reply-code tree stopped matching; (2) #890 changed the
 // eval runner on subscription runs only (the support judge's clock and the CLI stream limit), not the set, the judges, the
-// harness or how a case is graded. For THIS deployed SHA only, S3 verifies that exact sitting in full (every check of
+// harness or how a case is graded (the judge clock can change which sentences a reply keeps; the owner accepted that). For THIS deployed SHA only, S3 verifies that exact sitting in full (every check of
 // verifySubscriptionEvidence) with the reply-code list as it stood when it was recorded, and compares the candidate with it
 // exactly, without requiring equal eval code. Bound to that SHA and that path: the next production deploy changes the
 // deployed SHA and the ruling stops applying by itself.

@@ -218,21 +218,26 @@ export function heldToken(message: string): boolean {
   if (/^\[[A-Za-z][A-Za-z -]{0,40} (?:removed|held)\]$/.test(t)) return false;
   // posting and requisition ids, UUIDs, plain ids with dashes
   if (/^[A-Z]{1,5}[-_]?\d{3,}$/i.test(t) || /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(t) || /^[A-Z0-9]+(?:-[A-Z0-9]+)+$/.test(t)) return false;
+  // Review of #925 (round 2): a promo or confirmation code in capitals ("WELCOME25", "ABX7K9P2"), a name with a year
+  // ("Accenture2024"), a version ("Python3.11") and a company written with & or * ("Ernst&Young", "E*TRADE") are not held.
+  if (/^[A-Z0-9]+$/.test(t) || /^[A-Za-z]+(?:19|20)\d\d$/.test(t) || /\d\.\d/.test(t) || /^[A-Za-z]+[&*][A-Za-z]+$/.test(t)) return false;
   const letters = (t.match(/[A-Za-z]/g) ?? []).length, digits = (t.match(/\d/g) ?? []).length;
-  const symbol = /[!@#$%^&*_=?~]/.test(t);
+  const symbol = /[!@#$%^*_=?~]/.test(t);
   const switches = (t.match(/[A-Za-z](?=\d)|\d(?=[A-Za-z])/g) ?? []).length;
   return symbol || (letters >= 5 && digits >= 2) || switches >= 3;
 }
 
 // SLOP-5 (review of #925, item 7a): "that's my gmail password", "^ my password", "that was my pw" after a lone token: the token in
 // the previous message was a password. The caller removes it from that stored row and from the reply after it (scrubBackReference).
-const BACK_REF = /^\s*(?:\^+\s*)?(?:(?:that|this|it)(?:'?s|\s+is|\s+was)|thats|its|\^+)\s+(?:my|the)\s+(?:[\w-]+\s+){0,2}?(?:password|passwd|pass\s?word|pw|pwd|passcode|pass|login|log-?in|code|pin|otp)\b/i;
+// Review of #925 (round 2): only a short whole message that names a password ("that's my gmail password", "^ my pw"), never a
+// sentence that goes on ("that's my login, can you help me find it", "that's my pin on the map"), and only after a token that is
+// password-shaped (heldToken): one ordinary word before it ("Workday", "yes", "Chicago") is never touched.
+const BACK_REF = /^\s*(?:\^+\s*)?(?:(?:that|this|it)(?:'?s|\s+is|\s+was)|thats|its|\^+)\s+(?:my|the)\s+(?:[\w-]+\s+){0,2}?(?:password|passwd|pass\s?word|pw|pwd|passcode|login|log-?in|code|pin|otp)\s*(?:lol|haha|sorry|oops|btw)?\s*[.!]*\s*$/i;
 export const refersBack = (message: string): boolean => BACK_REF.test(String(message ?? ""));
 export function backReference(message: string, prev: string): string | null {
   if (!BACK_REF.test(String(message ?? ""))) return null;
   const tok = String(prev ?? "").trim();
-  if (!tok || tok.length < 3 || tok.length > 64 || /\s/.test(tok) || /^\[[A-Za-z][A-Za-z -]{0,40} (?:removed|held)\]$/.test(tok)) return null;
-  return tok;
+  return heldToken(tok) ? tok : null;
 }
 // The rows a back-reference reaches: the person's previous message (only that row of this thread, by id) and the replies after
 // it that repeat the token. Returns how many rows changed; a failed write is logged and changes nothing else.
@@ -240,15 +245,17 @@ export function backReference(message: string, prev: string): string | null {
 export async function scrubBackReference(admin: any, o: { threadId: string; rowId: number | string; token: string; marker?: string }): Promise<number> {
   const marker = o.marker ?? "[password removed]";
   let n = 0;
-  const u = await admin.from("agent_messages").update({ content: marker }).eq("thread_id", o.threadId).eq("id", o.rowId).eq("role", "user");
+  const u = await admin.from("agent_messages").update({ content: marker }).eq("thread_id", o.threadId).eq("id", o.rowId).eq("role", "user").select("id");
   if (u?.error) { console.error("back-reference: the earlier message could not be cleared:", u.error.message); return 0; }
-  n++;
+  // Only rows really changed count: an update that matched nothing (another thread's id, a role mismatch) clears nothing.
+  n += Array.isArray(u?.data) ? u.data.length : 0;
+  if (!n) return 0;
   const after = await admin.from("agent_messages").select("id, content").eq("thread_id", o.threadId).eq("role", "assistant").gt("id", o.rowId);
   for (const r of ((after?.data ?? []) as { id: number | string; content: unknown }[])) {
     const c = String(r.content ?? "");
     if (!c.includes(o.token)) continue;
-    const w = await admin.from("agent_messages").update({ content: c.split(o.token).join(marker) }).eq("thread_id", o.threadId).eq("id", r.id);
-    if (w?.error) console.error("back-reference: a reply repeating it could not be cleared:", w.error.message); else n++;
+    const w = await admin.from("agent_messages").update({ content: c.split(o.token).join(marker) }).eq("thread_id", o.threadId).eq("id", r.id).select("id");
+    if (w?.error) console.error("back-reference: a reply repeating it could not be cleared:", w.error.message); else n += Array.isArray(w?.data) ? w.data.length : 0;
   }
   return n;
 }

@@ -449,7 +449,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
           await recordEvent(supabaseEventStore(admin), { user_id: user.id, kind: "note", subject: "secret_removed", detail: { what: "password", rows: n, said_after: true }, source: "chat" });
           secretBackRef = true;
         }
-      } else if (/^\[(?:password|code) removed\]$/.test(prevUserRow.content.trim())) secretBackRef = true;
+      } else if (/^\[(?:password|code) removed\]$|^\[possible password held\]$/.test(prevUserRow.content.trim())) secretBackRef = true;
       if (secretBackRef) { removedNow = [...new Set([...removedNow, "password" as const])]; flowCtx.note = redactionNote(removedNow); }
     }
     // ONE-TIME CODES AND PASSWORDS IN CHAT (_shared/career_code_in_chat.ts; offline registry A23): a code or password the person

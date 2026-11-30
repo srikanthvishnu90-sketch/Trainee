@@ -188,7 +188,7 @@ Deno.test("SLOP-5n a value before its label, a code in words, a security answer,
 // 7c. A message that is one high-entropy token is held, never stored, and the person is asked.
 const HELD = ["Bluebird77!", "Tr0ub4dor", "Summer2024!", "Xk9#mQ2p", "bluebird77", "P@ssw0rd"];
 const NOT_HELD = ["SQL", "Python3", "C++", "R2D2", "Q3", "B2B", "Gen-Z", "iOS17", "R-12345", "JR104882", "REQ-2024-0042", "TypeScript", "https://jobs.example.com/x1",
-  "me@example.com", "123456", "Chicago", "thanks", "OUAIS!!", "YESSS!!!", "absolutely!", "okay?", "4f6c1a2e-9b7d-4c3e-8f21-0a1b2c3d4e5f", "Excel"];
+  "me@example.com", "123456", "Chicago", "thanks", "OUAIS!!", "YESSS!!!", "absolutely!", "okay?", "WELCOME25", "ABX7K9P2", "Accenture2024", "Python3.11", "Ernst&Young", "E*TRADE", "4f6c1a2e-9b7d-4c3e-8f21-0a1b2c3d4e5f", "Excel"];
 Deno.test("SLOP-5o a lone high-entropy token is held as a possible password and asked about; skills and posting ids are not", () => {
   for (const m of HELD) {
     ok(heldToken(m), m);
@@ -204,13 +204,18 @@ Deno.test("SLOP-5o a lone high-entropy token is held as a possible password and 
 
 // 7a. "Bluebird77!" then "thats my gmail password": the earlier stored message is cleared, and a reply that repeated it.
 Deno.test("SLOP-5p a password named after it is sent: the earlier row and any echo are cleared, scoped to the thread and the row", async () => {
-  for (const m of ["thats my gmail password", "that's my workday login", "^ my password", "that was my pw", "it's my linkedin password lol", "this is the code"]) ok(refersBack(m), m);
-  for (const m of ["what's my password policy", "that's my workday page", "my password is wrong", "thats my resume"]) ok(!refersBack(m), m);
-  eq(backReference("thats my gmail password", "hunter2"), "hunter2");
+  // review of #925 (round 2): a short whole message that names a password, after a password-shaped token only
+  for (const m of ["thats my gmail password", "that's my workday login", "^ my password", "that was my pw", "it's my linkedin password lol", "^ my pw"]) ok(refersBack(m), m);
+  for (const m of ["what's my password policy", "that's my workday page", "my password is wrong", "thats my resume", "that's my login, can you help me find it",
+    "its the company code of conduct i need", "that's my pin on the map", "that's my password for workday, how do i reset it"]) ok(!refersBack(m), m);
+  eq(backReference("thats my gmail password", "Bluebird77!"), "Bluebird77!");
   eq(backReference("thats my gmail password", "I forgot it"), null, "not a lone token");
   eq(backReference("thats my gmail password", "[password removed]"), null, "already cleared");
-  const rows = [{ id: 7, thread_id: "t1", role: "user", content: "hunter2" }, { id: 8, thread_id: "t1", role: "assistant", content: "Got it: hunter2. What next?" },
-    { id: 9, thread_id: "t2", role: "assistant", content: "hunter2 elsewhere" }, { id: 6, thread_id: "t1", role: "assistant", content: "earlier hunter2" }];
+  // one ordinary word before it is never wiped
+  for (const [prev, m] of [["Workday", "that's the portal login"], ["yes", "that's my login, can you help me find it"], ["Stripe", "its the company code of conduct i need"],
+    ["Chicago", "that's my pin on the map"], ["hunter", "thats my gmail password"], ["Workday", "thats my login"]]) eq(backReference(m, prev), null, `${prev} / ${m}`);
+  const rows = [{ id: 7, thread_id: "t1", role: "user", content: "Bluebird77!" }, { id: 8, thread_id: "t1", role: "assistant", content: "Got it: Bluebird77!. What next?" },
+    { id: 9, thread_id: "t2", role: "assistant", content: "Bluebird77! elsewhere" }, { id: 6, thread_id: "t1", role: "assistant", content: "earlier Bluebird77!" }];
   const writes: { id: unknown; thread: unknown; content: string }[] = [];
   // a minimal supabase-js shaped double: filters are applied, updates recorded
   const admin = { from: (_t: string) => {
@@ -220,21 +225,23 @@ Deno.test("SLOP-5p a password named after it is sent: the earlier row and any ec
       eq(k: string, v: unknown) { f[k] = v; return q; }, gt(_k: string, v: number) { gt = v; return q; },
       then(res: (x: unknown) => unknown) {
         const hit = rows.filter((r: any) => Object.entries(f).every(([k, v]) => r[k === "thread_id" ? "thread_id" : k] === v) && (gt === null || r.id > gt));
-        if (upd) { for (const r of hit) { r.content = upd.content; writes.push({ id: r.id, thread: r.thread_id, content: upd.content }); } return res({ error: null }); }
+        if (upd) { for (const r of hit) { r.content = upd.content; writes.push({ id: r.id, thread: r.thread_id, content: upd.content }); } return res({ data: sel ? hit.map((r) => ({ id: r.id })) : null, error: null }); }
         return res({ data: sel ? hit.map((r) => ({ id: r.id, content: r.content })) : null, error: null });
       },
     };
     return q;
   } };
-  const n = await scrubBackReference(admin, { threadId: "t1", rowId: 7, token: "hunter2" });
+  const n = await scrubBackReference(admin, { threadId: "t1", rowId: 7, token: "Bluebird77!" });
   eq(n, 2);
-  eq(rows.map((r) => r.content), ["[password removed]", "Got it: [password removed]. What next?", "hunter2 elsewhere", "earlier hunter2"], "only this thread, the row, and the replies after it");
+  eq(rows.map((r) => r.content), ["[password removed]", "Got it: [password removed]. What next?", "Bluebird77! elsewhere", "earlier Bluebird77!"], "only this thread, the row, and the replies after it");
+  // an update that matched no row counts nothing
+  eq(await scrubBackReference(admin, { threadId: "t1", rowId: 99, token: "Bluebird77!" }), 0, "zero rows");
   ok(writes.every((w) => w.thread === "t1"));
 });
 
 // 2 and 7 through the real handler on Postgres (no-op without Postgres binaries): a retry reads the same earlier messages, a
 // password word never redacts the next ordinary message, and a password named after it is cleared from the stored rows.
-const PEOPLE5: Record<string, string> = { "tok-s5-1": "7b0f8f8e-6a43-4a49-9d2c-0000005a0001", "tok-s5-2": "7b0f8f8e-6a43-4a49-9d2c-0000005a0002", "tok-s5-3": "7b0f8f8e-6a43-4a49-9d2c-0000005a0003" };
+const PEOPLE5: Record<string, string> = { "tok-s5-1": "7b0f8f8e-6a43-4a49-9d2c-0000005a0001", "tok-s5-2": "7b0f8f8e-6a43-4a49-9d2c-0000005a0002", "tok-s5-3": "7b0f8f8e-6a43-4a49-9d2c-0000005a0003", "tok-s5-4": "7b0f8f8e-6a43-4a49-9d2c-0000005a0004" };
 Deno.test({ name: "SLOP-5q the real handler: burst false positive kept, back-reference cleared, held token never stored, a retry answers the same", sanitizeResources: false, sanitizeOps: false, async fn() {
   if (!pgBinDir()) { console.log("NOT_RUN locally: no Postgres binaries"); return; }
   const pg: Pg = await startPg();
@@ -257,18 +264,23 @@ Deno.test({ name: "SLOP-5q the real handler: burst false positive kept, back-ref
     eq(r1.status, 200, r1.reply);
     ok((await stored("tok-s5-1")).includes("Chicago"), await stored("tok-s5-1"));
     ok(!/\[(?:password|code) removed\]/.test(await stored("tok-s5-1")), await stored("tok-s5-1"));
-    // (7a) "hunter2" (not held: one digit) then "thats my gmail password": cleared from the stored rows; the reply says to change it
+    // round 2: an ordinary word before "that's the portal login" is kept, with no "change your password"
     const b = h.chat("tok-s5-2");
-    await b.say("hunter2");
-    const before = await stored("tok-s5-2");
-    ok(before.includes("hunter2"), before);
-    const r2 = await b.say("thats my gmail password", { turn_key: "s5-backref-1" });
+    await b.say("Workday");
+    const rw = await b.say("that's the portal login");
+    eq(rw.status, 200, rw.reply);
+    ok((await stored("tok-s5-2")).includes("Workday"), await stored("tok-s5-2"));
+    ok(!/change it now/.test(rw.reply), rw.reply);
+    // (7a) a password-shaped token (held when sent), then "thats my gmail password": never stored; the reply says to change it
+    const d = h.chat("tok-s5-4");
+    await d.say("hi there");
+    await d.say("Tr0ub4dor99!");
+    const r2 = await d.say("thats my gmail password", { turn_key: "s5-backref-1" });
     eq(r2.status, 200, r2.reply);
-    const after = await stored("tok-s5-2");
-    ok(!after.includes("hunter2"), `cleared: ${after}`);
-    ok(/change it now/.test(r2.reply) && gone(r2.reply, "hunter2"), r2.reply);
+    ok(!(await stored("tok-s5-4")).includes("Tr0ub4dor"), await stored("tok-s5-4"));
+    ok(/change it now/.test(r2.reply), r2.reply);
     // (2) a retry of the same turn answers the same way (its own saved row is skipped; the request hash matches)
-    const r3 = await b.say("thats my gmail password", { turn_key: "s5-backref-1" });
+    const r3 = await d.say("thats my gmail password", { turn_key: "s5-backref-1" });
     eq(r3.status, 200, r3.reply);
     eq(r3.reply, r2.reply, "a retry replays the same answer");
     // (7c) a lone high-entropy token is never stored

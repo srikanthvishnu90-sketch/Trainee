@@ -45239,7 +45239,24 @@ const CareerRouter = (() => {
   // question with the same frame ("Tell me about a time you failed" / "... you led") does not. prepSameQuestion(bank question, asked).
   const PREP_STOP = new Set(["the", "and", "you", "your", "for", "with", "are", "was", "that", "this", "what", "how", "would", "did", "can", "will", "have", "has"]);
   function prepWords(x) { return new Set(String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter((w) => w.length >= 3 && !PREP_STOP.has(w))); }
+  // R13b (S3 sitting on 2ce1481ed, pass 5, H010): "next question" served "Tell me about yourself and why this role." after the
+  // session had asked "Tell me about yourself and what draws you to this data analyst role at Northwind Ledger.": the word overlap
+  // (4 of 5) fell under the bar, so the opener was asked again. Two questions that ask the same behavioural topic are the same
+  // question, whatever their wording: a question sharing any topic with an asked one is never served as the next one.
+  const PREP_TOPICS = [
+    ["intro", /\b(?:tell me about yourself|walk me through (?:your )?(?:resume|background|cv)|introduce yourself|describe yourself|about your background|your story)\b/],
+    ["why", /\bwhy (?:this|our|the|do you want|are you interested|us|here|[a-z]+ (?:role|position|job|company|firm|team))\b|\bwhat (?:draws|attracts|interests|excites) you\b|\bwhy do you want\b|\binterested in (?:this|the|our) (?:role|position|company|firm)\b/],
+    ["strengths", /\b(?:greatest |biggest )?strengths?\b/],
+    ["weakness", /\b(?:greatest |biggest )?weakness(?:es)?\b|\barea(?:s)? (?:for|of) (?:improvement|growth)\b/],
+    ["failure", /\b(?:time you|when you) (?:failed|made a mistake)\b|\bfailure\b|\bmistake you\b/],
+    ["conflict", /\bconflict\b|\bdisagree(?:d|ment)?\b|\bdifficult (?:coworker|colleague|teammate|person)\b/],
+    ["leadership", /\b(?:time you )?led\b|\bleadership\b/],
+    ["five_years", /\b(?:five|5) years\b|\bwhere do you see yourself\b/],
+  ];
+  function prepTopics(x) { const t = String(x || "").toLowerCase(); return new Set(PREP_TOPICS.filter(([, re]) => re.test(t)).map(([k]) => k)); }
   function prepSameQuestion(a, b) {
+    const ta = prepTopics(a), tb = prepTopics(b);
+    for (const k of ta) if (tb.has(k)) return true;
     const x = prepWords(a), y = prepWords(b);
     if (!x.size || !y.size) return false;
     let both = 0;

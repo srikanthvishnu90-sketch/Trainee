@@ -797,7 +797,8 @@ export async function verifyTagged(reply: string, ledger0: Ledger, o: { judge?: 
     const pc = countFree(c.clause), hpc = hardParts(pc);
     if (o.judge && !c.subject && (saidSubject(c.clause) || mapsOwn(c.clause, c.claim)) && !saidBarred(c.clause) && !saidBarred(c.claim) && !NOT_PAIR.test(c.clause) && !POSTING_CLAIM.test(c.clause.replace(NO_POSTING, " ").replace(YOU_SAID, " ")) &&
       !hpc.quant.length && !hpc.years.length && hpc.numbers.length === (pc.match(/\d+(?:[.,]\d+)?/g) ?? []).length) {
-      const roleHalf = ledger.units.filter((u) => u.kind === "suggestion");
+      // (R13b: the field's half is what the field commonly involves, a uses unit, asked first; a list of starting titles states no part of it)
+      const roleHalf = ((us) => us.some((u) => u.uses) ? us.filter((u) => u.uses) : us)(ledger.units.filter((u) => u.kind === "suggestion"));
       const own = (u: EvidenceUnit) => wholeNumbersIn(pc, u.text) && !missingSpecifics(pc, [u], true).some((m) => /\d/.test(m) || !jobTitleWord(m, pc)) &&
         (hpc.numbers.length > 0 || hpc.names.length > 0);
       const theirs = c.units.filter((u) => (u.kind === "said" || u.kind === "record") && own(u)).slice(0, 2);

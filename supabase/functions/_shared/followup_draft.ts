@@ -87,10 +87,10 @@ const FIRST_PERSON = /\b(?:I|I'm|I’m|I've|I’ve|I'd|I’d|I'll|I’ll|me|my|m
 const ABOUT_THEM = /\b(?:you|your|yours|role|position|job|opening|posting|team|company|setup|hybrid|remote|onsite|on-site|location|office|hiring|process)\b/i;
 const CLAIM_WORD = /\b(?:confirm(?:ed|ing)?|hold(?:ing)?|have|has|cleared|certified|licensed|possess(?:es)?|own)\b/i;
 const clausesOf = (t: string) => t.split(/[;:]\s*|,\s*(?=(?:and|but|so|plus|as\s+well\s+as)\b)|\s+(?=(?:and|but)\s+(?:I|my|me)\b)/i).map((c) => c.trim()).filter(Boolean);
-// A time the sender proposed ("Tuesday at 3pm works for me") is the reply's own business, not a fact about the person: weekday
+// A time or length the sender proposed ("Tuesday at 3pm works for me", "20 minutes") is the reply's own business, not a fact about the person: weekday
 // and month names and clock times or dates may come from the email in any clause (the send is still the person's yes to it).
-const WHEN_WORD = /^(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|noon|midnight)$/i;
-const WHEN = /\b\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)|\b\d{1,2}:\d{2}\b|\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+\d{1,2}(?:st|nd|rd|th)?\b/gi;
+const WHEN_WORD = /^(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|noon|midnight|morning|afternoon|evening|tonight|weekday|weekend|minutes?|mins?|hours?|hrs?)$/i;
+const WHEN = /\b\d{1,3}\s*(?:minutes?|mins?|hours?|hrs?)\b|\b\d{1,2}(?:\s*-\s*\d{1,2})?(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)|\b\d{1,2}:\d{2}\b|\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+\d{1,2}(?:st|nd|rd|th)?\b/gi;
 const whenNums = (t: string) => (t.match(WHEN) ?? []).flatMap((w) => w.match(/\d+/g) ?? []);
 // In a reply to an email "you mentioned" / "you said" / "you wrote" recalls that email, not a meeting.
 const EMAIL_RECALL = /\b(?:as\s+)?you\s+(?:mentioned|said|noted|wrote|told\s+me)\b/gi;

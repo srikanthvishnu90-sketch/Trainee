@@ -75,6 +75,11 @@ for (const body of [
   });
 }
 
+Deno.test("F1 re-review: a time or length the sender proposed may be accepted ('Tuesday afternoon works for me for 20 minutes')", async () => {
+  const d: any = await draft("Hi Sam, could we talk Tuesday afternoon for 20 minutes?", "Hi Dana,\n\nThanks for reaching out. Tuesday afternoon works for me for 20 minutes.\n\nBest,", "yes reply that tuesday works");
+  eq(d.status, "ok", JSON.stringify(d));
+});
+
 Deno.test("F1 re-review: the email's facts stand in a sentence about the sender or the role", async () => {
   const d: any = await draft(MAIL, "Hi Dana,\n\nYou mentioned the role is in Denver. I'm interested in learning more.\n\nBest,", "yes reply that I'm interested");
   eq(d.status, "ok", JSON.stringify(d));

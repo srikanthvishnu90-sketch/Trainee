@@ -139,6 +139,15 @@ export function reviewOf(x: ReviewInput): ReviewItem {
   const resume = /^[0-9a-f]{64}$/.test(sha) ? { label: name, sha12: sha.slice(0, 12) } : null;
   const files = [...(resume ? [`Resume: ${resume.label}`] : []), ...(p.cover_note && typeof p.cover_note === "object" && p.cover_note.text ? ["Cover note (its full text is under the answers)"] : [])];
   if (p.cover_note?.text) answers.push({ question: "Cover note", answer: one(p.cover_note.text, 4000), sensitive: null, source: "Drafted by Trainee; your yes approves this exact text" });
+  // R13 (tailor-batch): what the tailored resume shows for the posting's requirements (each beside the printed line that
+  // backs it; the ones not on the person's record named as left off), derived from the file and checked by the bridge.
+  const tl = p.resume_tailoring && typeof p.resume_tailoring === "object" ? p.resume_tailoring : null;
+  if (tl && tailored) {
+    const met = (Array.isArray(tl.met) ? tl.met : []).map((m: any) => `${one(m?.requirement, 80)}${m?.line ? ` ("${one(m.line, 160)}")` : ""}`).filter(Boolean);
+    const off = (Array.isArray(tl.not_met) ? tl.not_met : []).map((x: unknown) => one(x, 80)).filter(Boolean);
+    answers.push({ question: "Tailored for this posting (not a form answer)", sensitive: null, source: "From the posting and your confirmed facts",
+      answer: [met.length ? `Shows ${met.join("; ")}` : "", off.length ? `Not on your record, so left off: ${off.join(", ")}` : "", tl.mode ? `Format: ${one(tl.mode, 20)} ${one(tl.level, 20)} rules` : ""].filter(Boolean).join(". ").slice(0, 2000) });
+  }
   const page_fields = Array.isArray(p.page_field_names) ? p.page_field_names.map((s: unknown) => one(s, 80)) : [];
   const url = /^https?:\/\//.test(String(p.url ?? "")) ? one(p.url, 500) : null, destination = one(p.destination, 500) || null;
   const role = one(x.title, 120) || null, hash12 = String(x.payload_hash ?? "").slice(0, 12);

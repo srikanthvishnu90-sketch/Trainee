@@ -42,7 +42,12 @@ export interface Candidate {
   epoch: number; version: number;
 }
 export interface ServiceRpc { rpc: (name: string, args?: any) => PromiseLike<{ data: any; error: { message: string } | null }> }
-export interface PreparedResume { path: string; sha256: string; tag: ResumeTag | null }
+// R13 (tailor-batch): a resume tailored for a batch posting carries what it shows for the posting (resume_tailoring, from the
+// file's own lines); it goes into the payload, so the hash the yes approves covers it, and the bridge derives it again.
+export interface PreparedResume {
+  path: string; sha256: string; tag: ResumeTag | null;
+  tailoring?: { mode: string; level: string; rules: string[]; met: { requirement: string; line: string | null; mirrored: boolean }[]; not_met: string[] };
+}
 export interface AheadDeps {
   db: ServiceRpc; // the service role
   runEngine: RunEngine;
@@ -229,6 +234,7 @@ export async function prepareOne(d: AheadDeps, c: Candidate): Promise<AheadOutco
     // read. A note that fails any check is left out and the application is prepared without one.
     // deno-lint-ignore no-explicit-any
     let payload: any = r.payload, card: string[] = r.card;
+    if (resume.tailoring && resume.tag?.tailored) payload = { ...payload, resume_tailoring: resume.tailoring };
     const note = d.coverNoteModel && profile ? await coverNote(d.coverNoteModel, c, profile) : null;
     if (note) {
       payload = { ...payload, cover_note: { text: note.text, fact_ids: note.factIds.slice(0, 20) } };

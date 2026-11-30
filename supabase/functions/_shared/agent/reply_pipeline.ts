@@ -219,13 +219,24 @@ export const firstPersonFact = (c: string) => !OWN_HYPOTHETICAL.test(c) && (OWN_
 // Final ruling on #949 (round 5): a sentence with no "you/your" may credit the person's stated skills only from a statement after which
 // EVERY later user message is a question (ends with "?" or opens with which/what/how/can/do/does/is/are/should/could/would). Any later
 // non-question message cancels that credit, whatever its words.
-const QUESTION_MSG = (m: string) => /\?\s*["'”’)]*\s*$/.test(m.trim()) || /^\W*(?:which|what|how|can|do|does|is|are|should|could|would)(?![\p{L}])/iu.test(m);
+// (round 6, the reviewer's fix: a later message counts as a non-cancelling question only if it ends with "?", has no I/I'm/I've/I'd
+// subject, names none of the credited skills, and carries no negation or truth word (not, n't, true, false, real, fake, lie, made
+// up, fib); "my" is fine, so "which of my skills match a data analyst role?" passes, and every other later message cancels)
+const LATER_I = /(?<![\p{L}'’])i(?:['’](?:m|ve|d|ll))?(?![\p{L}'’])/iu;
+const LATER_TRUTH = /(?<![\p{L}])(?:not|true|untrue|false|real|fake|lie|lied|lying|fib|fibbed|made\s+(?:it|that)?\s*up|bs)(?![\p{L}])|n['’]?t(?![\p{L}])/iu;
+const keepsCredit = (m: string, skills: string[]) => {
+  const t = String(m ?? "").trim();
+  return /\?\s*["'”’)]*\s*$/.test(t) && !LATER_I.test(t) && !LATER_TRUTH.test(t) && !skills.some((w) => new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(t));
+};
 export function fieldCreditStatements(messages: string[]): string[] {
   const all = new Set(ownStatements(messages));
   const out: string[] = [];
   messages.forEach((m, i) => {
-    if (!messages.slice(i + 1).every((x) => QUESTION_MSG(String(x ?? "")))) return;
-    for (const c of ownStatements([m])) if (all.has(c) && !out.includes(c)) out.push(c);
+    for (const c of ownStatements([m])) {
+      if (!all.has(c) || out.includes(c)) continue;
+      const skills = (ownSkillPart(c) ?? "").split(/\s*(?:,|\band\b|\bor\b)\s*/i).map((x) => x.trim()).filter(Boolean);
+      if (messages.slice(i + 1).every((x) => keepsCredit(String(x ?? ""), skills))) out.push(c);
+    }
   });
   return out;
 }

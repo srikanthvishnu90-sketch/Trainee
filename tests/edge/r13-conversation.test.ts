@@ -297,7 +297,7 @@ Deno.test("R14 H022: their skills mapped to the field without \"your\" stand on 
 });
 
 // ------------------------------------------------------------------------------------------------ review of #949 (architect rulings)
-import { ownSkillStated, savedEchoOf } from "../../supabase/functions/_shared/agent/reply_pipeline.ts";
+import { ownSkillPart, ownSkillStated, savedEchoOf } from "../../supabase/functions/_shared/agent/reply_pipeline.ts";
 const emptyDA = async () => {
   const { careerTools } = await import("../../supabase/functions/_shared/agent/career_tools.ts");
   const t = careerTools({ postings: async () => [] }).find((x) => x.name === "search_jobs")!;
@@ -424,4 +424,19 @@ Deno.test("#949 round 5: a field-subject mapping credits a stated skill only whi
   ok(!(await verifyTagged(`Tableau fits typical data analyst work [${uses}].`, l, { judge: yes, ask: "x", said: h022 })).failures.length, "the H022 path stays credited");
   // (accepted: a second statement cancels the first for this wording)
   ok(!fieldCreditStatements(["I know SQL", "I also did reporting"]).includes("I know SQL"));
+});
+Deno.test("#949 round 6: a later message keeps the credit only as a plain question with no I-subject, no credited skill and no truth word", async () => {
+  const l = await emptyDA(), uses = l.units.find((u) => u.uses)!.id;
+  const later = ["What I said about Tableau was made up.", "Which reminds me, I made up the Tableau thing.", "How I really feel: Tableau was a fib.", "Can I be honest, I exaggerated about Tableau.",
+    "is Tableau even real lol", "Is what I said true? Nope.", "can you forget I said Tableau?", "would you believe I made it up?", "should I take back what I said about Tableau?", "what if that wasn't true?",
+    "could you ignore the Tableau thing?", "is it ok that I made that up?", "Do you mind if I retract that?", "Could you drop Tableau from what I know?", "how do I tell you I faked the Tableau part?",
+    "Should I mention I've only seen Tableau screenshots?", "Would it matter that I only watched a Tableau video?", "Does it count if I've only heard of Tableau?", "Is it a problem that I exaggerated?",
+    "that's false", "untrue", "psych", "that was a bit", "only in my dreams", "ok that was BS", "made it up", "none of that is real", "I'm a fraud", "delete that"];
+  for (const m of later) {
+    const said = ["I know Tableau", m];
+    ok(!fieldCreditStatements(said).some((x) => /Tableau/.test(ownSkillPart(x) ?? "")), `${m} => ${JSON.stringify(fieldCreditStatements(said))}`);
+    ok((await verifyTagged(`Tableau fits typical data analyst work [${uses}].`, l, { judge: yes, ask: "x", said })).failures.length, `${m}: must drop`);
+  }
+  const h022 = ["I know SQL, Excel and Tableau and did reporting at my last job", "which of my skills match a data analyst role?"];
+  ok(fieldCreditStatements(h022).length === 1 && !(await verifyTagged(`Tableau fits typical data analyst work [${uses}].`, l, { judge: yes, ask: "x", said: h022 })).failures.length, "the H022 path stays credited");
 });

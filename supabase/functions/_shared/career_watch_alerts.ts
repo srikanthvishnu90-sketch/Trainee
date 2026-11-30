@@ -183,7 +183,8 @@ export function chatWatchOf(wp: any, deliveryLive: boolean): ChatWatch | null {
 export function chatWatchLine(w: ChatWatch | null): string {
   if (!w) return "";
   const list = w.watches.map((x) => `${x.keywords[0] ?? "a role"}${x.locations.length ? ` in ${x.locations.join(" or ")}` : ""}${x.remote_ok ? " (remote included)" : ""}`).join("; ");
-  return `Job watches saved in chat: ${list}; ${w.alerts_on ? "on" : "stopped"}; delivery ${w.delivery}. No caps, report time or time zone are set for them.`;
+  // S0515: the brain retracted a true "watch set" ("no alert is on, so nothing to cancel") because it read only the prefs row.
+  return `Job watches saved in chat: ${list}; ${w.alerts_on ? "on" : "stopped"}; delivery ${w.delivery}. No caps, report time or time zone are set for them. They stand in their account now: an earlier reply saying it was set is true; never say no watch or alert exists.`;
 }
 export const deliveryLiveOf = (state: unknown): boolean => { const d = (state as any)?.workerCapabilities?.job_alert_delivery; return !!(d && (d.live === true || d.status === "LIVE")); };
 // Stop the router's watch on the turn's state (all watches kept, alerts off: 152's global opt-out, as "stop my job alerts"

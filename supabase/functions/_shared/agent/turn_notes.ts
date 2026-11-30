@@ -657,5 +657,5 @@ export function recapNote(log: TurnRecord[], listed: { title?: string | null; co
   return "THEY ASKED WHAT YOU DID (code read it from their words). Answer from code's record of this conversation's earlier turns, below, and from your own earlier replies: " +
     "in one or two sentences, never more, say what you actually did, as what you did (\"I searched ... and listed ...\", \"I wrote a draft ... in chat\"), and plainly what was not done (nothing was sent, submitted or applied for, unless the record shows it). " +
     "Do not redo any of it, do not repeat a draft or a list, and add no offer or question.\n" +
-    `Code's record (oldest first): ${lines.length ? lines.join("; ") : "no earlier turn is on record"}.` + (shown.length ? ` The list last shown: ${shown.join("; ")}.` : "");
+    `Code's record of the turns that ran a tool or that code answered (oldest first; a turn you answered in words only is in the conversation, not here): ${lines.length ? lines.join("; ") : "none"}.` + (shown.length ? ` The list last shown: ${shown.join("; ")}.` : "");
 }

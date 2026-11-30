@@ -139,8 +139,8 @@ Deno.test("SLOP-3 recap: the turn is answered from code's record of what earlier
   for (const t of ["draft_followup", "draft_outreach", "draft_email_reply", "queue_applications", "search_jobs"]) ok(!first.tools.includes(t), `${t} is not offered on a recap: ${first.tools.join(", ")}`);
   ok(/draft_followup/.test(first.system) && /record/i.test(first.system), "the record of the earlier turn is in the turn's notes");
   ok(!String(r.reply).includes("Hi [Name]"), `the draft is not repeated: ${r.reply}`);
-  // this turn is added to the record too
-  ok(Array.isArray(stores.turnLog) && stores.turnLog.length === 2, JSON.stringify(stores.turnLog));
+  // this turn ran no tool, so the stores stay as they were (architect brain-conversation-capabilities: no write without a tool)
+  ok(Array.isArray(stores.turnLog) && stores.turnLog.length === 1, JSON.stringify(stores.turnLog));
 });
 Deno.test("SLOP-3 recap: a turn the router answered is on the record, and the record rides the snapshot", () => {
   const ctx = fresh();

@@ -29,7 +29,12 @@ function browserEnv(): boolean {
   if (Deno.env.get("UPMORE_PLAYWRIGHT_PATH")) return true;
   try { Deno.statSync(`${ROOT}/tools/node_modules/playwright`); Deno.env.set("UPMORE_PLAYWRIGHT_PATH", `${ROOT}/tools/node_modules/playwright`); return true; } catch { return false; }
 }
-const RESUME = await Deno.readTextFile(`${ROOT}/packages/career-data/fixtures/test-resume.txt`);
+// architect amendment (D-095 review H1, 2026-11-30): the resume's header IS the person's identity (Jordan Rivera, their email
+// and phone), so no submission mixes two identities. Was: the fixture's "Alex Testcase (TEST)" header beside a chat that says
+// Jordan Rivera, whose stated phone now (rightly) outranks a different header phone.
+const FIXTURE_TOP = "Alex Testcase (TEST)\nChicago, IL (TEST) | alex.testcase@example.test | +1 555-0100 (TEST)";
+const RESUME = (await Deno.readTextFile(`${ROOT}/packages/career-data/fixtures/test-resume.txt`)).replace(FIXTURE_TOP, "Jordan Rivera\nChicago, IL | jordan.rivera@example.test | 312-555-0142");
+if (!RESUME.includes("Jordan Rivera\nChicago, IL")) throw Error("the fixture resume's header changed; update FIXTURE_TOP");
 const SPONSOR = "Will you now or in the future require sponsorship for employment visa status?";
 const AUTH = "Are you legally authorized to work in the United States?";
 const COMPANY = "TEST Chat Employer";
@@ -240,7 +245,7 @@ Deno.test({
         assertEquals([await why(preparedId), await why(preparedId2)], [FIRST_WHY, SIBLING_WHY]);
         // architect amendment (D-095): the phone never asked is the confirmed resume header's, on both applications.
         const phone = async (id: string) => JSON.parse(await pg.sql(`select row_to_json(p) from public.career_apply_prepared p where id = '${id}'`)).payload.fields.find((f: any) => f.name === "phone")?.value;
-        assertEquals([await phone(preparedId), await phone(preparedId2)], ["+1 555-0100", "+1 555-0100"]);
+        assertEquals([await phone(preparedId), await phone(preparedId2)], ["312-555-0142", "312-555-0142"]);
       });
 
       await t.step("their one yes (SERIAL-1451/1461/1462): the card shown in thread A is closed by the card shown in thread B; a bare yes says how; a yes in reply to A's card message approves nothing, a replay nothing; a yes in reply to B's card message approves exactly the two payloads", async () => {

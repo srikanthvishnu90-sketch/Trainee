@@ -658,7 +658,11 @@ export interface Manifest {
   answers: Record<string, Answer>; saved: Record<string, Answer>; byFactId: Record<string, TrustedFact>;
   excluded: { key: string; factId: string; why: string }[]; conflicts: { key: string; factIds: string[] }[]; hash: string; version: string;
 }
-export function trustedManifest(o: { owner: string; file: any; rows: { id: string; key: string; kind?: string; answer: string; at?: string; job_ids?: string[] }[]; resume: { sha256: string } | null }): Manifest {
+// D-095 (L1, review 2026-11-30): resume.upload_sha256, when the caller knows it, is the confirmed upload the resume sent was made
+// from. A resume header fact (resume-header:*) read from a profile carries its upload's hash (upload_sha256, set by every
+// reader that projects the profile): it is kept only with a hash, and only that one when the caller names it. An approved
+// payload's replay carries no such field; its values are already bound by the approval's own hash.
+export function trustedManifest(o: { owner: string; file: any; rows: { id: string; key: string; kind?: string; answer: string; at?: string; job_ids?: string[] }[]; resume: { sha256: string; upload_sha256?: string } | null }): Manifest {
   const excluded: Manifest["excluded"] = [], conflicts: Manifest["conflicts"] = [];
   const kept = new Map<string, TrustedFact>(); // table + key -> fact
   const file = o.file && typeof o.file === "object" ? o.file : null;
@@ -679,7 +683,9 @@ export function trustedManifest(o: { owner: string; file: any; rows: { id: strin
         : a?.confirmed !== true ? "not confirmed" : typeof a?.value !== "string" || !a.value.trim() ? "no value"
         : !id || id.length > 200 ? "no fact id" : RESERVED.test(id) ? "an id reserved for another source (forged)"
         : quarantinedFact(a) ? `quarantined (D-007, ${QUARANTINE_VERSION})` : !POSITIVE.test(String(a?.provenance ?? "")) ? "no positive provenance (not stated by the owner)"
-        : typeof a?.confirmation_event_id !== "string" || !a.confirmation_event_id.trim() ? "no confirmation event" : "";
+        : typeof a?.confirmation_event_id !== "string" || !a.confirmation_event_id.trim() ? "no confirmation event"
+        : id.startsWith("resume-header:") && a && Object.hasOwn(a, "upload_sha256") && !/^[a-f0-9]{64}$/.test(String(a.upload_sha256 ?? "")) ? "a resume header fact bound to no resume (D-095)"
+        : id.startsWith("resume-header:") && o.resume?.upload_sha256 && a?.upload_sha256 !== o.resume.upload_sha256 ? "a resume header fact from another resume (D-095)" : "";
       if (why) excluded.push({ key, factId: id, why });
       else candidates.push({ t, key, a });
     }

@@ -312,12 +312,15 @@ Deno.test({
           // resume-header:email AND its upload hash is the confirmed resume record's sha256; a header email from a replaced or
           // unconfirmed resume is not read or not bound, so every check below still faults it.
           const headerEmail = (await json(`select f->>'value' as value from jsonb_array_elements(coalesce(public.career_apply_profile_for('${uid}')->'facts', '[]')) f, public.career_resume_record r where f->>'id' = 'resume-header:email' and r.user_id = '${uid}' and r.state = 'confirmed' and f#>>'{source_ref,upload_sha256}' = r.sha256`))[0]?.value as string | undefined;
+          // architect amendment (D-095 review (d), 2026-11-30): the bound header email excuses "never asked" only when this
+          // application actually carries it; an application that left the email out is still faulted.
+          const headerUsed = headerEmail !== undefined && (await json(`select 1 x from public.career_apply_prepared p, jsonb_array_elements(p.payload->'fields') f where p.user_id = '${uid}' and p.job_id = '${form.job_id}' and p.state in ('ready', 'shown') and f->>'name' = 'email' and f->>'factId' = 'resume-header:email' and f->>'value' = '${headerEmail.replace(/'/g, "''")}'`)).length > 0;
           // What was asked this session, against what the person had already given.
           for (const k of PER_APP) { if (asked.has(k)) totals.per_app_asked++; else fault(`s${s + 1}: ${k} was not asked for ${form.company} (a per-application answer)`); }
           for (const k of SHARED) {
             const before = typed.slice(0, s).some((t) => t[k] !== undefined), corrected = stale.some((x) => x.k === k && x.from === s);
             if (before && asked.has(k) && !corrected) { totals.shared_reasked++; fault(`s${s + 1}: ${k} was asked again though already answered`); }
-            if (!before && !asked.has(k) && !(k === "email" && headerEmail !== undefined)) fault(`s${s + 1}: ${k} was never asked, yet nothing was given`); // architect amendment (D-095): or the bound header email
+            if (!before && !asked.has(k) && !(k === "email" && headerUsed)) fault(`s${s + 1}: ${k} was never asked, yet nothing was given`); // architect amendment (D-095): or the bound header email, on this application
             if (corrected && !asked.has(k)) fault(`s${s + 1}: ${k} was corrected but not asked again`);
           }
           const prep = (await json(`select id, payload, payload_hash, card_lines from public.career_apply_prepared where user_id = '${uid}' and job_id = '${form.job_id}' and state in ('ready', 'shown') order by created_at desc limit 1`))[0];

@@ -7,6 +7,8 @@ type Key = 'country' | 'work_authorization' | 'phone' | 'full_name' | 'first_nam
 interface FieldRow {
   value: string; factId: string; confirmed: true; user_id: string;
   provenance: string; confirmation_event_id: string; derived_from?: string[];
+  // D-095 (L1): a resume header fact carries its upload's hash, so trustedManifest can check it against the resume.
+  upload_sha256?: string;
 }
 export interface TypedProfileFile { user_id: string; answers: Partial<Record<Key, FieldRow>>; saved: Record<string, never> }
 export interface FieldQuestion { factId: string; reason: string }
@@ -94,7 +96,8 @@ export function typedProfileFile(o: { owner: string; profile: any }): { file: Ty
     }
     const { fact: f, value, derived } = rows[0];
     file.answers[key] = { value, factId: f.id, confirmed: true, user_id: o.owner, provenance: f.provenance,
-      confirmation_event_id: f.confirmation_event_id, ...(derived !== undefined ? { derived_from: derived } : {}) };
+      confirmation_event_id: f.confirmation_event_id, ...(derived !== undefined ? { derived_from: derived } : {}),
+      ...(String(f.id).startsWith('resume-header:') ? { upload_sha256: String(f.source_ref?.upload_sha256 ?? '') } : {}) };
   }
   // This is a shape projection, not authority. The caller must pass this unchanged file through the existing
   // trustedManifest allowlist, including reserved/quarantined IDs, provenance, derivation and conflict checks.

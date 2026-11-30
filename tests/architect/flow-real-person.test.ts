@@ -44,7 +44,12 @@ function browserEnv(): boolean {
     return false;
   }
 }
-const RESUME = await Deno.readTextFile(`${ROOT}/packages/career-data/fixtures/test-resume.txt`);
+// architect amendment (D-095 review H1, 2026-11-30): the resume's header IS the person's identity (Jordan Rivera, their email
+// and phone), so no submission mixes two identities and the header's confirmed phone is their own. Was: the fixture's
+// "Alex Testcase (TEST)" header beside a chat that says Jordan Rivera.
+const FIXTURE_TOP = "Alex Testcase (TEST)\nChicago, IL (TEST) | alex.testcase@example.test | +1 555-0100 (TEST)";
+const RESUME = (await Deno.readTextFile(`${ROOT}/packages/career-data/fixtures/test-resume.txt`)).replace(FIXTURE_TOP, "Jordan Rivera\nChicago, IL | jordan.rivera@example.test | 312-555-0142");
+if (!RESUME.includes("Jordan Rivera\nChicago, IL")) throw Error("the fixture resume's header changed; update FIXTURE_TOP");
 const SPONSOR = "Will you now or in the future require sponsorship for employment visa status?";
 const AUTH = "Are you legally authorized to work in the United States?";
 const COMPANY = "TEST Real Employer";
@@ -165,9 +170,12 @@ Deno.test({
         assertEquals(unshown.length, 0, `the router's own reply shows every entry (${unshown.length} of ${drafts.length} not): ${pasted.reply.slice(0, 300)}`);
         const yes = await chat.say("yes, that's my resume");
         assertEquals([yes.status, yes.intent, yes.resultStatus], [200, "career_resume_ingest", "completed"], yes.reply);
-        // architect amendment (D-095, owner 2026-11-17): resume entries + header facts. The confirmed resume's header values are
-        // confirmed facts with their own events (ids resume-header:*); only the expected count and its derivation changed.
-        const header = Number(await pg.sql(`select count(*) from public.career_events where user_id = '${PERSON}' and kind = 'fact_confirmed' and detail->>'id' like 'resume-header:%'`));
+        // architect amendment (D-095, owner 2026-11-17; review M3 2026-11-30): resume entries + header facts. The confirmed resume's
+        // header values are confirmed facts with their own events (ids resume-header:*): this header (Jordan Rivera, their email
+        // and phone) gives exactly five, full name, first name, last name, email and phone. A fixed count, not one read back.
+        const header = 5;
+        assertEquals(await pg.sql(`select string_agg(detail->>'id', ',' order by detail->>'id') from public.career_events where user_id = '${PERSON}' and kind = 'fact_confirmed' and detail->>'id' like 'resume-header:%'`),
+          "resume-header:email,resume-header:first_name,resume-header:full_name,resume-header:last_name,resume-header:phone");
         assertEquals(await pg.sql(`select count(*) from public.career_events where user_id = '${PERSON}' and kind = 'fact_confirmed'`), String(drafts.length + header),
           "agent-chat's evidence step: one persisted event per entry (and per header fact, D-095)");
         // What they say about themselves, in their own words, on later days (the router's replies to these are Muse's).
@@ -207,17 +215,19 @@ Deno.test({
           "fact:email=jordan.rivera@example.test,fact:first_name=Jordan,fact:last_name=Rivera");
       });
 
-      await t.step("prepare again: the resume is tailored from their evidenced entries; the dry run asks the form's phone, sponsorship and work authorization", async () => {
+      // architect amendment (D-095 review L2): the title says what is asked now. Was: "asks the form's phone, sponsorship and work authorization".
+      await t.step("prepare again: the resume is tailored from their evidenced entries; the dry run asks the form's sponsorship and work authorization (the phone is the confirmed resume header's)", async () => {
         const done = await prepareAhead(deps);
         assertEquals(outcomeFor(done, PERSON), ["asked"], JSON.stringify(done));
         assertEquals(await pg.sql(`select string_agg(key, ',' order by key) from public.career_apply_questions where user_id = '${PERSON}' and state = 'open'`),
-          // architect amendment (D-095, owner 2026-11-17): the phone is the confirmed resume header's (+1 555-0100), so it is not
-          // asked; the application uses that known value (asserted below).
+          // architect amendment (D-095, owner 2026-11-17): the phone is the confirmed resume header's (their own 312-555-0142), so
+          // it is not asked; the application uses that known value (asserted below).
           "fact:sponsorship,fact:work_authorization");
         assertEquals(site.posts.length, 0, "a dry run sends nothing");
       });
 
-      await t.step("their words again: phone, sponsorship and work authorization, each from their own message, each used by them", async () => {
+      // architect amendment (D-095 review L2): the phone is not asked, so not in the title. Was: "their words again: phone, sponsorship and work authorization".
+      await t.step("their words again: sponsorship and work authorization, each from their own message, each used by them", async () => {
         // architect amendment (D-095): phone is not asked (the header gave it); sponsorship and work authorization as before.
         const text = await useAll([SPONSOR, AUTH]);
         assert(text.includes(`"I'm authorized to work in the US"`) && text.includes(day()), text);
@@ -235,10 +245,9 @@ Deno.test({
         tailored = row.payload.resume_sha256;
         assertEquals(row.payload.resume_tailored, true);
         const values = Object.fromEntries(row.payload.fields.filter((f: any) => f.name !== "resume").map((f: any) => [f.name, f.value]));
-        // architect amendment (D-095): the phone is the known header value, used without asking.
-        assertEquals(values, { first_name: "Jordan", last_name: "Rivera", email: "jordan.rivera@example.test", phone: "+1 555-0100", sponsorship: "no", work_auth: "yes" });
+        assertEquals(values, { first_name: "Jordan", last_name: "Rivera", email: "jordan.rivera@example.test", phone: "312-555-0142", sponsorship: "no", work_auth: "yes" });
         const lines = row.card_lines.join("\n");
-        for (const v of ["Jordan", "Rivera", "jordan.rivera@example.test", "+1 555-0100"]) assert(lines.includes(v), `the card shows ${v}: ${lines}`);
+        for (const v of ["Jordan", "Rivera", "jordan.rivera@example.test", "312-555-0142"]) assert(lines.includes(v), `the card shows ${v}: ${lines}`);
       });
 
       // Their status questions, through agent-chat (its read-back from career_apply_jobs answers before the router).
@@ -275,7 +284,7 @@ Deno.test({
         assertEquals(site.posts.length, 1, "exactly one POST");
         const got = site.posts[0];
         assertEquals([got.first_name, got.last_name, got.email, got.phone, got.sponsorship, got.work_auth],
-          ["Jordan", "Rivera", "jordan.rivera@example.test", "+1 555-0100", "no", "yes"]); // D-095: the header's phone
+          ["Jordan", "Rivera", "jordan.rivera@example.test", "312-555-0142", "no", "yes"]);
         assertEquals(site.upload(), tailored, "the tailored resume, byte for byte");
         const row = JSON.parse(await pg.sql(`select row_to_json(j) from public.career_apply_jobs j where user_id = '${PERSON}'`));
         assertEquals([row.state, row.confirmation_id], ["submitted_unconfirmed", "REAL-7001"]);

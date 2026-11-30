@@ -9,9 +9,9 @@
 // Fixed: every header confirmation removes every resume-header:* fact first; header facts are added only when the yes
 // evidenced the entries (none held, at least one stamped); each carries source_ref.upload_sha256, as the entries do.
 import assertNode from "node:assert/strict";
-import { evidenceResumeConfirmation, heldEvents, sha256Hex } from "../../../supabase/functions/_shared/career_router_evidence.ts";
-import { pgBinDir, type Pg, startPg } from "../../flow/pg.ts";
-import { careerHandler, supabaseParity } from "../../flow/handler.ts";
+import { evidenceResumeConfirmation, heldEvents, sha256Hex } from "../../supabase/functions/_shared/career_router_evidence.ts";
+import { pgBinDir, type Pg, startPg } from "../flow/pg.ts";
+import { careerHandler, supabaseParity } from "../flow/handler.ts";
 
 const eq = (a: unknown, b: unknown, m?: string) => assertNode.deepStrictEqual(a, b, m);
 const ok = (v: unknown, m?: string) => assertNode.ok(v, m);
@@ -52,7 +52,7 @@ Deno.test("P3: entries held at the yes, so no header fact is confirmed (and the 
 let pg: Pg | null = null;
 Deno.test({ name: "R: header facts drop with the resume they came from (replaced, then deleted)", sanitizeResources: false, sanitizeOps: false, async fn() {
   if (!pgBinDir()) { if (Deno.env.get("CI") === "true") throw Error("needs Postgres 16 in CI"); console.log("NOT_RUN locally: no Postgres binaries"); return; }
-  const ROOT = new URL("../../..", import.meta.url).pathname.replace(/\/$/, "");
+  const ROOT = new URL("../..", import.meta.url).pathname.replace(/\/$/, "");
   const RESUME = await Deno.readTextFile(`${ROOT}/packages/career-data/fixtures/test-resume.txt`);
   pg = await startPg();
   try {

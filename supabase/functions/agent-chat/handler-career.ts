@@ -97,7 +97,7 @@ import { chatScreenFacts } from "../_shared/career_apply_gate.ts";
 import { screenAnswerTurn, screenMeta, screenTapTurn, TAP_INTENT, TAP_STALE_REPLY } from "../_shared/career_apply_screen_answer.ts";
 import { namedCanon } from "../_shared/career_named_canon.ts"; // R13 messy intent
 import { APPLY_QUEUE_INTENT, applyManyAsk, applyTurn, EMPLOYER_ANSWER_INTENT, EMPLOYER_ASK_INTENT, employerAnswerTurn, paceReader, paceTurn, supabaseEmployerAskStore } from "../_shared/career_apply_chat.ts";
-import { confirmNotRecordedReply, correctionNotRecordedReply, type EvidenceResult, evidenceEntryCorrections, evidenceResumeConfirmation, heldEvents, heldReply, resumeConfirmationContext } from "../_shared/career_router_evidence.ts";
+import { confirmNotRecordedReply, correctionNotRecordedReply, type EvidenceResult, evidenceEntryCorrections, evidenceResumeConfirmation, HEADER_FACT_PREFIX, headerHygiene, heldEvents, heldReply, resumeConfirmationContext } from "../_shared/career_router_evidence.ts";
 // FEATURE 9: account memory (stated-fact provenance, standing needs on the router path).
 import { accountMemoryAfterTurn, accountMemoryOn, statedFactsBefore } from "../_shared/career_account_memory.ts";
 import { entryCorrectionFacts, freshStatedFacts, reopenContradicted, reopenedLine } from "../_shared/career_stated_answers.ts";
@@ -630,6 +630,23 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       };
       // WO-100: module 120's "what's connected" reads the live grants, the extension and the phone link (no address).
       if (situation) ctx.statusRecords = statusRecordsFrom(situation.capabilities);
+      // D-095 review (M1, H1; architect rulings 2026-11-30): a resume header's name, email and phone stay in the chat's own
+      // profile only while that resume is the confirmed record (a deleted or replaced resume's header is not counted or used,
+      // "what do you know about me" included), and the person's own differing statement in this message outranks the header
+      // (that header fact goes, so the field is asked and their words are offered back for the normal confirm). Read only when
+      // the profile holds header facts; an unreadable record decides nothing.
+      {
+        const prof: any = (ctx as any).profile;
+        if (Array.isArray(prof?.facts) && prof.facts.some((f: any) => String(f?.id ?? "").startsWith(HEADER_FACT_PREFIX))) {
+          let recordSha: string | null | undefined = undefined;
+          try {
+            const r: any = await admin.rpc("career_resume_current_as", { p_user: user.id });
+            if (!r?.error) recordSha = r?.data?.state === "confirmed" && typeof r.data.sha256 === "string" ? r.data.sha256 : null;
+          } catch { recordSha = undefined; }
+          const gone = headerHygiene(prof, { recordSha, message });
+          if (gone.length) console.log(JSON.stringify({ evt: "resume_header_dropped", n: gone.length, ids: gone }));
+        }
+      }
       // R10 WO-D: a task a limit stopped is picked up by "continue" once the limit can have cleared: this turn is that task.
       let resumedNote = "", resumedTaskNote = "";
       {

@@ -81,6 +81,8 @@ function trustedMaster(m, owner) {
     ...(f.needs_confirmation === true || f.status === "draft" ? { confirmed: false } : {}),
     ...(f.user_id ? { user_id: f.user_id } : {}), provenance: f.provenance, confirmation_event_id: f.confirmation_event_id,
     ...(Array.isArray(f.derived_from) ? { derived_from: f.derived_from } : {}),
+    // D-095 (L1): a resume header fact carries its upload's hash for trustedManifest's binding check.
+    ...(String(f.id ?? "").startsWith("resume-header:") ? { upload_sha256: String((f.source_ref && f.source_ref.upload_sha256) ?? "") } : {}),
   });
   const answers = {};
   facts.forEach((f, i) => { if (f && typeof f === "object") answers["fact:" + i] = entry(f, f.id, f.value ?? f.title ?? f.name ?? f.text); });

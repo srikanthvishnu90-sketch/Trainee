@@ -4589,6 +4589,9 @@ ${words}`)}`, wording = `label:${h16(words)}`;
         confirmation_event_id: f.confirmation_event_id,
         ...derived !== void 0 ? {
           derived_from: derived
+        } : {},
+        ...String(f.id).startsWith("resume-header:") ? {
+          upload_sha256: String(f.source_ref?.upload_sha256 ?? "")
         } : {}
       };
     }
@@ -5402,7 +5405,7 @@ ${words}`)}`, wording = `label:${h16(words)}`;
         ...Object.entries(t === "answers" ? projectedAnswers : {})
       ]) {
         const id = String(a?.factId ?? "");
-        const why = !fileOwn ? "another person's file" : a?.user_id && a.user_id !== o.owner ? "another person's fact" : a?.confirmed !== true ? "not confirmed" : typeof a?.value !== "string" || !a.value.trim() ? "no value" : !id || id.length > 200 ? "no fact id" : RESERVED.test(id) ? "an id reserved for another source (forged)" : quarantinedFact2(a) ? `quarantined (D-007, ${QUARANTINE_VERSION})` : !POSITIVE.test(String(a?.provenance ?? "")) ? "no positive provenance (not stated by the owner)" : typeof a?.confirmation_event_id !== "string" || !a.confirmation_event_id.trim() ? "no confirmation event" : "";
+        const why = !fileOwn ? "another person's file" : a?.user_id && a.user_id !== o.owner ? "another person's fact" : a?.confirmed !== true ? "not confirmed" : typeof a?.value !== "string" || !a.value.trim() ? "no value" : !id || id.length > 200 ? "no fact id" : RESERVED.test(id) ? "an id reserved for another source (forged)" : quarantinedFact2(a) ? `quarantined (D-007, ${QUARANTINE_VERSION})` : !POSITIVE.test(String(a?.provenance ?? "")) ? "no positive provenance (not stated by the owner)" : typeof a?.confirmation_event_id !== "string" || !a.confirmation_event_id.trim() ? "no confirmation event" : id.startsWith("resume-header:") && a && Object.hasOwn(a, "upload_sha256") && !/^[a-f0-9]{64}$/.test(String(a.upload_sha256 ?? "")) ? "a resume header fact bound to no resume (D-095)" : id.startsWith("resume-header:") && o.resume?.upload_sha256 && a?.upload_sha256 !== o.resume.upload_sha256 ? "a resume header fact from another resume (D-095)" : "";
         if (why) excluded.push({
           key,
           factId: id,

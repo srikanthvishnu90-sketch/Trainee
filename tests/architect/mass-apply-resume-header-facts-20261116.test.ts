@@ -5,9 +5,9 @@
 // name, email and phone are no longer asked on every application. No event is invented: an unconfirmed header, a value never
 // shown, or an event that cannot be recorded adds nothing; a first and a last name only from a name of exactly two words.
 import assertNode from "node:assert/strict";
-import { evidenceResumeConfirmation, heldEvents } from "../../../supabase/functions/_shared/career_router_evidence.ts";
-import { trustedProfile } from "../../../workers/career-browser/prepare-ahead.ts";
-import { trustedManifest } from "../../../extension/src/apply_core.ts";
+import { evidenceResumeConfirmation, heldEvents } from "../../supabase/functions/_shared/career_router_evidence.ts";
+import { trustedProfile } from "../../workers/career-browser/prepare-ahead.ts";
+import { trustedManifest } from "../../extension/src/apply_core.ts";
 
 const eq = (a: unknown, b: unknown, m?: string) => assertNode.deepStrictEqual(a, b, m);
 const U = "7b0f8f8e-6a43-4a49-9d2c-0000000001a1";

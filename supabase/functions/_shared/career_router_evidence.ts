@@ -16,6 +16,7 @@
 // agent-chat passes heldEvents() below, so the events persist with the turn's commit or not at all (KNOWN GAPS,
 // 2026-10-30: the stated facts' events below and the brain's confirm_profile_fact are held the same way).
 import { type CareerEvent, type EventStore, recordEvent } from "./agent/timeline.ts";
+import { statedContact } from "./contact_draft.ts";
 
 // RESUME CONFIRM RACE (2026-10-30, migration 20261030060000): the confirmation's events are not written during the turn.
 // They are held here and written by the turn's own commit (career_host_commit_evidenced), in the transaction that saves
@@ -77,7 +78,8 @@ export async function evidenceResumeHeader(o: { userId: string; now: number; mes
   // A new header confirmation: every earlier header fact goes, whatever its label (D-095).
   // deno-lint-ignore no-explicit-any
   o.after.facts = o.after.facts.filter((f: any) => !String(f?.id ?? "").startsWith(HEADER_FACT_PREFIX));
-  if (!entries.stamped || entries.held.length || !o.upload) return 0;
+  // L1 (review 2026-11-30): a header fact is bound to its upload by hash; an upload with no hash binds nothing.
+  if (!entries.stamped || entries.held.length || !o.upload || !/^[a-f0-9]{64}$/.test(String(o.upload.sha256 ?? ""))) return 0;
   const shown = words(o.shown?.text), given = words(o.upload?.text);
   const name = typeof h.name === "string" ? h.name.trim() : "", email = typeof h.email === "string" ? h.email.trim() : "";
   const phone = /\+?\d[\d ()-]{6,}\d/.exec(String(h.contactLine ?? ""))?.[0]?.trim() ?? "";
@@ -99,6 +101,45 @@ export async function evidenceResumeHeader(o: { userId: string; now: number; mes
     n++;
   }
   return n;
+}
+
+// D-095 review (architect rulings, 2026-11-30), on the chat's own profile, every turn that holds header facts:
+//   M1  recordSha (the confirmed resume record's sha256, null when none is confirmed; leave it out when the record could
+//       not be read): every header fact whose upload hash is not the record's goes, so a deleted or replaced resume's
+//       name, email and phone are not counted or used anywhere, "what do you know about me" included.
+//   H1  message: the person's own latest word outranks the header. A clear statement of their phone, email or name that
+//       differs from the header's takes that header fact out, so the field is asked and their words are offered back for
+//       the normal confirm ("use N"); the header never silently stands in for what they said.
+// Returns the ids removed; the profile is changed in place (saved with the turn).
+const phoneDigits = (v: string) => { const d = String(v ?? "").replace(/\D/g, ""); return d.length === 11 && d.startsWith("1") ? d.slice(1) : d; };
+const nameWords = (v: string) => String(v ?? "").toLowerCase().replace(/[^\p{L}\s'-]/gu, " ").split(/\s+/).filter(Boolean).join(" ");
+// deno-lint-ignore no-explicit-any
+export function headerHygiene(profile: any, o: { recordSha?: string | null; message?: string }): string[] {
+  if (!profile || typeof profile !== "object" || !Array.isArray(profile.facts)) return [];
+  // deno-lint-ignore no-explicit-any
+  const isHeader = (f: any) => String(f?.id ?? "").startsWith(HEADER_FACT_PREFIX);
+  // deno-lint-ignore no-explicit-any
+  const heads = profile.facts.filter(isHeader) as any[];
+  if (!heads.length) return [];
+  const drop = new Set<string>();
+  if (o.recordSha !== undefined) {
+    for (const f of heads) if (!o.recordSha || f?.source_ref?.upload_sha256 !== o.recordSha) drop.add(String(f.id));
+  }
+  if (o.message) {
+    const said = statedContact(o.message);
+    // deno-lint-ignore no-explicit-any
+    const val = (label: string) => heads.find((f: any) => f.id === `${HEADER_FACT_PREFIX}${label}`)?.value as string | undefined;
+    const ph = val("phone");
+    if (said.phone && ph !== undefined && phoneDigits(said.phone) !== phoneDigits(ph)) drop.add(`${HEADER_FACT_PREFIX}phone`);
+    const em = val("email");
+    if (said.email && em !== undefined && said.email.trim().toLowerCase() !== String(em).trim().toLowerCase()) drop.add(`${HEADER_FACT_PREFIX}email`);
+    const nm = val("full_name") ?? [val("first_name"), val("last_name")].filter(Boolean).join(" ");
+    if (said.name && nm && nameWords(said.name) !== nameWords(nm)) for (const k of ["full_name", "first_name", "last_name"]) if (val(k) !== undefined) drop.add(`${HEADER_FACT_PREFIX}${k}`);
+  }
+  if (!drop.size) return [];
+  // deno-lint-ignore no-explicit-any
+  profile.facts = profile.facts.filter((f: any) => !drop.has(String(f?.id ?? "")));
+  return [...drop];
 }
 
 // deno-lint-ignore no-explicit-any

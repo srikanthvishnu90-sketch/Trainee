@@ -1,9 +1,8 @@
 {
- "at": "2026-10-20T21:52:47.551Z",
+ "at": "2026-12-01T02:16:15.844Z",
  "sources": {
-  "directory": 2475,
+  "directory": 28045,
   "wo017-candidates": 2018,
-  "prior": 11052,
   "hn": {
    "requests": 14,
    "errors": 0,
@@ -11,38 +10,38 @@
    "by_query": {
     "jobs.lever.co": {
      "pages": 1,
-     "hits": 307,
-     "slugs": 137
+     "hits": 308,
+     "slugs": 138
     },
     "boards.greenhouse.io": {
      "pages": 3,
-     "hits": 2955,
-     "slugs": 895
+     "hits": 2958,
+     "slugs": 894
     },
     "job-boards.greenhouse.io": {
      "pages": 1,
-     "hits": 296,
+     "hits": 301,
      "slugs": 0
     },
     "jobs.ashbyhq.com": {
      "pages": 2,
-     "hits": 1261,
-     "slugs": 400
+     "hits": 1276,
+     "slugs": 402
     },
     "apply.workable.com": {
      "pages": 1,
-     "hits": 583,
-     "slugs": 225
+     "hits": 477,
+     "slugs": 192
     },
     "recruitee.com": {
      "pages": 1,
-     "hits": 302,
-     "slugs": 88
+     "hits": 301,
+     "slugs": 87
     },
     "bamboohr.com": {
      "pages": 1,
-     "hits": 509,
-     "slugs": 207
+     "hits": 506,
+     "slugs": 206
     },
     "teamtailor.com": {
      "pages": 1,
@@ -56,98 +55,98 @@
     },
     "jobs.personio": {
      "pages": 1,
-     "hits": 287,
+     "hits": 300,
      "slugs": 75
     },
     "myworkdayjobs.com": {
      "pages": 1,
-     "hits": 420,
+     "hits": 421,
      "slugs": 217
     }
    },
-   "slugs": 2514
+   "slugs": 2481
   },
   "wayback": {
-   "pages": 140,
-   "errors": 64,
+   "pages": 80,
+   "errors": 69,
    "blocked": false,
    "by_query": {
     "boards.greenhouse.io/": {
      "pages": 0,
-     "read": 18,
-     "slugs": 2127,
+     "read": 9,
+     "slugs": 2777,
      "done": false,
-     "errors": 7
+     "errors": 5
     },
     "job-boards.greenhouse.io/": {
      "pages": 0,
-     "read": 14,
-     "slugs": 5915,
+     "read": 6,
+     "slugs": 955,
      "done": false,
-     "errors": 10
+     "errors": 8
     },
     "jobs.lever.co/": {
      "pages": 0,
-     "read": 12,
-     "slugs": 4052,
+     "read": 2,
+     "slugs": 826,
      "done": false,
-     "errors": 11
+     "errors": 7
     },
     "jobs.ashbyhq.com/": {
      "pages": 0,
-     "read": 7,
-     "slugs": 6025,
+     "read": 4,
+     "slugs": 6347,
      "done": true,
-     "errors": 3
+     "errors": 2
     },
     "apply.workable.com/": {
      "pages": 0,
-     "read": 8,
-     "slugs": 13102,
+     "read": 9,
+     "slugs": 13252,
      "done": true,
      "errors": 2
     },
     "recruitee.com": {
      "pages": 0,
-     "read": 17,
-     "slugs": 3427,
+     "read": 9,
+     "slugs": 324,
      "done": false,
-     "errors": 8
+     "errors": 5
     },
     "bamboohr.com": {
      "pages": 0,
-     "read": 21,
-     "slugs": 5596,
+     "read": 4,
+     "slugs": 70,
      "done": false,
-     "errors": 4
+     "errors": 10
     },
     "teamtailor.com": {
      "pages": 0,
-     "read": 18,
-     "slugs": 1126,
+     "read": 10,
+     "slugs": 734,
      "done": false,
-     "errors": 7
+     "errors": 4
     },
     "breezy.hr": {
      "pages": 0,
-     "read": 11,
-     "slugs": 9101,
-     "done": true,
-     "errors": 0
+     "read": 8,
+     "slugs": 2162,
+     "done": false,
+     "errors": 5
     },
     "jobs.personio.de": {
      "pages": 0,
-     "read": 11,
-     "slugs": 5372,
-     "done": true,
-     "errors": 1
+     "read": 10,
+     "slugs": 1177,
+     "done": false,
+     "errors": 3
     },
     "jobs.personio.com": {
      "pages": 0,
-     "read": 3,
-     "slugs": 2096,
-     "done": true,
-     "errors": 0
+     "read": 9,
+     "slugs": 1879,
+     "done": false,
+     "errors": 4
     },
     "myworkdayjobs.com": {
      "pages": 0,
@@ -157,23 +156,23 @@
      "errors": 6
     }
    },
-   "slugs": 57939
+   "slugs": 30503
   },
-  "workday-robots": 1163,
-  "domains": 31740,
-  "unique_candidates": 91005,
+  "workday-robots": 1156,
+  "domains": 31770,
+  "unique_candidates": 78194,
   "unique_by_provider": {
-   "smartrecruiters": 3257,
-   "workday": 1332,
-   "lever": 7177,
-   "greenhouse": 11614,
-   "ashby": 9415,
-   "breezy": 12101,
-   "teamtailor": 4125,
-   "bamboohr": 8704,
-   "recruitee": 6486,
-   "workable": 16143,
-   "personio": 10651
+   "smartrecruiters": 3250,
+   "workday": 1337,
+   "lever": 5030,
+   "greenhouse": 10010,
+   "ashby": 9658,
+   "breezy": 8680,
+   "teamtailor": 3948,
+   "bamboohr": 6449,
+   "recruitee": 4841,
+   "workable": 16281,
+   "personio": 8710
   },
   "wayback_resumed": true,
   "ccdata": {
@@ -222,8 +221,8 @@
    "pages": 0,
    "errors": 0,
    "crawls": [
-    "CC-MAIN-2026-39",
-    "CC-MAIN-2026-34"
+    "CC-MAIN-2026-47",
+    "CC-MAIN-2026-43"
    ],
    "blocked": false
   },
@@ -231,83 +230,72 @@
    "tenants": 463,
    "hosts_read": 463,
    "errors": 0,
-   "sites": 1163
+   "sites": 1156
   },
-  "gather_seconds": 9187
+  "gather_seconds": 9234
  },
  "shards": [
   {
    "providers": [
-    "teamtailor"
-   ],
-   "candidates": 1037,
-   "probed": 1037,
-   "unprobed": 0,
-   "live": 741,
-   "seconds": 9692,
-   "retried": 0
-  },
-  {
-   "providers": [
     "bamboohr"
    ],
-   "candidates": 8704,
-   "probed": 8704,
+   "candidates": 6449,
+   "probed": 6449,
    "unprobed": 0,
-   "live": 3447,
-   "seconds": 3483,
-   "retried": 2
+   "live": 3400,
+   "seconds": 2588,
+   "retried": 1
   },
   {
    "providers": [
-    "recruitee"
+    "personio"
    ],
-   "candidates": 2697,
-   "probed": 2697,
-   "unprobed": 0,
-   "live": 1688,
-   "seconds": 2837,
-   "retried": 32
-  },
-  {
-   "providers": [
-    "breezy"
-   ],
-   "candidates": 8318,
-   "probed": 8318,
-   "unprobed": 0,
-   "live": 4593,
-   "seconds": 3326,
-   "retried": 0
-  },
-  {
-   "providers": [
-    "workable"
-   ],
-   "candidates": 16052,
-   "probed": 2102,
-   "unprobed": 13950,
-   "live": 1923,
-   "seconds": 15606,
+   "candidates": 8710,
+   "probed": 3107,
+   "unprobed": 5603,
+   "live": 3004,
+   "seconds": 16393,
    "retried": 0
   },
   {
    "providers": [
     "workday"
    ],
-   "candidates": 1297,
-   "probed": 1297,
+   "candidates": 1337,
+   "probed": 1337,
    "unprobed": 0,
-   "live": 1232,
-   "seconds": 394,
+   "live": 1224,
+   "seconds": 386,
    "retried": 8
+  },
+  {
+   "providers": [
+    "greenhouse"
+   ],
+   "candidates": 10010,
+   "probed": 10010,
+   "unprobed": 0,
+   "live": 4548,
+   "seconds": 2053,
+   "retried": 15
+  },
+  {
+   "providers": [
+    "ashby"
+   ],
+   "candidates": 9658,
+   "probed": 9658,
+   "unprobed": 0,
+   "live": 3579,
+   "seconds": 1932,
+   "retried": 0
   },
   {
    "providers": [
     "smartrecruiters"
    ],
-   "candidates": 3257,
-   "probed": 3257,
+   "candidates": 3250,
+   "probed": 3250,
    "unprobed": 0,
    "live": 0,
    "seconds": 0,
@@ -315,75 +303,82 @@
   },
   {
    "providers": [
-    "personio"
+    "teamtailor"
    ],
-   "candidates": 9841,
-   "probed": 9841,
-   "unprobed": 0,
-   "live": 4229,
-   "seconds": 2972,
+   "candidates": 3948,
+   "probed": 1286,
+   "unprobed": 2662,
+   "live": 682,
+   "seconds": 16234,
    "retried": 0
+  },
+  {
+   "providers": [
+    "recruitee"
+   ],
+   "candidates": 4841,
+   "probed": 4841,
+   "unprobed": 0,
+   "live": 1562,
+   "seconds": 4251,
+   "retried": 40
   },
   {
    "providers": [
     "lever"
    ],
-   "candidates": 4039,
-   "probed": 4039,
+   "candidates": 5030,
+   "probed": 5030,
    "unprobed": 0,
-   "live": 1543,
-   "seconds": 4131,
-   "retried": 39
+   "live": 1412,
+   "seconds": 5152,
+   "retried": 49
   },
   {
    "providers": [
-    "ashby"
+    "workable"
    ],
-   "candidates": 6094,
-   "probed": 6094,
-   "unprobed": 0,
-   "live": 3433,
-   "seconds": 1222,
+   "candidates": 16281,
+   "probed": 673,
+   "unprobed": 15608,
+   "live": 617,
+   "seconds": 16197,
    "retried": 0
   },
   {
    "providers": [
-    "greenhouse"
+    "breezy"
    ],
-   "candidates": 7462,
-   "probed": 7462,
+   "candidates": 8680,
+   "probed": 8680,
    "unprobed": 0,
-   "live": 4621,
-   "seconds": 1519,
-   "retried": 2
+   "live": 4453,
+   "seconds": 3472,
+   "retried": 0
   }
  ],
- "unique_candidates": 68798,
- "probed": 54848,
- "unprobed_at_deadline": 13950,
- "skipped_known_dead": 24231,
+ "unique_candidates": 78194,
+ "probed": 54321,
+ "unprobed_at_deadline": 23873,
+ "skipped_known_dead": 0,
  "calibration": {
-  "teamtailor": {
-   "http": 404,
-   "verdict": "dead"
-  },
   "bamboohr": {
    "http": 302,
    "verdict": "error"
   },
-  "recruitee": {
-   "http": 404,
-   "verdict": "dead"
-  },
-  "breezy": {
-   "http": 404,
-   "verdict": "dead"
-  },
-  "workable": {
-   "http": 404,
-   "verdict": "dead"
+  "personio": {
+   "http": 0,
+   "verdict": "blocked_by_robots"
   },
   "workday": {
+   "http": 404,
+   "verdict": "dead"
+  },
+  "greenhouse": {
+   "http": 404,
+   "verdict": "dead"
+  },
+  "ashby": {
    "http": 404,
    "verdict": "dead"
   },
@@ -391,103 +386,106 @@
    "http": 0,
    "verdict": "blocked_by_robots"
   },
-  "personio": {
-   "http": 0,
-   "verdict": "blocked_by_robots"
+  "teamtailor": {
+   "http": 404,
+   "verdict": "dead"
+  },
+  "recruitee": {
+   "http": 404,
+   "verdict": "dead"
   },
   "lever": {
    "http": 404,
    "verdict": "dead"
   },
-  "ashby": {
+  "workable": {
    "http": 404,
    "verdict": "dead"
   },
-  "greenhouse": {
+  "breezy": {
    "http": 404,
    "verdict": "dead"
   }
  },
  "by": {
-  "teamtailor:live": 741,
-  "teamtailor:error": 11,
-  "teamtailor:dead": 285,
-  "bamboohr:live": 3447,
-  "bamboohr:error": 5253,
-  "bamboohr:blocked_by_robots": 3,
-  "bamboohr:dead": 1,
-  "recruitee:live": 1688,
-  "recruitee:error": 184,
-  "recruitee:dead": 824,
-  "recruitee:blocked_by_robots": 1,
-  "breezy:live": 4593,
-  "breezy:error": 9,
-  "breezy:blocked_by_robots": 5,
-  "breezy:dead": 3711,
-  "workable:live": 1923,
-  "workable:dead": 126,
-  "workable:error": 53,
-  "workday:live": 1232,
-  "workday:error": 65,
-  "smartrecruiters:blocked_by_robots": 3257,
-  "personio:live": 4229,
-  "personio:blocked_by_robots": 4927,
-  "personio:dead": 685,
-  "lever:live": 1543,
-  "lever:dead": 2496,
-  "ashby:live": 3433,
-  "ashby:dead": 2661,
-  "greenhouse:live": 4621,
-  "greenhouse:dead": 2840,
-  "greenhouse:error": 1
+  "bamboohr:live": 3400,
+  "bamboohr:error": 3049,
+  "personio:live": 3004,
+  "personio:blocked_by_robots": 39,
+  "personio:error": 59,
+  "personio:dead": 5,
+  "workday:live": 1224,
+  "workday:error": 76,
+  "workday:dead": 37,
+  "greenhouse:live": 4548,
+  "greenhouse:dead": 5462,
+  "ashby:live": 3579,
+  "ashby:dead": 6079,
+  "smartrecruiters:blocked_by_robots": 3250,
+  "teamtailor:live": 682,
+  "teamtailor:dead": 547,
+  "teamtailor:blocked_by_robots": 54,
+  "teamtailor:error": 3,
+  "recruitee:live": 1562,
+  "recruitee:dead": 3242,
+  "recruitee:blocked_by_robots": 6,
+  "recruitee:error": 31,
+  "lever:live": 1412,
+  "lever:dead": 3617,
+  "lever:error": 1,
+  "workable:live": 617,
+  "workable:error": 54,
+  "workable:dead": 2,
+  "breezy:live": 4453,
+  "breezy:dead": 4223,
+  "breezy:error": 2,
+  "breezy:blocked_by_robots": 2
  },
- "verified_boards": 27450,
- "verified_supported": 27450,
- "verified_with_postings": 20355,
+ "verified_boards": 24481,
+ "verified_supported": 24481,
+ "verified_with_postings": 18454,
  "verified_by_provider": {
-  "teamtailor": 741,
-  "bamboohr": 3447,
-  "recruitee": 1688,
-  "breezy": 4593,
-  "workable": 1923,
-  "workday": 1232,
-  "personio": 4229,
-  "lever": 1543,
-  "ashby": 3433,
-  "greenhouse": 4621
+  "bamboohr": 3400,
+  "personio": 3004,
+  "workday": 1224,
+  "greenhouse": 4548,
+  "ashby": 3579,
+  "teamtailor": 682,
+  "recruitee": 1562,
+  "lever": 1412,
+  "workable": 617,
+  "breezy": 4453
  },
  "verified_by_source": {
-  "prior": 8821,
-  "wayback": 16393,
-  "hn": 3,
-  "domains": 2,
-  "directory": 2172,
-  "workday-robots": 2,
-  "wo017-candidates": 57
+  "directory": 24143,
+  "domains": 22,
+  "workday-robots": 5,
+  "hn": 8,
+  "wayback": 301,
+  "wo017-candidates": 2
  },
  "probed_by_source": {
-  "prior": 8822,
-  "wayback": 34529,
-  "domains": 8740,
-  "hn": 212,
-  "directory": 2473,
-  "workday-robots": 9,
-  "wo017-candidates": 63
+  "directory": 25379,
+  "hn": 1137,
+  "wayback": 7358,
+  "domains": 20346,
+  "workday-robots": 12,
+  "wo017-candidates": 89
  },
  "conditional": {
   "greenhouse": {
-   "live": 4621,
-   "etag": 4621,
+   "live": 4548,
+   "etag": 4548,
    "last_modified": 0
   },
   "lever": {
-   "live": 1543,
-   "etag": 1543,
+   "live": 1412,
+   "etag": 1412,
    "last_modified": 0
   },
   "ashby": {
-   "live": 3433,
-   "etag": 3433,
+   "live": 3579,
+   "etag": 3579,
    "last_modified": 0
   },
   "smartrecruiters": {
@@ -496,37 +494,37 @@
    "last_modified": 0
   },
   "workable": {
-   "live": 1923,
+   "live": 617,
    "etag": 0,
    "last_modified": 1
   },
   "recruitee": {
-   "live": 1688,
+   "live": 1562,
    "etag": 0,
    "last_modified": 0
   },
   "bamboohr": {
-   "live": 3447,
+   "live": 3400,
    "etag": 0,
    "last_modified": 0
   },
   "teamtailor": {
-   "live": 741,
-   "etag": 741,
-   "last_modified": 741
+   "live": 682,
+   "etag": 682,
+   "last_modified": 682
   },
   "breezy": {
-   "live": 4593,
-   "etag": 4593,
+   "live": 4453,
+   "etag": 4453,
    "last_modified": 0
   },
   "personio": {
-   "live": 4229,
-   "etag": 4229,
+   "live": 3004,
+   "etag": 3004,
    "last_modified": 0
   },
   "workday": {
-   "live": 1232,
+   "live": 1224,
    "etag": 0,
    "last_modified": 0
   }

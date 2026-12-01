@@ -1,0 +1,62 @@
+{
+ "boards.greenhouse.io/": {
+  "key": "eJzLzNdJL0pNzcvILy1O1UnKTyxKKdbUTy3IT85ITizILEnMUTAyMDI0MAFBIG0OAMAoEAE",
+  "done": false,
+  "limit": 250
+ },
+ "job-boards.greenhouse.io/": {
+  "key": "eJzLzNdJL0pNzcvILy1O1cnKT9JNyk8sSinW1E_OSCwqSUpNLMnMS1YwMjAyMbAwNDW0MDIzMAMACusRdg",
+  "done": false,
+  "limit": 250
+ },
+ "jobs.lever.co/": {
+  "key": "eJxLztfJSS1LLdLJyk8q1tRPyilNTcosSknOycxNLElVMDIwMjIwNzAzMDA1MDUHAG_LDls",
+  "done": false,
+  "limit": 250
+ },
+ "jobs.ashbyhq.com/": {
+  "key": "eJxLzs_VSSzOSKrMKNTJyk8q1tQvSSwAouLUvJQYBSMDIzMDIyMLQzMDA0MjAGJ-Df4",
+  "done": true,
+  "limit": 1250
+ },
+ "apply.workable.com/": {
+  "key": "eJxLzs_VKc8vyk5MyknVSSwoyKnU1C9LLcosKUpNVTAyMDI2MDIwNTIwMTGyBABU3Q22",
+  "done": true,
+  "limit": 1250
+ },
+ "recruitee.com": {
+  "key": "eJxLzs_VKUpNLirNLElN1UksKNDUT84ozcvWNSuqNClJK8vTyypWMDIwMjMwMTQzNDIyNzYDANiTEEc",
+  "done": false,
+  "limit": 250
+ },
+ "bamboohr.com": {
+  "key": "eJxLzs_VSUrMTcrPzyjSMUpLzkzNyS9K19RPSyzLTM7P0wMSCkYGRkaGBoaGhqYGhsZGAMPID9s",
+  "done": false,
+  "limit": 250
+ },
+ "teamtailor.com": {
+  "key": "eJxLzs_VKUlNzC1JzMzJL9JJSs1LTUut0NQvyk_KLynWK6koUTAyMDIxMDW0NDA1sDA2AwDBJBAT",
+  "done": false,
+  "limit": 312
+ },
+ "breezy.hr": {
+  "key": "eJzLKNJJKkpNrarUSUksKklMK8pMTtTUVzAyMDI2MDQyNTQwNDE2BgDyIAsI",
+  "done": false,
+  "limit": 250
+ },
+ "jobs.personio.de": {
+  "key": "eJxLSdUpSC0qzs_LzNfJyk8q1klJSUxOTEnNrdTUTyzJz9WryM1RMDIwMjUwNzIxMDcAAgDd4hBs",
+  "done": false,
+  "limit": 625
+ },
+ "jobs.personio.com": {
+  "key": "eJxLzs_VKUgtKs7Py8zXycpPKtYpLskvqixJzcnJzEtPzs8tSMyr1NRPSyzLTM7P0wMSCkYGRqaGRkYGBhbGRkbmADepFpM",
+  "done": false,
+  "limit": 312
+ },
+ "myworkdayjobs.com": {
+  "key": null,
+  "done": false,
+  "limit": 250
+ }
+}

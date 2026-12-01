@@ -225,7 +225,9 @@ export function floorReply(o: FloorIn): string | null {
 // Code's own records only; null when nothing changes.
 // (only a sentence that points at a list as such, "which of these", "these roles", "the … above"; a pronoun alone, "They're hiring
 // through agencies", is kept content and never taken out here)
-const LIST_POINTER = /(?<![\p{L}])which\s+of\s+(?:these|those)(?![\p{L}])|(?<![\p{L}])which\s+(?:role|option|one|path|job|title|route)s?\s+(?:sounds?|looks?|seems?|fits?|interests?|appeals?|feels?)(?![\p{L}])|^\W*(?:these|those)\s+(?:roles?|options?|jobs?|ones|titles?|paths?|routes?)(?![\p{L}])|(?<![\p{L}])the\s+(?:[\p{L}-]+\s+){0,3}?above(?![\p{L}])/iu;
+// (R14, S3 sitting on 2f938b2cf, H034: the repair wrote "… commonly start in roles like these" after the list it pointed at was
+// dropped; "roles/jobs/options like these" points back at a list as "which of these" does)
+const LIST_POINTER = /(?<![\p{L}])(?:roles?|jobs?|options?|titles?|paths?|ones|positions?)\s+(?:like|such\s+as)\s+(?:these|those)(?![\p{L}])|(?<![\p{L}])which\s+of\s+(?:these|those)(?![\p{L}])|(?<![\p{L}])which\s+(?:role|option|one|path|job|title|route)s?\s+(?:sounds?|looks?|seems?|fits?|interests?|appeals?|feels?)(?![\p{L}])|^\W*(?:these|those)\s+(?:roles?|options?|jobs?|ones|titles?|paths?|routes?)(?![\p{L}])|(?<![\p{L}])the\s+(?:[\p{L}-]+\s+){0,3}?above(?![\p{L}])/iu;
 const QUOTED_REPORT = /(?<![\p{L}])search(?:ed|es)?(?![\p{L}])[^.!?]{0,40}["“][^"”]{1,80}["”][^.!?]{0,40}(?<![\p{L}])(?:returned|found|came\s+back|turned\s+up|gave|brought\s+up)(?![\p{L}])/iu;
 // (a search report that carries another clause after it: ", so …", ", and …", "; …", " but …", " because …")
 const REPORT_RIDER = /(?:returned|found|came\s+back|turned\s+up|gave|brought\s+up)[^.!?]*?(?:,\s*(?:so|and|but|because|which|since)\b|;|\s(?:but|because|so)\s)/iu;
@@ -250,6 +252,9 @@ function amendKept(o: FloorIn, ps: Piece[]): string | null {
   text = text.split("\n").map((l) => l.replace(/[ \t]{2,}/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
   const routes = backed ? routesLine(o.routes) : null;
   if (routes && !/commonly start as/i.test(text)) text = [text, routes].filter(Boolean).join("\n\n");
+  // (re-review of #949, R-B2: when code's routes line names the roles, the reply ends with one next step; code's own offer goes
+  // last when nothing kept asks or offers one)
+  if (routes && !OFFER_OR_QUESTION.test(text) && o.nextStep) text = [text, o.nextStep].join("\n\n");
   return text;
 }
 // D-101 amendment (architect, 2026-11-23, S3 r12g, dev H035): on an empty-search turn whose kept text is only questions and offers (an offer
@@ -257,7 +262,7 @@ function amendKept(o: FloorIn, ps: Piece[]): string | null {
 // the routes line only when the kept text has no question or offer of its own; never twice. Code's "couldn't verify" fallback never
 // follows a kept question: it goes when one stands. Null when nothing changes.
 const OFFER = /\b(?:want me to|(?:would you|you['’]?d|do you)\s+like me to|shall i|should i|i can|i could|i'll|i will|you can (?:ask|say|text|tell|send|name|reply)|say ["“]|reply ["“]|text ["“]|tell me)\b/i;
-const OFFER_OR_QUESTION = /\?|\b(?:want me to|(?:would you|you['’]?d|do you)\s+like me to|shall i|should i|i can|i could|i'll|i will|you can (?:ask|say|text|tell|send|name|reply)|say ["“]|reply ["“]|text ["“]|tell me)\b/i;
+const OFFER_OR_QUESTION = /\?|\b(?:happy to|glad to|let me know|just say|want me to|(?:would you|you['’]?d|do you)\s+like me to|shall i|should i|i can|i could|i'll|i will|you can (?:ask|say|text|tell|send|name|reply)|say ["“]|reply ["“]|text ["“]|tell me)\b/i;
 function searchedFirst(o: FloorIn, ps: Piece[]): string | null {
   const p = searchedParams(o.emptyQuery!, o.message);
   const words = p.role.split(/\s+/).filter(Boolean).map(stem);

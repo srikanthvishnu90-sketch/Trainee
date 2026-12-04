@@ -9,10 +9,11 @@ What broke, why, and the rule it produced. Newest first. Eval-case root causes i
 - **Fix:** they are versioned now in `scripts/release/`, with skills in `.claude/skills/` that name them.
 - **Rule:** any script used twice for a release or a review goes into the repo the same day.
 
-## 2026-12-04: the slop benchmark was not deterministic
-- **What:** two runs of `slop.ts` on the same commit scored MA14's clean run 10 and 2.5 (122 preparations racing).
-- **Fix:** the regression gate leaves MA14 out of the slop metrics (MA14 stays gated by the mass-apply runner, which
-  was stable). With that, two runs gave identical numbers.
+## 2026-12-04: MA14 (122-posting scale scenario) is not deterministic
+- **What:** the slop harness scored MA14's clean run 10 and then 2.5 on the same commit; later the mass-apply runner
+  did the same (10, 10, then 2.5 on a slower run). Every other scenario matched exactly across runs.
+- **Fix:** MA14 is reported but not gated in either runner (`scripts/evals/score.py` UNSTABLE). With that, every pair of
+  runs on the same code gives identical gated numbers.
 - **Rule:** before gating on an eval, run it twice on the same commit; only identical numbers can be a hard gate.
 
 ## 2026-11-30: production database saturated by job ingest; release 13c smoke failed and rolled back

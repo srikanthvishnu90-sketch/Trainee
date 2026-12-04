@@ -16,9 +16,9 @@ DECISIONS.md.
   postings and pg_cron history, or a bigger compute size (a cost), is the owner's call.
 
 ## Parked engineering work
-- **Slop harness MA14 is timing-dependent:** the same commit scored MA14's clean run 10 and 2.5 (2026-12-04), so the
-  regression gate leaves MA14 out of the slop metrics (`scripts/evals/score.py` SLOP_UNSTABLE). The mass-apply runner
-  still gates MA14. Fix: make the slop harness wait for all 122 preparations before scoring, then remove the exclusion.
+- **MA14 is timing-dependent in both eval runners** (10 or 2.5 on the same code), so it is reported, not gated
+  (`scripts/evals/score.py` UNSTABLE). Fix: make the harness wait for all 122 preparations before scoring, then remove
+  the exclusion.
 - **Messy texting on trunk:** the $0 gate's baseline is 26/75 slop variants acting like the clean phrasing and 14/54
   tricky list asks right. #901 measured 51/80 and 54/54 on its branch, but it is not merged.
 - **Ingest write path:** batch the writes and stop updating `last_seen_at` on unchanged postings.

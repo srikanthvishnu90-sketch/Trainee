@@ -15,14 +15,21 @@ Metrics (all from deterministic runs: the fake brain plays the model, so the sam
 """
 import json, math, sys
 
-SLOP_UNSTABLE = {"MA14"}
+# MA14 (SCALE, 122 postings) is timing-dependent in BOTH runners: the same code scored it 10, 10 and then 2.5 (mass-apply
+# runner, 2026-12-04, slower machine) and 10 then 2.5 (slop harness). Until its harness waits for all 122 preparations,
+# it is reported but never gated (docs/memory/open-questions.md).
+UNSTABLE = {"MA14"}
+SLOP_UNSTABLE = UNSTABLE
 TOL = 0.05  # floats are rounded to one decimal in the runner; anything inside this is not a change
 
 def collect(ma_path, slop_path, out_path):
     ma = json.load(open(ma_path)); sl = json.load(open(slop_path))
     must_p = must_t = 0
     per = {}
+    reported = {}
     for r in ma["results"]:
+        if r["id"] in UNSTABLE:
+            reported[r["id"]] = r["score"]; continue
         per[r["id"]] = r["score"]
         p, t = (int(x) for x in str(r["must"]).split("/"))
         must_p += p; must_t += t
@@ -35,7 +42,8 @@ def collect(ma_path, slop_path, out_path):
     rv_runs = [r for x in sl.get("reviewer", []) for r in x["runs"]]
     s = {
         "commit": ma.get("commit"), "run_at": ma.get("run_at"),
-        "ma_mean": round(ma["mean"], 2), "ma_scores": per, "ma_must_passed": must_p, "ma_must_total": must_t,
+        "ma_mean": round(sum(per.values()) / len(per), 2) if per else None, "ma_scores": per, "ma_unstable": reported,
+        "ma_must_passed": must_p, "ma_must_total": must_t,
         "slop_same_action": sum(x["same"] for x in res), "slop_one_question": sum(x["oneQ"] for x in res),
         "slop_variants": sum(x["n"] for x in res),
         "slop_rv_right": sum(1 for r in rv_runs if r["right"]), "slop_rv_total": len(rv_runs),

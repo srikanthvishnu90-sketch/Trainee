@@ -1,8 +1,8 @@
 {
  "commit": "ad87ec3a97bfd7ebdb3cb9bb9339de0c3375d94f",
- "ma_mean": 8.87,
- "ma_must_passed": 113,
- "ma_must_total": 125,
+ "ma_mean": 8.79,
+ "ma_must_passed": 105,
+ "ma_must_total": 117,
  "ma_scores": {
   "MA01": 3.8,
   "MA02": 10,
@@ -17,8 +17,10 @@
   "MA11": 4,
   "MA12": 10,
   "MA13": 8,
-  "MA14": 10,
   "MA15": 10
+ },
+ "ma_unstable": {
+  "MA14": 10
  },
  "run_at": "2026-12-04T19:02:38.731Z",
  "slop_clean": 8.77,

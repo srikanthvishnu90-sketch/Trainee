@@ -1,0 +1,32 @@
+name: eval flake detection
+# Nightly on trunk: the $0 eval twice on the same commit; any scenario whose result changes between the runs is flaky
+# and fails this job (scripts/evals/flake.sh). Flaky scenarios are reported, then fixed or marked unstable in score.py.
+on:
+  schedule:
+    - cron: "43 7 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  flake:
+    name: eval twice, same commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: trunk }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22.23.3" }
+      - uses: denoland/setup-deno@v2
+        with: { deno-version: "v2.9.6" }
+      - name: Run twice and compare
+        env:
+          PGBIN: /usr/lib/postgresql/16/bin
+          TMPDIR_REGRESS: /tmp/fl
+        run: |
+          set -o pipefail
+          PATH=/usr/lib/postgresql/16/bin:$PATH bash scripts/evals/flake.sh 2>&1 | tee "$RUNNER_TEMP/flake.log"
+      - name: Summary
+        if: always()
+        run: |
+          { echo "## Eval flake check"; echo; echo '```'; tail -30 "$RUNNER_TEMP/flake.log" 2>/dev/null || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

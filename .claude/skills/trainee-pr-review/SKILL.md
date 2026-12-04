@@ -5,6 +5,17 @@ description: Brief and run an independent adversarial review of a Trainee PR, en
 
 # Independent PR review
 
+## Rulings before rounds (write the bar into the FIRST brief)
+#925, #940 and #949 took 15, 12 and 11 commits because the acceptance bar arrived one round at a time. Before the first
+review, the architect writes these in the work order and in the builder's brief, not after a NOT FIT:
+- The outcome classes and which inputs land in each (refuse / ask one question / proceed), with 10+ example inputs per
+  class, including the honest look-alikes that must NOT be caught.
+- The structural rule when a detector is involved (what counts, scoped to which clause), never a growing word list.
+- What a reply may claim and from which source (D-007, D-024), and which existing tests pin wording.
+- The size budget and the split plan if it will exceed 800 lines.
+A reviewer finding that the bar did not cover becomes a ruling recorded in the work order the same day, so the next
+round and the next PR start from it.
+
 ## The brief (give the reviewer all of this; it knows nothing else)
 - PR number, branch, the exact 40-hex head SHA, base, and what the PR claims to fix.
 - The rulings it implements (quote them) and the earlier blockers it must have fixed.

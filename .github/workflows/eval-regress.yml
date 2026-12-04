@@ -1,0 +1,61 @@
+name: eval regression gate
+
+# The $0 product eval on every pull request that can change behaviour, and on every push to trunk. It runs the 15
+# mass-apply conversation scenarios and their texting-slop variants through the real handler with the fake brain (no
+# model calls, no secrets), and fails when any metric is below evals/baselines/regress-baseline.json
+# (scripts/evals/regress.sh, scripts/evals/score.py). A reviewed improvement raises the baseline in the same PR with
+# `bash scripts/evals/regress.sh --update-baseline`.
+
+on:
+  pull_request:
+    paths:
+      - "supabase/functions/**"
+      - "packages/**"
+      - "evals/career/mass-apply-conversations/**"
+      - "evals/career/e2e/**"
+      - "evals/career/tasks/**"
+      - "evals/baselines/**"
+      - "scripts/evals/**"
+      - ".github/workflows/eval-regress.yml"
+  push:
+    branches: [trunk]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval-regress-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  regress:
+    name: eval regression (mass apply + slop, $0)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22.23.3" }
+      - uses: denoland/setup-deno@v2
+        with: { deno-version: "v2.9.6" }
+      - name: Run the eval and compare with the baseline
+        env:
+          PGBIN: /usr/lib/postgresql/16/bin
+          TMPDIR_REGRESS: /tmp/rg
+        run: |
+          set -o pipefail
+          PATH=/usr/lib/postgresql/16/bin:$PATH bash scripts/evals/regress.sh 2>&1 | tee "$RUNNER_TEMP/regress.log"
+      - name: Scores in the job summary
+        if: always()
+        run: |
+          { echo "## Eval regression gate"; echo; echo '```'; tail -40 "$RUNNER_TEMP/regress.log" 2>/dev/null || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-regress-${{ github.sha }}
+          path: |
+            evals/career/mass-apply-conversations/results/regress-*
+            evals/career/mass-apply-conversations/results/slop-regress-*
+            evals/baselines/regress-history.jsonl
+          if-no-files-found: ignore

@@ -79,6 +79,7 @@ shared_tests=(
   tests/extension-package.test.cjs
   tests/extension-package-agent.test.cjs
   tests/edge-runtime-globals.test.cjs
+  tests/workflow-tools.test.cjs
 )
 # Architect ruling: historical external-file evidence stays archived, not
 # edited or deleted. Every other career test remains in the automatic selection.

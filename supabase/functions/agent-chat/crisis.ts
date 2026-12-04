@@ -7,6 +7,7 @@
 // career_staged.ts keeps every such turn off the brain, and the handler answers it with this reply when the router did
 // not. No new prose here: the reply is the core's text.
 import { CareerIntel, CareerSafety } from "../_shared/router_core.career.js";
+import { crisisRoutes } from "../_shared/career_ask_shape.ts";
 
 // Typographic apostrophes as typed on phones ("don’t") read as the plain one the screens expect.
 const plain = (s: string) => String(s ?? "").replace(/[‘’ʼ]/g, "'");
@@ -22,6 +23,14 @@ export function crisisReply(message: string): string | null {
     const d = (CareerSafety as any)?.distressResponse?.({ text, profileFacts: [] });
     if (d && d.crisis === true && typeof d.text === "string") return d.text;
   } catch { /* neither screen could read it: not a crisis by code's rule */ }
+  // #930 review (2): words about not wanting to be here that the screens miss (career_ask_shape.ts crisisRoutes) get this same
+  // crisis turn, never a fall-through; hard days stay advice (R8). The reply is still the core's own crisis text, read from its screen for a crisis it knows.
+  if (crisisRoutes(text)) {
+    try {
+      const d = (CareerSafety as any)?.distressResponse?.({ text: "I don't want to live anymore", profileFacts: [] });
+      if (d && d.crisis === true && typeof d.text === "string") return d.text;
+    } catch { /* the screen could not answer: not this turn's */ }
+  }
   return null;
 }
 

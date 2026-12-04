@@ -18,7 +18,8 @@ DECISIONS.md.
 ## Parked engineering work
 - **MA14 is timing-dependent in both eval runners** (10 or 2.5 on the same code), so it is reported, not gated
   (`scripts/evals/score.py` UNSTABLE). Fix: make the harness wait for all 122 preparations before scoring, then remove
-  the exclusion.
+  the exclusion. The slop "same action" count also moved 26 to 27 once under load (scenario not yet identified):
+  rerun the slop harness twice on a quiet machine to find which scenario moves.
 - **Messy texting on trunk:** the $0 gate's baseline is 26/75 slop variants acting like the clean phrasing and 14/54
   tricky list asks right. #901 measured 51/80 and 54/54 on its branch, but it is not merged.
 - **Ingest write path:** batch the writes and stop updating `last_seen_at` on unchanged postings.

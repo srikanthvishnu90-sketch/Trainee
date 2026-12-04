@@ -35,7 +35,8 @@ and a team of Claude agents as builders and reviewers. Every number below was pr
   gated numbers because it is timing-dependent). The current baseline on trunk:
   mass-apply 8.79/10 over the 14 gated scenarios (MUST checks 105/117; MA14 is reported, not gated, because it is
   timing-dependent); slop variants that act like the clean phrasing 26/75; at most one question
-  75/75; the reviewer's tricky list inputs queued right 14/54. Two runs on the same commit gave identical numbers.
+  75/75; the reviewer's tricky list inputs queued right 14/54. On the same commit, two runs gave identical numbers; a third, under load, moved MA14
+  (now reported, not gated) and one slop count by one.
   [`bash scripts/evals/regress.sh`] A PR that lowers any number fails CI (`.github/workflows/eval-regress.yml`).
 - **Improve loop:** `scripts/evals/improve-loop.sh` runs the eval, summarizes failing checks, asks Claude for one
   product-code fix, reruns, and keeps the change only if nothing drops and something improves. Kept changes go to review.

@@ -11,10 +11,12 @@ What broke, why, and the rule it produced. Newest first. Eval-case root causes i
 
 ## 2026-12-04: MA14 (122-posting scale scenario) is not deterministic
 - **What:** the slop harness scored MA14's clean run 10 and then 2.5 on the same commit; later the mass-apply runner
-  did the same (10, 10, then 2.5 on a slower run). Every other scenario matched exactly across runs.
-- **Fix:** MA14 is reported but not gated in either runner (`scripts/evals/score.py` UNSTABLE). With that, every pair of
-  runs on the same code gives identical gated numbers.
-- **Rule:** before gating on an eval, run it twice on the same commit; only identical numbers can be a hard gate.
+  did the same (10, 10, then 2.5 on a slower run). Every other mass-apply scenario matched exactly across three runs.
+  The slop "same action" count also read 26, 26 and then 27 on the same code, under load.
+- **Fix:** MA14 is reported but not gated in either runner (`scripts/evals/score.py` UNSTABLE). The baseline keeps the
+  lower slop count (26), so the drift seen so far cannot fail a PR. A downward drift on a slow CI runner still could.
+- **Rule:** before gating on an eval, run it at least twice on the same commit, once under load; only numbers that
+  repeat can be a hard gate.
 
 ## 2026-11-30: production database saturated by job ingest; release 13c smoke failed and rolled back
 - **What:** release 13c deployed, then smoke failed: the newest `career_proactive_runs` row was an error. The workflow

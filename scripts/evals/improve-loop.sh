@@ -14,8 +14,8 @@ export PGBIN="${PGBIN:-$(dirname "$(command -v postgres 2>/dev/null || echo /opt
 STAMP=$(date -u +%Y%m%d%H%M%S); BR="ag/improve-$STAMP"; WT="$(mktemp -d /tmp/imp.XXXXXX)"
 git worktree add -q -b "$BR" "$WT" HEAD || exit 1
 cd "$WT"
-claude_call() {  # prompt on stdin -> text on stdout; subscription billing only (keys stripped, D-089)
-  env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN claude -p --model "$MODEL" --output-format stream-json --verbose --tools "" --strict-mcp-config \
+claude_call() {  # prompt on stdin -> text on stdout; read-only tools in this worktree; subscription billing only (keys stripped, D-089)
+  env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN claude -p --model "$MODEL" --output-format stream-json --verbose --tools "Read,Grep,Glob" --strict-mcp-config \
     | python3 -c '
 import json,sys
 src=None; out=""

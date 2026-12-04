@@ -31,10 +31,12 @@ and a team of Claude agents as builders and reviewers. Every number below was pr
   pass must score at least 37/38. The first sitting recorded for a code version decides; it cannot be re-rolled.
   **13 sittings recorded; 3 met the bar.** [`python3 scripts/metrics/shipping-log.py`]
 - **Per-PR regression gate ($0, deterministic, in CI):** 15 mass-apply conversation scenarios plus 80 texting-slop
-  variants run through the real handler with a scripted model (75 variants are gated: MA14's are left out because that
-  one scenario is timing-dependent inside the slop harness). The current baseline on trunk:
-  mass-apply 8.87/10 (MUST checks 113/125); slop variants that act like the clean phrasing 26/75; at most one question
-  75/75; the reviewer's tricky list inputs queued right 14/54. Two runs on the same commit gave identical numbers.
+  variants run through the real handler with a scripted model (75 variants are gated: MA14 is left out of both runners'
+  gated numbers because it is timing-dependent). The current baseline on trunk:
+  mass-apply 8.79/10 over the 14 gated scenarios (MUST checks 105/117; MA14 is reported, not gated, because it is
+  timing-dependent); slop variants that act like the clean phrasing 26/75; at most one question
+  75/75; the reviewer's tricky list inputs queued right 14/54. On the same commit, two runs gave identical numbers; a third, under load, moved MA14
+  (now reported, not gated) and one slop count by one.
   [`bash scripts/evals/regress.sh`] A PR that lowers any number fails CI (`.github/workflows/eval-regress.yml`).
 - **Improve loop:** `scripts/evals/improve-loop.sh` runs the eval, summarizes failing checks, asks Claude for one
   product-code fix, reruns, and keeps the change only if nothing drops and something improves. Kept changes go to review.

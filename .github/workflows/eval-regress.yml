@@ -43,6 +43,7 @@ jobs:
         env:
           PGBIN: /usr/lib/postgresql/16/bin
           TMPDIR_REGRESS: /tmp/rg
+          RECORD: "1"
         run: |
           set -o pipefail
           PATH=/usr/lib/postgresql/16/bin:$PATH bash scripts/evals/regress.sh 2>&1 | tee "$RUNNER_TEMP/regress.log"

@@ -31,7 +31,8 @@ and a team of Claude agents as builders and reviewers. Every number below was pr
   pass must score at least 37/38. The first sitting recorded for a code version decides; it cannot be re-rolled.
   **13 sittings recorded; 3 met the bar.** [`python3 scripts/metrics/shipping-log.py`]
 - **Per-PR regression gate ($0, deterministic, in CI):** 15 mass-apply conversation scenarios plus 80 texting-slop
-  variants run through the real handler with a scripted model. The current baseline on trunk:
+  variants run through the real handler with a scripted model (75 variants are gated: MA14's are left out because that
+  one scenario is timing-dependent inside the slop harness). The current baseline on trunk:
   mass-apply 8.87/10 (MUST checks 113/125); slop variants that act like the clean phrasing 26/75; at most one question
   75/75; the reviewer's tricky list inputs queued right 14/54. Two runs on the same commit gave identical numbers.
   [`bash scripts/evals/regress.sh`] A PR that lowers any number fails CI (`.github/workflows/eval-regress.yml`).
@@ -39,7 +40,8 @@ and a team of Claude agents as builders and reviewers. Every number below was pr
   product-code fix, reruns, and keeps the change only if nothing drops and something improves. Kept changes go to review.
 - **Independent review on every merge:** 478 approval lines in `docs/architect/approvals.txt`, 338 of them independent
   reviews pinned to the exact commit reviewed. [`grep -cE '^[0-9]+ [0-9a-f]{40} ' docs/architect/approvals.txt`]
-- **Tests:** 1,826 test files, 764 of them architect acceptance tests. [`find tests -name '*.test.*' | wc -l`]
+- **Tests:** 1,826 test files; 764 architect acceptance test files at the top level of `tests/architect/` (836 including
+  its subfolders). [`find tests -name '*.test.*' | wc -l`; `ls tests/architect/*.test.ts | wc -l`]
 
 ## 5. Shipping cadence (from git, `docs/metrics/shipping-log.md`)
 | ISO week | product PRs merged | releases | production deploy runs (succeeded) |

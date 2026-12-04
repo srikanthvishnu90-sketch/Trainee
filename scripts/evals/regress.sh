@@ -29,7 +29,10 @@ if [ -z "${SKIP_RUN:-}" ]; then
 fi
 mkdir -p evals/baselines
 python3 scripts/evals/score.py collect "$MA" "$SLOP" "$T/scores.json"
-python3 -c "import json;d=json.load(open('$T/scores.json'));print(json.dumps(d,sort_keys=True))" >> "$HIST"
+# History is recorded only when asked (RECORD=1, as CI does) or when the baseline moves, so a local run leaves no diff.
+if [ -n "${RECORD:-}" ] || [ "${1:-}" = "--update-baseline" ]; then
+  python3 -c "import json;d=json.load(open('$T/scores.json'));print(json.dumps(d,sort_keys=True))" >> "$HIST"
+fi
 if [ "${1:-}" = "--update-baseline" ]; then
   cp "$T/scores.json" "$BASE"; echo "baseline written: $BASE"; exit 0
 fi

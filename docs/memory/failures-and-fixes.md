@@ -22,8 +22,11 @@ What broke, why, and the rule it produced. Newest first. Eval-case root causes i
   unrelated reads timed out ("read open questions: canceling statement due to statement timeout"), and new database
   logins timed out too. The proactive job had been failing intermittently since about 19:21 UTC, on 12c, before the
   release.
-- **Fix:** the owner chose to pause the ingest jobs (jobids 5 to 36) and redeploy. The redeploy went live but smoke
-  then failed on the paused ingest schedule itself.
+- **Fix attempted:** the owner chose to pause the ingest jobs (jobids 5 to 36) and redeploy. The redeploy failed smoke
+  on the paused ingest schedule itself and rolled back to 12c again. 13c is not live (architecture.md).
+- **Reporting mistake:** the architect told the owner 13c was live after the second attempt, having read "STEP 4/6
+  deploy: OK" and "nothing was rolled back" (the go-live script's own line) but not the workflow's rollback step after
+  it. Rule: a deploy is live only when the workflow run concludes success; read the run's conclusion, not a step.
 - **Rule:** before a deploy, check that the live schedules are healthy (`career_proactive_runs`, `cron.job_run_details`);
   a smoke failure that predates the candidate is an incident, not a release defect. Open: the ingest write path needs
   batching and must stop re-touching unchanged postings.
@@ -44,7 +47,7 @@ What broke, why, and the rule it produced. Newest first. Eval-case root causes i
   before cutting a release.
 
 ## 2026-11-30: detector PRs looped through review (regex arms races)
-- **What:** #940 went through 7 review rounds, #925 through 4 and #949 through 9. Each fix closed listed phrasings and
+- **What:** #940, #925 and #949 needed 12, 15 and 11 commits to pass review (`gh pr view <n> --json commits`). Each fix closed listed phrasings and
   opened new ones, or newly blocked honest text.
 - **Fix:** structural rulings (judge per clause; negation scoped to its own clause; any later non-question cancels a
   credit; exact question shapes) plus a fixed acceptance bar: no regression against trunk, agreed blockers fixed, no

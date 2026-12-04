@@ -4,6 +4,9 @@ Who decides is in brackets. Remove an item when it is answered, and record the a
 DECISIONS.md.
 
 ## Waiting on the owner
+- **Production is on 12c, not 13c.** [owner] Release 13c's deploy rolled back twice (once on a database timeout,
+  once on the paused ingest schedule). Getting 13c or a later release live needs smoke to pass, which needs ingest
+  running (or a ruling on the smoke's ingest check) and a database that is not saturated.
 - **Resume job ingest?** [owner] All 32 ingest cron jobs (jobids 5 to 36) are paused since 2026-11-30. While paused, no
   new postings arrive and the deploy smoke fails on the ingest schedule. Resuming risks the database overload again
   until the ingest write path is fixed. Options: resume now; resume at a slower interval; keep paused until the fix.

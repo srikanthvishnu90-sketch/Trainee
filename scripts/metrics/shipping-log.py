@@ -100,7 +100,7 @@ def main():
              f"{' and gh' if a.gh else ''}.\n")
     o.append("## Weekly throughput\n")
     hdr = "| ISO week | product PRs merged | review (ledger) PRs | raw lines + | raw lines − | releases | direct-to-release PRs | "
-    hdr += "deploy runs (ok) |" if a.gh else ""
+    hdr = hdr.rstrip() + (" deploy runs (ok) |" if a.gh else "")
     o.append(hdr); o.append("|---|---|---|---|---|---|---|" + ("---|" if a.gh else ""))
     for w in sorted(rows):
         r = rows[w]

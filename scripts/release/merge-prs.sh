@@ -14,6 +14,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 MERGED=()
 for ph in "$@"; do
   PR=${ph%%:*}; HEAD=${ph#*:}
+  for i in $(seq 1 30); do gh pr checks "$PR" -R "$REPO" 2>&1 | grep -qi "no checks reported" || break; sleep 10; done
   while :; do
     out=$(gh pr checks "$PR" -R "$REPO" 2>&1)
     p=$(echo "$out" | awk -F'\t' '$2=="pending"' | wc -l); f=$(echo "$out" | awk -F'\t' '$2=="fail"' | wc -l)

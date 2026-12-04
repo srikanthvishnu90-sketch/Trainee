@@ -21,7 +21,7 @@ The full design is `docs/architect/ARCHITECTURE.md`. Its sections: 1 What we are
    go-live: preflight, migrations (in file order), secrets, deploy, schedules, smoke.
 5. A failed smoke rolls the functions back to the last good SHA automatically. Migrations are not rolled back.
 
-## Live infrastructure facts (measured 2026-11-30)
+## Live infrastructure facts (measured 2026-11-30 with `supabase db query --linked`: pg_stat_user_tables, pg_settings, pg_stat_statements)
 - Supabase project `mrwngntwmnaqrqhupvlt`. `career_postings`: about 1.25 million rows, 5.2 GB. `job_run_details`
   (pg_cron history): about 790 MB. `max_connections` 60.
 - pg_cron: `trainee-career-ingest` (jobid 5) plus 31 ingest lanes (jobids 6 to 36), every 5 minutes, staggered;
@@ -30,5 +30,9 @@ The full design is `docs/architect/ARCHITECTURE.md`. Its sections: 1 What we are
   Under that load, the proactive job's reads time out. See failures-and-fixes.md, 2026-11-30.
 
 ## Production state (2026-12-04)
-- `release/production` is at `7f16bfd69`, release 13c (release 13b's code plus the D-111 deploy-check rule).
-- Its deploy run (46506271455) deployed the code but failed smoke on the paused ingest schedule; see open-questions.md.
+- **Live functions: release 12c (`b862a7d7d`)**, the last successful deploy run (46227068209, 2026-11-29).
+- `release/production` points at `7f16bfd69` (release 13c: 13b's code plus the D-111 deploy-check rule), but 13c is
+  NOT live. Both attempts of its deploy run 46506271455 deployed, failed smoke, and rolled the functions back to 12c:
+  attempt 1 on a statement timeout reading the schedules, attempt 2 on the paused ingest schedule. The migration attempt 1
+  applied (`20261129120000`, tailoring; 186 marks against 12c's 185) stays applied; 12c's code runs on that schema.
+- All 32 ingest cron jobs are paused (see open-questions.md).

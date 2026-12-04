@@ -17,7 +17,7 @@ Playwright flows also need `UPMORE_PLAYWRIGHT_PATH` (and `UPMORE_CHROMIUM_PATH` 
 - Telegram acceptance (S4 in the deploy standard): `deno test -A --no-check tests/architect/telegram-acceptance.test.ts`
 - Mass apply over Telegram: `deno test -A --no-check tests/architect/flow-mass-apply-telegram.test.ts`
 - Apply from chat / many / hosted: `tests/architect/flow-apply-from-chat.test.ts`, `flow-apply-many.test.ts`, `flow-hosted-apply.test.ts`
-- Whole journeys (50 seeded journeys, invariants after each step): `tests/architect/journeys-r2-*.test.ts`
+- Whole journeys (50 seeded journeys per slice, 8 slices in CI = 400; invariants after each step): `tests/architect/journeys-r2-*.test.ts`
 - Integrated: `tests/architect/flow-integrated.test.ts`
 
 ## Checks

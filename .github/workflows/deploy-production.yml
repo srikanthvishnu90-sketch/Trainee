@@ -33,6 +33,13 @@ jobs:
     # deploy-preflight.yml's own jobs (go-live --dry-run at this SHA, the live-shaped migration rehearsal), called here so
     # their checks exist on every SHA pushed to release/production (on trunk they run only when their paths change).
     uses: ./.github/workflows/deploy-preflight.yml
+  # Owner 2026-12-04: production must be healthy before a release lands on it (13c was rolled back twice because the
+  # database was already overloaded by ingest). Read-only (prod-health.yml, docs/launch/PROD-READONLY-ROLE.md).
+  health:
+    name: production health (read-only)
+    uses: ./.github/workflows/prod-health.yml
+    secrets:
+      PROD_RO_DATABASE_URL: ${{ secrets.PROD_RO_DATABASE_URL }}
   # S3's evidence: a reply-quality measurement of this SHA (or of a same-reply-code ancestor) and of the deployed SHA on the
   # same set. When one is missing, measure it (scripts/launch/measure-reply.sh: a measurement commit on ci/brain-eval whose
   # second parent is that SHA, brain-eval dispatched on it, five passes of the brain that SHA serves (its committed
@@ -75,9 +82,10 @@ jobs:
           done
   standard:
     name: deploy standard (S1-S4)
-    needs: [preflight, measure]
-    # Runs when the measurement failed too: S3 then says what is missing. A failed preflight still stops it.
-    if: ${{ !cancelled() && needs.preflight.result == 'success' }}
+    needs: [preflight, health, measure]
+    # Runs when the measurement failed too: S3 then says what is missing. A failed preflight or an unhealthy production
+    # still stops it.
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.health.result == 'success' }}
     runs-on: ubuntu-24.04
     # 150: S1's 90-minute wait for CI (--wait-checks 90) + S2's 30-minute ledger wait (--wait-ledger 30) + 30 for S1-S4 themselves.
     timeout-minutes: 150

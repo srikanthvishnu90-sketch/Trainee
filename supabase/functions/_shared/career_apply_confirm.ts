@@ -13,6 +13,7 @@
 // checks the window, the owner and the once-only again, so a second run over the same mail changes nothing. The columns
 // are WO-039's (email_confirmed_at, confirmation_mail_hash); the evidence line is that message's career_mail_events row,
 // filed under the application (job:<id>), which WO-039's gate reads.
+import { batchedPayloads, inBatch, QUEUE_LOOKBACK_DAYS } from "./batch_closeout.ts";
 import { lastPromptRow } from "./apply_last_word.ts";
 import { classifyMail, fromEmployer, type MailIn, roleOverlap } from "./career_mail.ts";
 
@@ -31,6 +32,8 @@ export interface QueueRow {
   id: string; company: string; title?: string | null; url?: string | null; state: string;
   submitted_at: string; // when the drive (or the send) started: career_apply_jobs.claimed_at, else created_at
   confirmation_hash?: string | null; // the message that confirmed it, if one did
+  // D-107: approved as part of a card batch; the employer's confirmation is said in that batch's update digest, not a text of its own.
+  batched?: boolean;
 }
 interface Base { hash: string; company: string; mail_kind: ConfirmKind; evidence: string; mail_at: string }
 export type ConfirmPlan =
@@ -211,8 +214,9 @@ export function supabaseConfirmStore(admin: any): ConfirmStore & AskStore {
   const must = (r: any, what: string) => { if (r.error) throw new Error(`${what}: ${r.error.message}`); return r.data; };
   return {
     async queue(u) {
-      const since = new Date(Date.now() - 45 * DAY).toISOString();
-      const rows = must(await admin.from("career_apply_jobs").select("id,job_id,company,url,state,created_at,claimed_at,confirmation_mail_hash,title:payload->>title")
+      // The same window a closed batch's confirmation update is read for (batch_closeout.ts QUEUE_LOOKBACK_DAYS).
+      const since = new Date(Date.now() - QUEUE_LOOKBACK_DAYS * DAY).toISOString();
+      const rows = must(await admin.from("career_apply_jobs").select("id,user_id,job_id,company,url,state,created_at,claimed_at,confirmation_mail_hash,payload_hash,title:payload->>title")
         .eq("user_id", u).in("state", [...OPEN]).gte("created_at", since).order("created_at", { ascending: false }).limit(500), "read applications to confirm") ?? [];
       // The posting's own title where the application does not carry one.
       const need = [...new Set(rows.filter((r: any) => !r.title).map((r: any) => r.job_id))];
@@ -221,9 +225,11 @@ export function supabaseConfirmStore(admin: any): ConfirmStore & AskStore {
         const ps = must(await admin.from("career_postings").select("job_id,title").in("job_id", need.slice(0, 100)), "read posting titles") ?? [];
         for (const p of ps) titles.set(p.job_id, p.title);
       }
+      const batched = rows.length ? await batchedPayloads(admin, rows, since) : new Map();
       return rows.map((r: any) => ({
         id: r.id, company: r.company, url: r.url, state: r.state, title: r.title ?? titles.get(r.job_id) ?? null,
         submitted_at: r.claimed_at ?? r.created_at, confirmation_hash: r.confirmation_mail_hash ?? null,
+        batched: inBatch(batched, r),
       }));
     },
     async confirm(u, p) {

@@ -19,7 +19,7 @@ import type { EventStore } from "../_shared/agent/timeline.ts";
 import type { DigestStore, InterviewStore } from "../_shared/career_brief_store.ts";
 import { type IntroDueRow, runIntroReminders } from "../_shared/career_people_reminders.ts";
 import { runPeopleSweeps } from "../_shared/career_people_sweep.ts";
-import { type Batch, runBatchCloseouts } from "../_shared/batch_closeout.ts";
+import { type Batch, type CloseoutTrack, runBatchCloseouts } from "../_shared/batch_closeout.ts";
 
 // D-108: the flush's RPC (career_apply_reprepare_flush, 20261129130000), how many batches it asked. Review of #917 (a): 0 only when
 // the function is not there (PostgREST PGRST202 "not in the schema cache", or Postgres 42883 "function ... does not exist": a project
@@ -52,6 +52,8 @@ export interface ProactiveDeps {
   finishedBatches?: (sinceIso: string) => Promise<Batch[]>;
   // D-108: asks one preparation per batch of the questions the VM found (career_apply_reprepare_flush); how many batches asked.
   reprepareFlush?: (nowIso: string) => Promise<number>;
+  // 20261129150000: what each batch's digest said and whether it is still tracked (batch_closeout.ts CloseoutTrack).
+  closeoutTrack?: CloseoutTrack;
   readyApplications?: () => Promise<ReadyRow[]>;
   pushCard?: (userId: string, ids: string[], text: string) => Promise<string | null>;
   // Mail tracking (WO-024): where events, drafts and cursors live, and the read of one person's new mail. Absent: no mail
@@ -141,7 +143,7 @@ export async function handleProactive(req: Request, d: ProactiveDeps): Promise<R
   }
   if (d.finishedBatches) {
     const batches = d.finishedBatches;
-    await step("closeouts", () => runBatchCloseouts({ outbox: store, now: started, batches: async () => awake(await batches(new Date(started - 7 * 86_400_000).toISOString()), (b) => b.userId) }), (n) => { stats.closeouts = n; });
+    await step("closeouts", () => runBatchCloseouts({ outbox: store, now: started, events: d.events ? d.events() : null, track: d.closeoutTrack ?? null, batches: async () => awake(await batches(new Date(started - 7 * 86_400_000).toISOString()), (b) => b.userId) }), (n) => { stats.closeouts = n; });
   }
   if (d.readyApplications && d.pushCard) {
     const ready = d.readyApplications;

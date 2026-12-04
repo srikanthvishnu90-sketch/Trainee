@@ -45,6 +45,11 @@ export interface HandoffStore {
   // Re-review of #902 (2): the hand-off card this thread showed when a batch's digest (it asks for "done") was delivered after it, or
   // null. lastShown is then null: a plain yes sends nothing and is asked, in one line, whether that card is meant.
   shadowedShown?(threadId: string): Promise<{ id: string; hash: string } | null>;
+  // Owner, 2026-11-29 ("very very simple"): one combined card for every re-checked hand-off. Every card that reply showed, each
+  // { id, hash }; a store without it reads only lastShown.
+  lastShownAll?(threadId: string): Promise<{ id: string; hash: string }[]>;
+  // D-107's combined card behind a batch's digest: every card that reply showed, else []. A store without it reads shadowedShown.
+  shadowedAll?(threadId: string): Promise<{ id: string; hash: string }[]>;
 }
 export const WHICH_HANDOFF_TEXT = (n: number) =>
   `Nothing was sent yet. Do you mean the card with the exact answers for ${n === 1 ? "1 application" : `${n} applications`}? Reply "yes" to submit exactly that card.`;
@@ -52,6 +57,8 @@ export interface HandoffTurn { reply: string; intent: string; status: string; me
 
 // "done", "I'm done", "finished", "did it", "signed in", "verified", "ok done" (a short message, nothing else in it).
 const DONE = /^(?:ok(?:ay)?[,. ]+)?(?:i(?:'m| am| have| just)?\s+)?(?:all\s+)?(?:done|finished|did it|completed(?: it)?|signed in|logged in|verified|i'?ve done it|that'?s done|it'?s done)(?:\s+(?:now|with (?:it|that|the step|the check|the sign[- ]?in)))?[.! ]*$/i;
+// A plain "no" to the hand-off card (a short message, nothing else in it).
+const DECLINE = /^(?:no|nope|nah|no thanks?|no,? (?:leave|skip) (?:it|them)|(?:leave|skip) (?:it|them)|don'?t (?:send|submit) (?:it|them))[.! ]*$/i;
 export const isDone = (m: string) => String(m || "").trim().length <= 60 && DONE.test(String(m || "").trim().replace(/’/g, "'"));
 const WALLS = new Set(["login_required", "bot_check", "email_code"]);
 const waitingStep = (r: HandoffRow) => r.state === "needs_user" && WALLS.has(String(r.reason)) && !!r.evidence?.handoff && !r.evidence?.needs_extension;
@@ -78,17 +85,49 @@ export async function handoffTurn(o: { message: string; userId: string; threadId
   const done = isDone(msg);
   const approval = done ? null : readApproval(msg);
   const yes = !!approval && (approval.scope === "batch" || approval.scope === "it");
+  // Review of #902 (LOW): "no" to the hand-off card this thread showed last (single or combined) leaves it: said so, nothing sent,
+  // nothing recorded. The reply is not the card, so a later yes approves nothing; "done" shows the card again.
+  if (!done && !yes && DECLINE.test(msg.replace(/’/g, "'")) && o.threadId) {
+    const all = o.store.lastShownAll ? await o.store.lastShownAll(o.threadId) : [];
+    const one = all.length ? null : await o.store.lastShown(o.threadId);
+    const cards = all.length ? all : one ? [one] : [];
+    if (!cards.length) return null;
+    const rows = await o.store.rows(o.userId);
+    const names = cards.map((c) => rows.find((r) => r.id === c.id)).filter((r): r is HandoffRow => !!r).map(name);
+    const what = cards.length === 1 ? (names[0] ?? "That application") : `These ${cards.length} applications${names.length ? ` (${names.join("; ")})` : ""}`;
+    return { reply: `Okay, I'll leave ${cards.length === 1 ? "it" : "them"}. ${what}: Nothing was sent. Say done if you want to see the exact answers again.`, intent: HANDOFF_INTENT, status: "declined" };
+  }
   if (!done && !yes) return null;
   // A yes is the hand-off's only when this thread's last reply was the hand-off card (D-MS-1: a yes approves exactly what was shown).
-  const shown = yes && o.threadId ? await o.store.lastShown(o.threadId) : null;
+  const all = yes && o.threadId && o.store.lastShownAll ? await o.store.lastShownAll(o.threadId) : [];
+  const shown = yes && o.threadId ? (all.length ? all[0] : await o.store.lastShown(o.threadId)) : null;
   if (yes && !shown) {
-    // Re-review of #902 (2): the card is behind a batch's digest. Nothing is sent; one line asks, and carries the card, so the
-    // next yes answers exactly it (still checked by its own id and hash).
-    const behind = o.threadId && o.store.shadowedShown ? await o.store.shadowedShown(o.threadId) : null;
-    if (!behind) return null;
-    return { reply: WHICH_HANDOFF_TEXT(1), intent: HANDOFF_CARD_INTENT, status: "which_card", meta: { handoff_card: behind } };
+    // Re-review of #902 (2): the card (or D-107's combined card) is behind a batch's digest. Nothing is sent; one line asks, and
+    // carries the card(s), so the next yes answers exactly them (each still checked by its own id and hash).
+    const many = o.threadId && o.store.shadowedAll ? await o.store.shadowedAll(o.threadId) : [];
+    const one = !many.length && o.threadId && o.store.shadowedShown ? await o.store.shadowedShown(o.threadId) : null;
+    const behind = many.length ? many : one ? [one] : [];
+    if (!behind.length) return null;
+    return { reply: WHICH_HANDOFF_TEXT(behind.length), intent: HANDOFF_CARD_INTENT, status: "which_card",
+      meta: behind.length > 1 ? { handoff_card: behind[0], handoff_cards: behind } : { handoff_card: behind[0] } };
   }
   const rows = await o.store.rows(o.userId);
+  // Owner, 2026-11-29: the combined card of several re-checked hand-offs is approved by ONE yes, each by its own id and hash.
+  if (yes && all.length > 1) {
+    const lines: string[] = [];
+    let queued = 0;
+    for (const c of all) {
+      const r = rows.find((x) => x.id === c.id);
+      const what = r ? name(r) : "That application";
+      if (!r || !cardReady(r) || r.evidence.answers_card!.hash !== c.hash) { lines.push(`- ${what}: not sent; its answers on the page changed or the card is no longer current. Say done to see them again.`); continue; }
+      const res = await o.store.yes(o.userId, r.id, c.hash);
+      if (!res.ok) { lines.push(`- ${what}: not sent (${res.why ?? "refused"}).`); continue; }
+      queued++;
+      lines.push(`- ${what}: submitting exactly the answers you said yes to.`);
+    }
+    const head = queued ? `Submitting ${queued} of ${all.length}. If a page no longer holds exactly what you approved, nothing is sent for it. Their outcomes come in your batch's update.` : `Nothing was sent.`;
+    return { reply: [head, ...lines].join("\n"), intent: HANDOFF_YES_INTENT, status: queued ? "queued" : "refused" };
+  }
   if (yes && shown) {
     const r = rows.find((x) => x.id === shown.id);
     // Round 2 (review of #818): what the person can do next, as it is. A newer card on the same row: "done" shows it. A re-check
@@ -107,11 +146,33 @@ export async function handoffTurn(o: { message: string; userId: string; threadId
   }
   // "done": the card first if a re-check recorded one; else a wall waiting for the person's step; else what is still running.
   const ready = rows.filter(cardReady);
+  if (ready.length > 1) {
+    // Owner, 2026-11-29: every re-checked hand-off on one card, approved by one yes (each still bound to its own answers' hash).
+    const cards = ready.map((r) => ({ id: r.id, hash: r.evidence.answers_card!.hash! }));
+    const text = [`${ready.length} applications are re-checked and ready. These are the exact answers on each page now:`, ...ready.map((r) => cardText(r).replace(/\nNothing has been sent\. Reply yes to submit exactly this, or no to leave it\.$/, "")),
+      `Nothing has been sent. Reply yes to submit exactly these ${ready.length}, or no to leave them.`].join("\n\n");
+    return { reply: text, intent: HANDOFF_CARD_INTENT, status: "awaiting_user", meta: { handoff_card: cards[0], handoff_cards: cards } };
+  }
   if (ready.length) {
     const r = ready[0];
     return { reply: cardText(r), intent: HANDOFF_CARD_INTENT, status: "awaiting_user", meta: { handoff_card: { id: r.id, hash: r.evidence.answers_card!.hash } } };
   }
   const waiting = rows.filter(waitingStep);
+  if (waiting.length > 1) {
+    // Owner, 2026-11-29: one "done" covers every hand-off the person was sent in one list; each is re-checked, nothing is sent.
+    const lines: string[] = [];
+    let ok = 0;
+    for (const r of waiting) {
+      const res = await o.store.done(o.userId, r.id);
+      if (res.ok) { ok++; lines.push(`- ${name(r)}: re-checking.`); continue; }
+      const l = linkOf(r);
+      lines.push(res.why === "needs_extension"
+        ? `- ${name(r)}: this employer keeps that step in your own browser session, so finish it in your browser${l ? ` at ${l}` : ""}.`
+        : `- ${name(r)}: I can't re-check this one (${res.why ?? "refused"}).`);
+    }
+    return { reply: [`Thanks. I'm re-opening ${ok} of ${waiting.length} in my own browser to check your steps are done; nothing will be sent. When they're checked, say done again and I'll show you the exact answers on every page in one card.`, ...lines].join("\n"),
+      intent: HANDOFF_INTENT, status: ok ? "rechecking" : "refused" };
+  }
   if (waiting.length) {
     const r = waiting[0];
     const res = await o.store.done(o.userId, r.id);
@@ -151,6 +212,17 @@ export function supabaseHandoffStore(admin: { from(t: string): any; rpc(n: strin
       const { prompt, shadowed } = await yesPromptRow(admin, threadId);
       const m = shadowed ? prompt?.meta?.handoff_card : null;
       return m && typeof m.id === "string" && typeof m.hash === "string" ? { id: m.id, hash: m.hash } : null;
+    },
+    async lastShownAll(threadId) {
+      // Review of #902 (M1): after a batch's digest (it asks for "done") a plain yes binds to no older hand-off card.
+      const { prompt, shadowed } = await yesPromptRow(admin, threadId);
+      const all = shadowed ? null : prompt?.meta?.handoff_cards;
+      return Array.isArray(all) ? all.filter((m: any) => m && typeof m.id === "string" && typeof m.hash === "string").map((m: any) => ({ id: m.id, hash: m.hash })) : [];
+    },
+    async shadowedAll(threadId) {
+      const { prompt, shadowed } = await yesPromptRow(admin, threadId);
+      const all = shadowed ? prompt?.meta?.handoff_cards : null;
+      return Array.isArray(all) ? all.filter((c: any) => c && typeof c.id === "string" && typeof c.hash === "string").map((c: any) => ({ id: c.id, hash: c.hash })) : [];
     },
     async lastShown(threadId) {
       // A receipt, status line or digest delivered since the hand-off card is not its last word (apply_last_word.ts).

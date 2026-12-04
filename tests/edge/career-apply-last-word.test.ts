@@ -210,3 +210,27 @@ Deno.test("re-review of #902 (LOW a): a card past its yes window behind a digest
   assertEquals(answered, []);
   assertEquals(cardWaiting(out!), false);
 });
+
+// D-107 (one combined card for every re-checked hand-off): the combined card behind a batch's digest gets the same one line, and a
+// plain yes binds to none of its cards; a receipt after it leaves every card bound.
+const combined = { id: 30, thread_id: T, role: "assistant", meta: { intent: HANDOFF_CARD_INTENT, handoff_card: { id: "job-3", hash: "h3" }, handoff_cards: [{ id: "job-3", hash: "h3" }, { id: "job-4", hash: "h4" }] } };
+
+Deno.test("D-107: the combined hand-off card behind a digest: no card is bound; a receipt instead leaves all of them bound", async () => {
+  const s = supabaseHandoffStore(stubAdmin([combined, status(31, "status:closeout:card-1#2")]) as any);
+  assertEquals(await s.lastShown(T), null);
+  assertEquals(await s.lastShownAll!(T), []);
+  assertEquals(await s.shadowedAll!(T), [{ id: "job-3", hash: "h3" }, { id: "job-4", hash: "h4" }]);
+  assertEquals(await supabaseHandoffStore(stubAdmin([combined, receipt(31)]) as any).lastShownAll!(T), [{ id: "job-3", hash: "h3" }, { id: "job-4", hash: "h4" }]);
+});
+
+Deno.test("D-107: a plain 'yes' to the combined hand-off card behind a digest sends nothing and asks, in one line, about its 2 applications", async () => {
+  const sent: unknown[] = [];
+  const base = supabaseHandoffStore(stubAdmin([combined, status(31, "status:closeout:card-1#2")]) as any);
+  const store = { ...base, rows: async () => [], yes: async (_u: string, id: string) => { sent.push(id); return { ok: true }; }, done: async () => ({ ok: true }) };
+  const out = await handoffTurn({ message: "yes", userId: "u", threadId: T, store: store as any });
+  assertEquals(out?.status, "which_card");
+  assertEquals(String(out?.reply).includes("2 applications"), true, String(out?.reply));
+  assertEquals(String(out?.reply).split("\n").length, 1);
+  assertEquals((out?.meta as any)?.handoff_cards, [{ id: "job-3", hash: "h3" }, { id: "job-4", hash: "h4" }], "the next yes answers exactly that card");
+  assertEquals(sent, [], "nothing sent");
+});

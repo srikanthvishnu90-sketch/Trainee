@@ -20,7 +20,7 @@ import { runOutreachFollowupsGated } from "../_shared/career_outreach_track.ts";
 import { runRepliesLane } from "../_shared/career_outreach_replies.ts";
 import { readerCall } from "../_shared/career_reader_model.ts";
 import { vaultRefreshWrite } from "../_shared/oauth_vault_refresh.ts";
-import { supabaseBatches } from "../_shared/batch_closeout.ts";
+import { batchedPayloads, inBatch, supabaseBatches, supabaseCloseoutTrack } from "../_shared/batch_closeout.ts";
 
 // The career Google grant (vault oauth_google_career_<uid>), read the same way by mail tracking and outreach.
 const grant = (admin: any): TokenDeps => ({
@@ -58,15 +58,28 @@ serve((req) => {
       const prefs = await admin.from("career_alert_prefs").select("user_id,tz,prefs").in("user_id", users);
       if (prefs.error) throw new Error(`read quiet hours: ${prefs.error.message}`);
       const of = new Map((prefs.data ?? []).map((p: any) => [p.user_id, p]));
-      return (data ?? []).map((r: any) => {
+      // D-107: an application approved on a batch card is said in that batch's digest, never a receipt text of its own, while the
+      // batch is tracked or for an outcome it had when the batch closed (batch_closeout.ts inBatch; no day window). Its payload hash
+      // and hand-off time are read beside the receipt read (which stays exactly the query tests/architect/flow-connected pins).
+      const extra = new Map<string, any>();
+      const ids = (data ?? []).map((r: any) => r.id);
+      for (let i = 0; i < ids.length; i += 500) {
+        const x = await admin.from("career_apply_jobs").select("id,payload_hash,handoff_done_at").in("id", ids.slice(i, i + 500));
+        if (x.error) throw new Error(`read finished applications' batches: ${x.error.message}`);
+        for (const r of x.data ?? []) extra.set(r.id, r);
+      }
+      const rows = (data ?? []).map((r: any) => ({ ...r, payload_hash: extra.get(r.id)?.payload_hash ?? null, handoff_done_at: extra.get(r.id)?.handoff_done_at ?? null }));
+      const batched = await batchedPayloads(admin, rows, new Date(Date.parse(since) - 14 * 86_400_000).toISOString());
+      return rows.map((r: any) => {
         const p: any = of.get(r.user_id);
-        return { ...r, tz: p?.tz ?? null, quiet_start: p?.prefs?.quiet_start, quiet_end: p?.prefs?.quiet_end };
+        return { ...r, batched: inBatch(batched, r), tz: p?.tz ?? null, quiet_start: p?.prefs?.quiet_start, quiet_end: p?.prefs?.quiet_end };
       });
     },
     finishedBatches: supabaseBatches(admin),
     // D-108: a project without 20261129130000 has no flush; nothing to gather there (its trigger asks per posting). Any other error
     // is the step's (handler.ts supabaseReprepareFlush, review of #917).
     reprepareFlush: supabaseReprepareFlush(admin),
+    closeoutTrack: supabaseCloseoutTrack(admin),
     readyApplications: async () => {
       const { data, error } = await admin.from("career_apply_prepared").select("id,user_id,company,card_lines,created_at")
         .eq("state", "ready").order("created_at", { ascending: true }).limit(2000);

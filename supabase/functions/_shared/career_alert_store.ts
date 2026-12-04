@@ -37,6 +37,7 @@ export const SUPERSEDED_NOTE = { report: "not sent: a newer daily report took it
 export interface Outbox {
   // mailbox (CONNECTORS ROUND 4): for a text made from mail, the address the mail was read from (MailPerson.mailbox).
   enqueue(userId: string, m: { key: string; kind: "alert" | "report" | "receipt" | "status" | "followup" | "brief" | "digest"; text: string; at: number; first_seen_at?: string; mailbox?: string }): Promise<boolean>; // false: that key was already queued or sent
+  latest?(userId: string, keyPrefix: string): Promise<{ key: string; at: number } | null>; // D-107: a batch's newest digest
   // PROACTIVE SCENARIOS ROUND 2 (2026-10-30): one job alert, queued only if the person's settings as they are at that
   // moment still have room for it, with the count kept in the same step, one person at a time. Two runs at once that
   // read the boards at different moments each planned the person's whole day from the same counters and queued it: a cap
@@ -159,6 +160,12 @@ export function memoryAlertStore(initial?: MemoryAlerts): AlertStore & Outbox & 
       st.outbox.push({ userId, ...m });
       return true;
     },
+    // D-107: the batch's newest digest (its key and when it was queued), for the update digest.
+    async latest(userId, prefix) {
+      const rows = st.outbox.filter((o) => o.userId === userId && (o.key === prefix || o.key.startsWith(`${prefix}#`)));
+      const last = rows.at(-1);
+      return last ? { key: last.key, at: last.at } : null;
+    },
     dump() { return JSON.parse(JSON.stringify(st)); },
   };
 }
@@ -234,6 +241,14 @@ export function supabaseAlertStore(admin: any): AlertStore & Outbox {
         .eq("user_id", userId).eq("kind", kind).neq("key", keep).is("delivered_at", null).in("status", ["queued", "failed", "held"]).or("status.neq.failed,retry_at.not.is.null")
         .eq("sent_parts", 0).select("id"), "set an older text aside") || [];
       return got.length;
+    },
+    // D-107: the batch's newest digest (its key and when it was queued), for the update digest. The first digest of a batch
+    // before D-107 was keyed without a fingerprint; it is the prefix itself.
+    async latest(userId, prefix) {
+      const like = `${prefix.replace(/[\\%_]/g, (c) => `\\${c}`)}#%`;
+      const rows = must<any[]>(await admin.from("career_outbox").select("key,created_at").eq("user_id", userId).or(`key.eq.${prefix},key.like.${like}`)
+        .order("created_at", { ascending: false }).limit(1), "read the batch's last digest") || [];
+      return rows[0] ? { key: String(rows[0].key), at: Date.parse(rows[0].created_at) } : null;
     },
     async enqueue(userId, m) {
       // CONNECTORS ROUND 4 (2026-11-05): a text made from the person's mail is queued only while their career Google grant is

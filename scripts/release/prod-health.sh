@@ -9,10 +9,20 @@
 #   - connections are above 80% of max_connections.
 # It also prints what is eating the database (pg_stat_statements top 5). Fixing anything here is the owner's call.
 set -uo pipefail
+# PROD_RO_DATABASE_URL (CI and the daily job): a read-only role's connection string, used with psql in a read-only
+# transaction. Without it, the Supabase CLI linked to the project (a person's machine).
+run_q() {
+  if [ -n "${PROD_RO_DATABASE_URL:-}" ]; then
+    PGOPTIONS="-c default_transaction_read_only=on -c statement_timeout=60000" \
+      psql "$PROD_RO_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 --csv -c "$1" 2>&1
+  else
+    supabase db query --linked -o csv "$1" 2>&1
+  fi
+}
 q() {  # retries: under load, new logins time out
   local i out
   for i in 1 2 3 4; do
-    out=$(timeout 150 supabase db query --linked -o csv "$1" 2>&1) && ! echo "$out" | grep -q "connection timeout" && { echo "$out" | grep -v "^Initialising"; return 0; }
+    out=$(timeout 150 bash -c "$(declare -f run_q); run_q \"\$1\"" _ "$1") && ! echo "$out" | grep -q "connection timeout" && { echo "$out" | grep -v "^Initialising"; return 0; }
     sleep 10
   done
   echo "QUERY FAILED: $out" >&2; return 1

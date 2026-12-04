@@ -1,0 +1,36 @@
+name: prod-health
+# Read-only production health (scripts/release/prod-health.sh): daily, on demand, and called by deploy-production before
+# anything deploys, so database overload shows up days before a smoke check. It needs the secret PROD_RO_DATABASE_URL, a
+# connection string for the read-only role in docs/launch/PROD-READONLY-ROLE.md (session pooler or direct, not the
+# transaction pooler, which drops the read-only startup option). Without the secret it fails, saying so.
+on:
+  schedule:
+    - cron: "17 13 * * *"
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      PROD_RO_DATABASE_URL:
+        required: false
+permissions:
+  contents: read
+jobs:
+  health:
+    name: prod health (read-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: psql
+        run: command -v psql || (sudo apt-get update -q && sudo apt-get install -yq postgresql-client)
+      - name: health
+        env:
+          PROD_RO_DATABASE_URL: ${{ secrets.PROD_RO_DATABASE_URL }}
+        run: |
+          if [ -z "$PROD_RO_DATABASE_URL" ]; then echo "::error::PROD_RO_DATABASE_URL is not set (docs/launch/PROD-READONLY-ROLE.md)"; exit 1; fi
+          bash scripts/release/prod-health.sh | tee health.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prod-health
+          path: health.txt
+          if-no-files-found: ignore

@@ -1,0 +1,4 @@
+results/regress-*
+results/slop-regress-*
+results/imp-*
+results/slop-imp-*

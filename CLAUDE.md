@@ -41,6 +41,15 @@ builds and follows `AGENTS.md`. The owner (Vishnu) decides product, credentials,
 - Docs follow the code: if a doc contradicts the repo, fix the doc in the same PR.
 - Never skip, disable or weaken a test to get green. Never edit an architect test to pass it.
 
+## Memory and definition of done
+- Start every session by reading `docs/memory/README.md` and the five files it lists (decisions, architecture,
+  conventions, failures-and-fixes, open-questions).
+- A task is done only when its PR is merged with an approval line, its tests hold, and `docs/memory/` is updated:
+  new rulings in decisions.md (and DECISIONS.md), breakages in failures-and-fixes.md, anything undecided in
+  open-questions.md. Reply-path changes also pass `bash scripts/evals/regress.sh`.
+- Repeated workflows are project skills in `.claude/skills/` (release, review, sitting, ledger, smoke and incident).
+- Paste-ready prompts for each feature and agent role are in `prompts/`.
+
 ## Where things live
 - Architecture: `docs/architect/ARCHITECTURE.md`. Owner and architect rulings: `docs/architect/DECISIONS.md` (newest last).
 - Feature specs: `docs/architect/specs/` (MASS-APPLY, NETWORKING, TASK-INTELLIGENCE). Work orders: `docs/architect/work-orders/`.

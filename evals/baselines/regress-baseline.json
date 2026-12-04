@@ -1,0 +1,31 @@
+{
+ "commit": "ad87ec3a97bfd7ebdb3cb9bb9339de0c3375d94f",
+ "ma_mean": 8.87,
+ "ma_must_passed": 113,
+ "ma_must_total": 125,
+ "ma_scores": {
+  "MA01": 3.8,
+  "MA02": 10,
+  "MA03": 8,
+  "MA04": 10,
+  "MA05": 9.3,
+  "MA06": 10,
+  "MA07": 10,
+  "MA08": 10,
+  "MA09": 10,
+  "MA10": 10,
+  "MA11": 4,
+  "MA12": 10,
+  "MA13": 8,
+  "MA14": 10,
+  "MA15": 10
+ },
+ "run_at": "2026-12-04T19:02:38.731Z",
+ "slop_clean": 8.77,
+ "slop_one_question": 75,
+ "slop_rv_right": 14,
+ "slop_rv_total": 54,
+ "slop_same_action": 26,
+ "slop_variant": 5.61,
+ "slop_variants": 75
+}

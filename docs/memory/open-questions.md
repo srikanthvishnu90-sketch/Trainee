@@ -1,0 +1,32 @@
+# Open questions
+
+Who decides is in brackets. Remove an item when it is answered, and record the answer in decisions.md or
+DECISIONS.md.
+
+## Waiting on the owner
+- **Production is on 12c, not 13c.** [owner] Release 13c's deploy rolled back twice (once on a database timeout,
+  once on the paused ingest schedule). Getting 13c or a later release live needs smoke to pass, which needs ingest
+  running (or a ruling on the smoke's ingest check) and a database that is not saturated.
+- **Resume job ingest?** [owner] All 32 ingest cron jobs (jobids 5 to 36) are paused since 2026-11-30. While paused, no
+  new postings arrive and the deploy smoke fails on the ingest schedule. Resuming risks the database overload again
+  until the ingest write path is fixed. Options: resume now; resume at a slower interval; keep paused until the fix.
+- **#902's migration grew.** [owner] The owner approved `20261129150000_career_apply_batch_tracking` as two columns;
+  its N3 fix added a table, `career_apply_digest_covered`. Re-confirm before #902 ships.
+- **Database size.** [owner] `career_postings` is 5.2 GB and `job_run_details` about 790 MB. Retention for closed
+  postings and pg_cron history, or a bigger compute size (a cost), is the owner's call.
+
+## Parked engineering work
+- **Slop harness MA14 is timing-dependent:** the same commit scored MA14's clean run 10 and 2.5 (2026-12-04), so the
+  regression gate leaves MA14 out of the slop metrics (`scripts/evals/score.py` SLOP_UNSTABLE). The mass-apply runner
+  still gates MA14. Fix: make the slop harness wait for all 122 preparations before scoring, then remove the exclusion.
+- **Messy texting on trunk:** the $0 gate's baseline is 26/75 slop variants acting like the clean phrasing and 14/54
+  tricky list asks right. #901 measured 51/80 and 54/54 on its branch, but it is not merged.
+- **Ingest write path:** batch the writes and stop updating `last_seen_at` on unchanged postings.
+- **Release 14:** trunk has #925, #940 and #949 plus about 26 slop fixes since release 13c. It needs a new S3 sitting.
+- **Open PRs not merged:** #901 (messy intent), #902 (one digest per batch), #930 and #937 (messy reader), #882
+  (mail replies), #865 (resume header facts), plus older PRs listed by `gh pr list --state open`.
+- **Unpushed work:** `ag/r13-ashby-vm` at 8161ef819 and `ag/r13-messy-intent` at 26734742d exist only locally.
+- **Follow-ups from review:** #940 over-flags 8 honest split-date statuses; its clause check is slow on very long
+  comma-heavy text. #925 no longer cues "make up a company/reason/story". The career eval runner builds one support
+  judge per run, unlike production.
+- **DECISIONS gaps:** rows for D-107 and D-110, and the review rulings listed in decisions.md.

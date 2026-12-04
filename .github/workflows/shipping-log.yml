@@ -1,0 +1,33 @@
+name: weekly shipping log
+
+# Every Monday: product PRs, review PRs, releases and deploy runs per ISO week, plus the S3 sitting trend from
+# ci/brain-eval, generated from git by scripts/metrics/shipping-log.py. Published to the job summary and as an artifact;
+# nothing is committed.
+
+on:
+  schedule:
+    - cron: "0 14 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  log:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Fetch the release and evidence branches
+        run: git fetch -q origin trunk release/production ci/brain-eval
+      - name: Generate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/metrics/shipping-log.py --weeks 12 --gh --out "$RUNNER_TEMP/shipping-log.md"
+      - name: Publish
+        run: cat "$RUNNER_TEMP/shipping-log.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shipping-log-${{ github.run_id }}
+          path: ${{ runner.temp }}/shipping-log.md

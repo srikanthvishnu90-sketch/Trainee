@@ -22131,7 +22131,7 @@ const CareerRouter = (() => {
       const { prev } = liftPause(c, text);
       const qs = c.queueState && c.queueState.outreach_queue;
       const halted = qs && Array.isArray(qs.items) ? qs.items.filter((i) => i.status === "halted").length : 0;
-      const facts = [`The pause${prev && prev.at ? ` set at ${fmtWhen(prev.at) || "earlier"}` : ""} is lifted — outreach and submissions can be queued again, and every send still waits for your approval.`];
+      const facts = [`The pause${prev && prev.at ? " you set earlier" : ""} is lifted — outreach and submissions can be queued again, and every send still waits for your approval.`];
       if (halted) facts.push(`The ${halted} item${halted === 1 ? "" : "s"} the stop itself halted stay halted — a stop is not undone by lifting the pause; say the word and a fresh wave is built instead.`);
       const reply = compose({ headline: "Done — the pause is lifted.", facts, nextStep: "Tell me what to pick back up first." });
       return { intent: "queue_resume", resultStatus: "completed", reply, sends: 0, global_pause: c.globalPause };

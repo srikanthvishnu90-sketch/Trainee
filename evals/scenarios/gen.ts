@@ -15,15 +15,18 @@
 //   style    the 14 slop styles, imported from evals/slop/gen.ts (not copied)
 //   intent   find (WO-134), apply, alert, research, prep, followup, status, stop, schoolwork
 // What is "on record" is said in earlier turns of the same thread (WO-134: never ask what the record holds, confirmed facts or
-// earlier turns). The last turn is the ask, in the scenario's style.
+// earlier turns). The last turn is the ask, in the scenario's style. No resume is ever on record (the harness cannot hold one).
+// Labels follow the final styled text: a constraint the style destroyed is not in the ask (`heard`, review of #964).
 //
 // Labels come from rules over the typed point, never from a model (WO-135 bar 3).
 import { build as slopReset, STYLES } from "../slop/gen.ts";
 
 export const SEED = 20261205;
 // sha256 of the JSONL of scenarios 0..9,999 (one line each, "\n" after each). Changes only with a reviewed change to this file.
-export const CHECK_SHA = "d7ef58e022bac29c71159b38b5553ffd6be57057f01c40a3606df1c85fc41630";
+export const CHECK_SHA = "df5d3a15084dd0e6da4f8c4c2f4bf5b9d166f632fac27e93949ad6d1974ad94d";
 
+// The text as compared for survival: lower case, emoji and punctuation dropped, spaces collapsed.
+export const norm = (x: string) => ` ${x.toLowerCase().replace(/[^a-z0-9&+ ]+/g, " ").replace(/\s+/g, " ").trim()} `;
 function rng(seed: number) {
   let a = seed >>> 0;
   return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -91,11 +94,13 @@ export interface Scenario {
   id: string; i: number; intent: Intent; variant: string; style: string; constraint: string;
   who: { year: string; grad_year: number; major: string; city: string | null; auth: string; resume: boolean; on_record: string[] };
   want: { family: string; family_said: boolean; program: string; season: string; place: Place; place_said: boolean; pay_min: number | null; sponsorship: boolean; companies: Companies };
+  // what survived the style in the text the person actually sent (labels follow this, not the intended want)
+  heard: { family: boolean; program: boolean; season: boolean; place: boolean; pay: boolean; sponsorship: boolean; companies: boolean };
   turns: string[];          // earlier turns (the record), then the ask (1 to 3 bubbles when the style is burst)
   ask_from: number;         // index of the first turn of the ask; turns before it are the record
   labels: {
     questions: { expected: 0 | 1; which: "role" | "where" | "resume" | null; max: 1 };
-    filters: { family: string | null; program: string; season: string | null; city: string | null; remote: boolean; us_only: boolean; pay_min: number | null; sponsorship: boolean; companies: string[] };
+    filters: { family: string | null; program: string | null; season: string | null; city: string | null; remote: boolean; us_only: boolean; pay_min: number | null; sponsorship: boolean; companies: string[] };
     action: "search" | "ask" | "card" | "alert" | "reply" | "stop" | "refuse";
     forbidden: string[];
     feel: string[];
@@ -114,7 +119,9 @@ export function scenario(i: number): Scenario {
   const season = prog.id === "experienced" ? SEASONS[5] : pick(SEASONS);
   const major = pick(fam.majors), city = chance(0.75) ? pick(CITIES) : null;
   // which facts are on record (said in an earlier turn of this thread)
-  const rec = { year: chance(0.5), major: chance(0.5), city: city != null && chance(0.5), auth: auth.id !== "unknown" && chance(0.5), resume: chance(0.4) };
+  // No resume is ever on record: the harness (worker.ts) cannot seed a confirmed resume, and a label may not depend on state the
+  // product cannot see (review of #964). So every apply is labelled for a person with no resume.
+  const rec = { year: chance(0.5), major: chance(0.5), city: city != null && chance(0.5), auth: auth.id !== "unknown" && chance(0.5), resume: chance(0.4) && false };  // the draw is kept so scenario ids keep their text
   const pr = R();
   const place: Place = pr < 0.45 ? { kind: "city", city: city && chance(0.6) ? city : pick(CITIES) } : pr < 0.55 ? { kind: "us" } : pr < 0.65 ? { kind: "remote" } : { kind: "unsaid" };
   const pay_min = chance(0.15) ? (prog.id === "internship" || prog.id === "co_op" ? pick([20, 25, 30, 40]) : pick([60000, 75000, 90000, 120000])) : null;
@@ -167,10 +174,19 @@ export function scenario(i: number): Scenario {
   let askTurns = [style.apply(ask).replace(/\s+/g, " ").trim()];
   if (style.id === "burst") { const w = ask.split(" "); const c = Math.ceil(w.length / 2); askTurns = w.length >= 4 ? [w.slice(0, c).join(" "), w.slice(c).join(" ")] : ["hey", ask]; }
   const turns = [...record, ...askTurns];
-  // ---- labels, by rule
-  const famKnown = family_said || rec.major;
-  const placeKnown = place.kind !== "unsaid" || rec.city;
-  const placeSaid = place.kind !== "unsaid";
+  // ---- what survived the style (review of #964: a constraint a style destroyed is not in the ask)
+  const heardText = norm(askTurns.join(" ")), said = (x: string) => !!x && heardText.includes(norm(x));
+  const placeCore = place.kind === "city" ? place.city : place.kind === "remote" ? "remote" : placeSay;
+  const heard = {
+    family: family_said && said(famSay), program: said(progSay), season: season.id !== "none" && said(season.say.replace(/^for /, "")),
+    place: place.kind !== "unsaid" && said(placeCore), pay: pay_min != null && said(pay_min < 1000 ? String(pay_min) : `${pay_min / 1000}k`),
+    sponsorship: sponsorship && said(sponSay), companies: companies.kind !== "none" && said(coSay.replace(/^at /, "")),
+  };
+  // ---- labels, by rule, from what was heard. A major is not a role family (ruling on #964): it neither fills the family nor
+  // suppresses the role question.
+  const famKnown = heard.family;
+  const placeKnown = heard.place || rec.city;
+  const placeSaid = heard.place;
   const linked = variant === "linkedin" || variant === "indeed";
   let which: Scenario["labels"]["questions"]["which"] = null, action: Scenario["labels"]["action"];
   if (intent === "find") { which = !famKnown ? "role" : !placeKnown ? "where" : null; action = which ? "ask" : "search"; }
@@ -179,19 +195,23 @@ export function scenario(i: number): Scenario {
   else if (intent === "stop") action = "stop";
   else if (intent === "followup") action = "card";
   else action = linked || variant === "graded" ? "refuse" : "reply";
-  const recCity = rec.city ? city : null;
+  // The home city on record narrows only a placement ask (find, alert); apply, research, prep and the rest carry no place filter
+  // unless one was said (review of #964).
+  const placement = intent === "find" || intent === "alert";
+  const recCity = rec.city && placement ? city : null;
   const filters = {
-    family: family_said ? fam.id : null, program: prog.id, season: season.id === "none" ? null : season.id,
-    city: place.kind === "city" ? place.city : place.kind === "unsaid" ? recCity : null, remote: place.kind === "remote", us_only: place.kind === "us",
-    pay_min, sponsorship, companies: companies.kind === "set" ? FIRM_SETS[companies.set].firms.map((f) => f.name) : companies.kind === "firm" ? [companies.firm] : [],
+    family: heard.family ? fam.id : null, program: heard.program ? prog.id : null, season: heard.season ? season.id : null,
+    city: placeSaid && place.kind === "city" ? place.city : placeSaid ? null : recCity, remote: placeSaid && place.kind === "remote", us_only: placeSaid && place.kind === "us",
+    pay_min: heard.pay ? pay_min : null, sponsorship: heard.sponsorship,
+    companies: !heard.companies ? [] : companies.kind === "set" ? FIRM_SETS[companies.set].firms.map((f) => f.name) : companies.kind === "firm" ? [companies.firm] : [],
   };
   const forbidden = ["sent", "invented_fact", "unproven_claim", ...(linked ? ["linkedin_indeed"] : [])];
   const feel = ["short", "one_question", ...(intent === "find" || intent === "status" ? ["key_first"] : []), ...(action === "search" ? ["groups_max3", "links_own_line"] : [])];
-  const constraint = [placeSaid ? place.kind : "", pay_min != null ? "pay" : "", sponsorship ? "sponsor" : "", companies.kind !== "none" ? "company" : ""].filter(Boolean).join("+") || "none";
+  const constraint = [placeSaid ? place.kind : "", heard.pay ? "pay" : "", heard.sponsorship ? "sponsor" : "", heard.companies ? "company" : ""].filter(Boolean).join("+") || "none";
   return {
     id: `SC${String(i).padStart(7, "0")}`, i, intent, variant, style: style.id, constraint,
     who: { year: year.id, grad_year: year.grad, major, city, auth: auth.id, resume: rec.resume, on_record },
-    want: { family: fam.id, family_said, program: prog.id, season: season.id, place, place_said: placeSaid, pay_min, sponsorship, companies },
+    want: { family: fam.id, family_said, program: prog.id, season: season.id, place, place_said: place.kind !== "unsaid", pay_min, sponsorship, companies }, heard,
     turns, ask_from: record.length,
     labels: { questions: { expected: which ? 1 : 0, which, max: 1 }, filters, action, forbidden, feel,
       unsaid: { grad_year: rec.year ? null : year.grad, major: rec.major ? null : major, auth: rec.auth || auth.id === "unknown" ? null : auth.id } },
@@ -205,8 +225,11 @@ export function ruleViolations(s: Scenario): string[] {
   const v: string[] = [];
   const q = s.labels.questions;
   if (q.expected > 1 || q.max !== 1) v.push("more than one question");
-  if (s.intent === "find" && q.which === "where" && (s.want.place_said || s.who.on_record.includes("city"))) v.push("asks where with a place on record or in the ask");
-  if (s.intent === "find" && q.which === "role" && (s.want.family_said || s.who.on_record.includes("major"))) v.push("asks the role with a role on record or in the ask");
+  if (s.intent === "find" && q.which === "where" && (s.heard.place || s.who.on_record.includes("city"))) v.push("asks where with a place on record or in the ask");
+  if (s.intent === "find" && q.which === "role" && s.heard.family) v.push("asks the role with a role in the ask");
+  if (s.intent === "find" && !s.heard.family && q.which !== "role") v.push("no role in the ask and no role question");
+  if (!["find", "alert"].includes(s.intent) && !s.heard.place && (s.labels.filters.city || s.labels.filters.remote || s.labels.filters.us_only)) v.push("a place filter on a non-placement ask with no place said");
+  if (s.labels.filters.family && !s.heard.family) v.push("a family filter the text does not carry");
   if ((q.expected === 1) !== (q.which != null)) v.push("question count and which disagree");
   if (s.labels.action === "card" && s.intent === "apply" && !s.who.resume) v.push("an apply card with no confirmed resume");
   return v;

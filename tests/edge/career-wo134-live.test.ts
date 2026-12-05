@@ -128,3 +128,18 @@ Deno.test("WO-134 b: the handler passes boardCheck to the search", async () => {
   const src = await Deno.readTextFile(new URL("../../supabase/functions/agent-chat/handler-career.ts", import.meta.url));
   ok(/boardCheck: liveBoardReader\(/.test(src));
 });
+
+// Review of #969 (telegram-acceptance): the handler's board reader is built as liveBoardReader(fetchAsAsked()), and fetchAsAsked()
+// looks the global fetch up on every call, so a test's or the environment's fetch double sees every board read. With the double
+// answering, no request leaves the process.
+Deno.test("WO-134 b: the handler's board reader goes through the injected fetch; a fully faked run makes no external request", async () => {
+  const { fetchAsAsked } = await import("../../supabase/functions/_shared/posting_fetch.ts");
+  const real = globalThis.fetch, seen: string[] = [];
+  globalThis.fetch = (async (input: Request | URL | string, init?: RequestInit) => { const u = String(input instanceof Request ? input.url : input); seen.push(u); return fixtureFetch(u, init); }) as typeof fetch;
+  try {
+    const r = liveBoardReader(fetchAsAsked() as typeof fetch, { resolve: async () => ["104.18.0.1"] });
+    const v = await verifyOnBoards([GH("westmonroe", 7001), LV(U1)], r);
+    eq(v.open, 2);
+    eq(seen.sort(), ["https://api.lever.co/v0/postings/kearney?mode=json", "https://boards-api.greenhouse.io/v1/boards/westmonroe/jobs"]);
+  } finally { globalThis.fetch = real; }
+});

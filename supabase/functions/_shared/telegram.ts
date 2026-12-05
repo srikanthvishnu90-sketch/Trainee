@@ -119,7 +119,7 @@ export function parseTelegramUpdate(u: any): { message: InboundMessage | null; i
   // forward_sender_name) is someone else's words the person passed on: never their command, their yes, a link nonce or
   // their own contact card.
   const forwardedFrom = forwardOrigin(m);
-  const base = { provider: "telegram" as const, channel: "telegram" as const, messageId, contact: `tg:${m.chat.id}`, address: String(m.chat.id), replyToMessageId: repliedTo,
+  const base = { provider: "telegram" as const, channel: "telegram" as const, messageId, contact: `tg:${m.chat.id}`, address: String(m.chat.id), replyToMessageId: repliedTo, chatMessageId: Number.isSafeInteger(m.message_id) ? String(m.message_id) : null,
     ...(forwardedFrom ? { forwardedFrom } : {}) };
   // FEATURE 16: a document (a resume as a PDF or Word file) is read: getFile, then the file itself (channel_inbound.ts).
   // message.document: file_id (to download), file_unique_id (stable across bots and time), file_name, mime_type,
@@ -272,6 +272,11 @@ export function telegramAdapter(o: {
     typingEveryMs: 4000,
     async typing(address): Promise<boolean> {
       const r = await call("sendChatAction", { chat_id: Number(address), action: "typing" }, 0); // N12: never waits on a 429
+      return !("error" in r) && r.status === 200 && r.body?.ok === true;
+    },
+    // D-114: the reaction on the person's message (Bot API setMessageReaction); best effort, never waits on a 429.
+    async react(address, chatMessageId, emoji): Promise<boolean> {
+      const r = await call("setMessageReaction", { chat_id: Number(address), message_id: Number(chatMessageId), reaction: [{ type: "emoji", emoji }] }, 0);
       return !("error" in r) && r.status === 200 && r.body?.ok === true;
     },
     async parseInbound(req): Promise<ParseResult> {

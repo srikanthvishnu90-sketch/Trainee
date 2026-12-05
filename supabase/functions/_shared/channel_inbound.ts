@@ -21,7 +21,8 @@ import { telegramDeepLink } from "./telegram.ts";
 import { deliverShaped, type ShapedFile } from "./channel_shape.ts";
 import { safeCut } from "./channel_text.ts";
 import { redactIdentity } from "./identity_redact.ts";
-import { ackFor, ackOnce, typingLoop } from "./channel_voice.ts";
+import { ackOnce, typingLoop } from "./channel_voice.ts";
+import { reactionFor } from "./reaction_intent.ts";
 
 export const SIGNUP_CLOSED_REPLY = "I can't set you up yet because Trainee is invite-only right now. Nothing about you was saved except that you texted.";
 // PHONE LOGIN (owner, 2026-10-28): Telegram's own verified number, shared with one tap. Trainee never asks for a password or a
@@ -220,13 +221,16 @@ export interface CoreDeps {
   // N12/N13 (channel_voice.ts LATENCY_BUDGET; optional, so a channel without them runs unchanged):
   // typing: the platform's typing indicator to this address, shown as soon as a message arrives and every typingEveryMs
   //   while it is handled (best effort: a failure never touches the turn).
-  // ackAfterMs: a turn (reading a file, then the chat) still running after this long gets ONE interim line (ackFor), sent
-  //   straight out before the answer; null or absent: none. timers: the clock the two run on (tests inject one).
+  // ackAfterMs: a turn (reading a file, then the chat) still running after this long is a slow turn (a failure after it is
+  //   said as such); D-114 (2026-12-05): no interim text is sent for it on any channel. null or absent: none.
+  // react: D-114: the reaction on the person's own message, chosen by intent (reaction_intent.ts), sent at once; absent (a
+  //   channel without reactions): nothing in its place, never text. timers: the clock these run on (tests inject one).
   // D-066 (P11): with the id of the message it answers (WhatsApp shows its indicator only against the person's own message, a
   //   wamid; without it Meta has nothing to show it on, so WhatsApp never showed one). Telegram ignores it.
   typing?: (address: string, inboundId?: string | null) => Promise<unknown>;
   typingEveryMs?: number;
   ackAfterMs?: number | null;
+  react?: (address: string, chatMessageId: string, emoji: string) => Promise<unknown>;
   timers?: { set: (fn: () => void, ms: number) => unknown; clear: (h: unknown) => void };
 }
 type Out = { status: number; body: Record<string, unknown> };
@@ -303,17 +307,16 @@ export async function runInbound(msg: InboundMessage, d: CoreDeps): Promise<Out>
     if ((r as { optOut?: boolean }).optOut) await store.setOptOut(to, true, now).catch(() => {});
     return r;
   };
-  // N12: the one interim line of a slow turn (armed by interim(), at most once per message; stopped before the answer).
+  // D-114 (2026-12-05): no interim text on any channel. A slow turn is only marked (a failure after it is said as one), and
+  // Telegram gets a reaction on the person's own message, by intent, once per message (best effort: never fails the turn).
   let working: ReturnType<typeof ackOnce> | null = null;
-  const interim = (text: string, userId: string) => {
-    const ack = async () => {
-      const bubbles = d.render(text);
-      const r = await say(contact, bubbles);
-      // R10: recorded only once it went out; a failed record never stops the turn.
-      if (r.ok && store.recordInterim) await store.recordInterim(userId, `interim:${scoped(msg)}`, bubbles.join("\n\n"), d.now(), msg.channel).catch((e) => console.error("inbound: interim not recorded:", e instanceof Error ? e.message : String(e)));
-      return r;
-    };
-    const w = ackOnce({ afterMs: d.ackAfterMs, ack, ...(d.timers ? { setTimer: d.timers.set, clearTimer: d.timers.clear } : {}) });
+  let reacted = false;
+  const interim = (said: string) => {
+    if (!reacted && d.react && msg.chatMessageId) {
+      reacted = true;
+      try { Promise.resolve(d.react(msg.address, msg.chatMessageId, reactionFor(said).emoji)).catch(() => {}); } catch { /* never fails the turn */ }
+    }
+    const w = ackOnce({ afterMs: d.ackAfterMs, ack: async () => {}, ...(d.timers ? { setTimer: d.timers.set, clearTimer: d.timers.clear } : {}) });
     w.start();
     return w;
   };
@@ -547,7 +550,7 @@ export async function runInbound(msg: InboundMessage, d: CoreDeps): Promise<Out>
     let fileMessage: string | null = null, fileNote: string | null = null;
     if (msg.document) {
       if (!d.resumeFile) return await answer(FILE_NOT_READ_REPLY, { ignored: "a file (not read here)" });
-      working = interim(ackFor("resume"), person.userId);
+      working = interim("resume");
       const got = await d.resumeFile({ userId: person.userId, doc: msg.document, now });
       if (!got.ok) { await working.stop(); return await answer(got.reply, { file: "not read" }); }
       fileMessage = got.message;
@@ -612,7 +615,7 @@ export async function runInbound(msg: InboundMessage, d: CoreDeps): Promise<Out>
       if (fileNote) notes.push(fileNote);
       if (msg.caption && msg.media && !fileMessage) notes.unshift(MEDIA_CAPTION_NOTE);
       // N12: one interim if the turn runs past the budget (already armed when a file was being read: still one).
-      working ??= interim(ackFor(said), person.userId);
+      working ??= interim(said);
       // The brain gets the person, the thread, the words and a turn key, and the reply-to id only when the platform gave one.
       const out = await d.chat({ userId: person.userId, threadId: person.threadId, message: fitted.text, turnKey, ...(msg.replyToMessageId ? { replyToMessageId: msg.replyToMessageId } : {}), ...(screenTap ? { screenTap } : {}) });
       reply = out.reply.trim() || CHAT_DOWN_REPLY;

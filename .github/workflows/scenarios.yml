@@ -1,0 +1,58 @@
+name: scenario grader ($0)
+
+# WO-135c: the generated scenarios (evals/scenarios/gen.ts) through the real router with no model, graded by code
+# (evals/scenarios/run.ts). A fixed 5,000-scenario sample (0..4,999) on every pull request that can change behaviour, and
+# 100,000 nightly. It reports and does not block yet: the architect sets the bar from the first trunk numbers (WO-135 bar 5).
+# The generator's hash and label rules (gen.ts --check) do block: a scenario set that drifts without review fails.
+
+on:
+  pull_request:
+    paths:
+      - "supabase/functions/**"
+      - "packages/career-data/**"
+      - "evals/scenarios/**"
+      - "evals/slop/gen.ts"
+      - "evals/career/run.ts"
+      - "evals/career/harness.ts"
+      - ".github/workflows/scenarios.yml"
+  schedule:
+    - cron: "17 7 * * *"
+  workflow_dispatch:
+    inputs:
+      count: { description: "scenarios", default: "100000" }
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scenarios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scenarios:
+    name: scenarios (${{ github.event_name == 'pull_request' && '5,000 sample' || '100k' }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with: { deno-version: "v2.9.6" }
+      - name: Generator hash and label rules
+        run: deno run -A --no-check evals/scenarios/gen.ts --check
+      - name: Grader unit tests
+        run: deno test -A --no-check evals/scenarios/grade.test.ts
+      - name: Grade
+        env:
+          COUNT: ${{ github.event_name == 'pull_request' && '5000' || (inputs.count || '100000') }}
+        run: |
+          set -o pipefail
+          deno run -A --no-check evals/scenarios/run.ts --count "$COUNT" --workers 4 --label "ci-$COUNT" --out-dir "$RUNNER_TEMP/scenarios" 2>&1 | tee "$RUNNER_TEMP/scenarios.log"
+      - name: Scorecard in the job summary
+        if: always()
+        run: cat "$RUNNER_TEMP"/scenarios/scenarios-*.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scenarios-${{ github.sha }}
+          path: ${{ runner.temp }}/scenarios/
+          if-no-files-found: ignore

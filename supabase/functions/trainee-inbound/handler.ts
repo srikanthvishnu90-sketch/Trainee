@@ -52,8 +52,8 @@ export async function handleInbound(req: Request, d: InboundDeps): Promise<Respo
     env: d.env, now: d.now, store: d.store(), render: adapter.render, chat: d.chat,
     reply: (contact, bubbles) => send(contact, bubbles),
     deliver: (a) => d.deliverReply({ userId: a.userId, key: a.key, apiKey, now: a.now }),
-    // D-066 (P11, the thread never sits silent): a turn still running after the latency budget gets the one short interim line
-    // the other channels send (channel_voice.ts ackFor), as Telegram and WhatsApp do. LoopMessage has no typing indicator here.
+    // D-114 (2026-12-05): no interim text; LoopMessage has no typing indicator or reaction here, so nothing is sent while a
+    // turn runs (the budget only marks a slow turn).
     ackAfterMs: LATENCY_BUDGET.ackAfterMs,
     ...(d.timers ? { timers: d.timers } : {}),
   });

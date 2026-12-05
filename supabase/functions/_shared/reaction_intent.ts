@@ -2,7 +2,7 @@
 // replaced on Telegram by a reaction on the person's own message (Bot API setMessageReaction), chosen by what the message
 // is. The list is fixed here, in code. Channels without reactions send nothing in its place. A reaction is acknowledgement
 // only: it never claims a result, and a thank-you takes the reaction alone, with no text.
-// Wiring it into channel_inbound.ts in place of ackFor waits on an architect amendment: tests/architect pins the interim text.
+// Wired in channel_inbound.ts (D-114, 2026-12-05): sent at once on Telegram; no interim text on any channel.
 
 export const REACTIONS = Object.freeze({
   work: "👀", // a work request

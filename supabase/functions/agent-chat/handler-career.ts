@@ -68,7 +68,7 @@ const peopleSearchCache = new Map<string, { at: number; out: AlumniResult }>(); 
 // when it cannot, the research reader reads nothing (fails closed) instead of fetching without the resolved-address check.
 if (researchReplyOn(Deno.env)) void dnsProbe();
 import { AGENT_BRAIN_RELEASED, chooseBrain, agentTurn, HISTORY_WINDOW, historyWindow, nonEmptyReply, summaryFor } from "./career_brain.ts";
-import { brainMode, draftContinuation, FOLLOWUP_INTENT, questionShaped, researchOverAction, stagedRoute, stagedToolPolicy } from "./career_staged.ts";
+import { brainMode, draftContinuation, FOLLOWUP_INTENT, questionShaped, recordCodeDiscussion, researchOverAction, stagedRoute, stagedToolPolicy } from "./career_staged.ts";
 import { BOUNDARY_LINE, BOUNDARY_SAID, boundaryOf, correctionOf, hypotheticalOf, plainAnswer } from "../_shared/agent/turn_notes.ts"; // D-061 G1, G6, G8, G9
 import { severalAsks } from "../_shared/ask_language.ts"; // D-061 G13
 // D-061 G6: a write that moves toward an external effect (a queued or prepared application, a receipt, an email on the rail).
@@ -2143,6 +2143,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
         out = { ...out, reply: `${out.reply}\n${spendNote}`, ...(out.parts ? { parts: [...out.parts, spendNote] } : {}) };
         agentMeta = { ...(agentMeta || {}), model_limit: spend.refused() };
       }
+      recordCodeDiscussion(ctx as Record<string, any>, out.intent ?? null, typedMessage, Date.now());
       const reminders = Array.isArray(loaded.reminders) ? loaded.reminders : [];
       const reminderLines = reminders.map((r:any) => typeof r.speak_line === "string" ? r.speak_line.slice(0,2000) : "").filter(Boolean);
       const respond = () => {

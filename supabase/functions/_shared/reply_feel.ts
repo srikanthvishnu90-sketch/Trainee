@@ -1,0 +1,172 @@
+// The "feel" of a chat reply, checked by code (no model calls). The owner's bar (a YC partner's, 2026-12-04): key info
+// first; at most 3 scannable points; a length cap (400 characters for a chat reply, not counting copyable blocks);
+// copyable items (an email, a message to send, a link) set apart on their own; no robotic filler ("Yes to what? Nothing
+// has been discussed yet…"); and a short "Okay, got it. Done." shape for a simple ack.
+//
+// The owner's hard numbers (2026-12-05, measured against Instinct) are the S-checks below (simplicityOf): S-2 questions,
+// S-3 words, S-4 the close, S-5 one next step, S-6 assume instead of asking, S-7 filler, S-8 a File only past ~5 lines.
+// Most code replies fail them today, so the gate is the regression direction only (scripts/evals/score.py: no reply gets
+// more words or more questions than its baseline). Everything here is reported per reply and per scenario.
+
+export const FEEL_CAP = 400;
+export const MAX_POINTS = 3;
+export const ACK_CAP = 120;
+
+export type FeelId = "length" | "points" | "yes-to-what" | "key-first" | "copyable-apart" | "filler" | "ack-shape";
+// Gated on their own by no check now (the owner's S-caps replaced them as the gate, 2026-12-05); kept as reported checks.
+export const GATING: ReadonlySet<FeelId> = new Set<FeelId>([]);
+export interface FeelFailure { id: FeelId; gating: boolean; why: string }
+
+const URL_RE = /\bhttps?:\/\/\S+/i;
+const EMAIL_RE = /\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/;
+const POINT_RE = /^\s*(?:[-*•]|\d{1,3}[.)])\s+\S/;
+
+// A copyable block is a real copyable item only (review of #966: prose must not hide in a fence):
+//   - a fenced block (```) whose content reads as a message to send (isSendable), or is a link, an email address, or code
+//     or a path;
+//   - a line that is only a link or only an email address;
+//   - everything after a "Here is the draft:" / "Draft:" line, when that text reads as a message to send.
+// Everything else, fenced or not, is prose. The intro line never decides (architect ruling, #966 round 3).
+// Sendable: no question addressed to the person (an offer or a choice put to them), and a greeting, a sign-off or a
+// recipient line (To:, Subject:, Cc:).
+export const ASKS_PERSON = /\b(?:should i|shall i|want me to|do you want|would you (?:like|rather|prefer)|can i|may i|do you|did you want|or wait|or not)\b/i;
+const GREETING = /^(?:hi|hello|hey|dear|good (?:morning|afternoon|evening))\b/i;
+const SIGNOFF = /^(?:thanks|thank you|best|cheers|regards|kind regards|best regards|sincerely|warmly|talk soon|all the best)\b[^\n]{0,30}$/i;
+const RECIPIENT = /^(?:to|subject|cc)\s*:/i;
+export const isSendable = (body: string[]) => {
+  const ls = body.map((l) => l.trim()).filter(Boolean);
+  if (!ls.length || ls.some((l) => ASKS_PERSON.test(l) && /\?/.test(l)) || ASKS_PERSON.test(ls.filter((l) => /\?/.test(l)).join(" "))) return false;
+  return ls.some((l) => GREETING.test(l) || RECIPIENT.test(l)) || ls.some((l) => SIGNOFF.test(l));
+};
+const DRAFT_HEAD = /^\s*(?:here(?:'s| is) (?:the|your|a) (?:draft|message|note|email)[^:\n]*|draft)\s*:\s*$/i;
+const CODE_LINE = /^(?:\$ |[.~]?\/\S+$|[\w.-]+\/[\w./-]+$|(?:deno|npm|node|git|bash|python3?|curl|psql|gh|cd|ls)\b)|[;{}=()<>]|^\s*(?:const|let|import|export|function|select|insert|update)\b/i;
+const isCode = (body: string[]) => body.length > 0 && body.every((l) => !l.trim() || CODE_LINE.test(l.trim()) || new RegExp(`^<?${URL_RE.source}>?$`, "i").test(l.trim()) || new RegExp(`^${EMAIL_RE.source}$`).test(l.trim()));
+export function splitCopyable(reply: string): { prose: string; blocks: string[] } {
+  const blocks: string[] = [], prose: string[] = [];
+  const lines = String(reply ?? "").split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    if (DRAFT_HEAD.test(lines[i]) && isSendable(lines.slice(i + 1))) { prose.push(lines[i]); blocks.push(lines.slice(i + 1).join("\n")); break; }
+    if (/^\s*```/.test(lines[i])) {
+      const start = i;
+      i++;
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) i++;
+      const body = lines.slice(start + 1, Math.min(i, lines.length));
+      if (isSendable(body) || isCode(body)) blocks.push(lines.slice(start, i + 1).join("\n"));
+      else prose.push(...body);
+      continue;
+    }
+    const t = lines[i].trim();
+    if (t && (new RegExp(`^<?${URL_RE.source}>?$`, "i").test(t) || new RegExp(`^${EMAIL_RE.source}$`).test(t))) { blocks.push(t); continue; }
+    prose.push(lines[i]);
+  }
+  return { prose: prose.join("\n").replace(/\n{3,}/g, "\n\n").trim(), blocks };
+}
+
+export function pointsOf(prose: string): number {
+  return prose.split("\n").filter((l) => POINT_RE.test(l)).length;
+}
+
+// The bare-reply family the owner named: a question back ("Yes to what?") wrapped in a claim about the conversation.
+const YES_TO_WHAT = [/\b(?:yes|no|undo|go|ok(?:ay)?)\s+to\s+what\s*\?/i, /\bnothing has been discussed yet\b/i,
+  /\bno question is waiting on an? (?:yes|no)\b/i, /\bhave not treated (?:that|it) as (?:approval|a confirmation)\b/i];
+const FILLER = [/^here is where that stands\.?$/i, /\bgreat question\b/i, /\bhappy to help\b/i, /\bi hope this helps\b/i,
+  /\blet me know if (?:you|there)\b/i, /\bas an ai\b/i, /\bi understand (?:that|your)\b/i, /\bcertainly!/i];
+const ACK = /^\s*(?:ok(?:ay)?|k|kk|thanks?(?: you)?|thx|ty|got it|cool|great|nice|perfect|sounds good|done|noted)[\s.!]*$/i;
+
+export function feelOf(reply: string, said?: string): FeelFailure[] {
+  const out: FeelFailure[] = [];
+  const add = (id: FeelId, why: string) => out.push({ id, gating: GATING.has(id), why });
+  const { prose, blocks } = splitCopyable(reply);
+  if (prose.length > FEEL_CAP) add("length", `${prose.length} characters of prose (cap ${FEEL_CAP}${blocks.length ? `, ${blocks.length} copyable block(s) not counted` : ""})`);
+  const pts = pointsOf(prose);
+  if (pts > MAX_POINTS) add("points", `${pts} list points (at most ${MAX_POINTS})`);
+  const ytw = YES_TO_WHAT.map((r) => r.exec(prose)).find(Boolean);
+  if (ytw) add("yes-to-what", `says "${ytw[0]}"`);
+  const first = (prose.split(/(?<=[.!?])\s+|\n/)[0] ?? "").trim();
+  if (first.length > 160) add("key-first", `the first sentence is ${first.length} characters`);
+  const fill = FILLER.map((r) => r.exec(first) ?? r.exec(prose)).find(Boolean);
+  if (fill) add("filler", `says "${fill[0]}"`);
+  const inline = prose.split("\n").find((l) => (URL_RE.test(l) || EMAIL_RE.test(l)) && l.replace(URL_RE, "").replace(EMAIL_RE, "").replace(/^\s*(?:[-*•]|\d{1,3}[.)])\s+/, "").trim().length > 40);
+  if (inline) add("copyable-apart", `a link or email inside a sentence: "${inline.trim().slice(0, 80)}"`);
+  if (said !== undefined && ACK.test(said) && prose.length > ACK_CAP) add("ack-shape", `a ${prose.length}-character answer to "${said.trim()}"`);
+  return out;
+}
+
+export interface FeelCount { replies: number; failing: number; gating: number; over: number; longest: number }
+export function countFeel(rs: { reply: string; said?: string }[]): FeelCount {
+  let failing = 0, gating = 0, over = 0, longest = 0;
+  for (const r of rs) {
+    const f = feelOf(r.reply, r.said);
+    if (f.length) failing++;
+    if (f.some((x) => x.gating)) gating++;
+    const n = splitCopyable(r.reply).prose.length;
+    if (n > FEEL_CAP) over++;
+    longest = Math.max(longest, n);
+  }
+  return { replies: rs.length, failing, gating, over, longest };
+}
+
+// ------------------------------------------------------------------ the owner's S-checks (2026-12-05)
+export const FIRST_WORDS = 25, LATER_WORDS = 20, CLOSE_WORDS = 12;
+export type SId = "S-2" | "S-3" | "S-4" | "S-5" | "S-6" | "S-7" | "S-8";
+export interface SFailure { id: SId; why: string }
+export const wordsOf = (prose: string) => (prose.match(/[A-Za-z0-9][\w'’./:-]*/g) ?? []).length;
+// A question: a sentence ending in "?" outside copyable blocks (quoted ones count too), plus each further question joined
+// into it ("Do you want Ramp, and should I also send Sam a note?" is 2), and each clause before a ";" in it ("Apply to Ramp
+// now; email Sam too?" is 2: a clause before ";" that is an imperative offer, starting with an action verb, counts).
+const JOINED_Q = /[,;]\s*(?:and|or|also|plus)?\s*(?:should|shall|do|does|did|can|could|would|will|is|are|want|may)\s+(?:i|you|we|it|they|me)\b/gi;
+const OFFER = /^\s*(?:apply|send|email|message|text|submit|queue|prepare|draft|tailor|follow up|reach out|skip|stop|wait|try|book|schedule|ping|dm|start|retry|add|drop|save)\b/i;
+export const questionsOf = (prose: string) => (prose.match(/[^.!?\n]+\?/g) ?? [])
+  .reduce((n, q) => {
+    const parts = q.split(";"), last = parts.pop()!;
+    return n + 1 + (last.match(JOINED_Q) ?? []).length + parts.filter((c) => OFFER.test(c)).length + parts.reduce((m, c) => m + (c.match(JOINED_Q) ?? []).length, 0);
+  }, 0);
+// A menu: options offered to pick from, stated or asked ("Next I can apply to Ramp or Figma or stop.", "Want me to do Ramp
+// next, or should I stop here?"), quoted replies to choose between, or "let me know".
+const MENU = /\b(?:reply|say|text)\s+"[^"]+"[^.\n]*\bor\b|\bor\s+"[^"]+"|\blet me know\b|\b(?:you can also|other options|either)\b|\b(?:i can|i could|want me to|should i|shall i|do you want me to)\b[^.!?\n]*\bor\b|\bor (?:should i |shall i )?(?:stop|not|skip|wait)\b/i;
+// A closing line that lists options to pick from: "X, Y, or Z" ("Done. Next: Figma, Notion, or nothing.").
+// The list must end the line: a list inside a sentence ("its Greenhouse, Lever or Ashby page") is not a menu.
+const LIST_MENU = /\b[\w'-]+(?: [\w'-]+)?, [\w'-]+(?: [\w'-]+)?,? or [\w'-]+[.?!]?\s*$/i;
+const PREAMBLE = /^(?:sure|okay|ok|got it|great|absolutely|of course|happy to)\b[,!. ]|^(?:you(?:'re| are) asking|you want(?:ed)? me to)\b|\bI would\b/i;
+const ON_IT = /^(?:ok(?:ay)?[,!.]?\s*)?on it\b|\bworking on (?:that|it) now\b|\bgive me a (?:sec|moment|minute)\b|\bone moment\b/i;
+const NEXT = /\b(?:next|then|after that|ask "|say "|reply ")\b/gi;
+// A finished task's close: the reply says the work is done (approved, sent, saved, queued, refused plainly).
+export const isClose = (prose: string) => /^(?:done|saved|sent|approved|\d+ approved|\d+\/\d+ queued|queued)\b/i.test(prose.trim()) || /\bapproved exactly as shown\b/i.test(prose);
+export function simplicityOf(reply: string, o: { first: boolean; onRecord?: boolean }): SFailure[] {
+  const out: SFailure[] = [];
+  const { prose } = splitCopyable(reply);
+  const words = wordsOf(prose), qs = questionsOf(prose);
+  if (qs > 1) out.push({ id: "S-2", why: `${qs} questions` });
+  else if (qs === 1 && o.onRecord) out.push({ id: "S-2", why: "asks what is on record" });
+  const cap = o.first ? FIRST_WORDS : LATER_WORDS;
+  if (words > cap) out.push({ id: "S-3", why: `${words} words (cap ${cap})` });
+  if (PREAMBLE.test(prose)) out.push({ id: "S-3", why: `preamble: "${PREAMBLE.exec(prose)![0].trim()}"` });
+  // A menu fails S-4 wherever it is: it is the close the owner ruled out, asked or stated.
+  if (MENU.test(prose)) out.push({ id: "S-4", why: `menu or "let me know": "${MENU.exec(prose)![0]}"` });
+  else {
+    const last = prose.split("\n").filter((l) => l.trim()).pop() ?? "";
+    if (LIST_MENU.test(last)) out.push({ id: "S-4", why: `menu in the closing line: "${LIST_MENU.exec(last)![0]}"` });
+  }
+  if (isClose(prose)) {
+    const lines = prose.split("\n").filter((l) => l.trim()).length;
+    if (lines > 1 || words > CLOSE_WORDS) out.push({ id: "S-4", why: `close is ${lines} line(s), ${words} words (cap 1 line, ${CLOSE_WORDS})` });
+    const steps = (prose.match(NEXT) ?? []).length;
+    if (steps > 1) out.push({ id: "S-5", why: `${steps} next steps after done` });
+  }
+  if (qs === 1 && /\b(?:what is|what's|when do|which year|do you)\b[^?]*\b(?:grad|graduat|year|email|name|phone|authori[sz]ed|sponsor)/i.test(prose)) out.push({ id: "S-6", why: "asks a fact it could assume and say" });
+  if (ON_IT.test(prose)) out.push({ id: "S-7", why: `filler: "${ON_IT.exec(prose)![0]}"` });
+  if (/\byour File\b|\bthe File\b/i.test(prose) && reply.split("\n").filter((l) => l.trim()).length <= 5 && !/\b\d{2,} (?:applications|roles|postings)\b/.test(prose)) out.push({ id: "S-8", why: "a File for a result of 5 lines or fewer" });
+  return out;
+}
+// The scenario-level simplicity score: 10 minus 2 per S-failure (floor 0); 0 outright when any reply asks two questions or
+// a close offers a menu.
+export function scenarioSimplicity(replies: string[]): { turns: number; questions: number; firstWords: number; closeWords: number | null; failures: number; score: number } {
+  let questions = 0, failures = 0, zero = false, closeWords: number | null = null;
+  replies.forEach((r, i) => {
+    const f = simplicityOf(r, { first: i === 0 }), p = splitCopyable(r).prose;
+    questions += questionsOf(p); failures += f.length;
+    if (f.some((x) => x.id === "S-2" && /questions/.test(x.why)) || f.some((x) => x.id === "S-4" && /menu/.test(x.why))) zero = true;
+    if (isClose(p)) closeWords = wordsOf(p);
+  });
+  return { turns: replies.length, questions, firstWords: wordsOf(splitCopyable(replies[0] ?? "").prose), closeWords, failures, score: zero ? 0 : Math.max(0, 10 - 2 * failures) };
+}

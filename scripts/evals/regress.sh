@@ -9,6 +9,7 @@
 # What runs (no model calls, no network beyond 127.0.0.1, about 1-3 minutes plus the slop variants):
 #   evals/career/mass-apply-conversations/run.ts   15 mass-apply conversation scenarios through the real handler
 #   evals/career/mass-apply-conversations/slop.ts  each scenario rewritten into texting slop (seed 20261129, 5 variants)
+#   scripts/evals/feel.ts                          the feel check over the mass-apply replies (no model calls)
 # Needs Deno and Postgres 16 binaries (PGBIN, or on PATH).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -28,7 +29,10 @@ if [ -z "${SKIP_RUN:-}" ]; then
   grep -E "^MA[0-9]+ |mean" "$T/ma.log" | sed 's/^/  /' || true
 fi
 mkdir -p evals/baselines
-python3 scripts/evals/score.py collect "$MA" "$SLOP" "$T/scores.json"
+# The $0 feel check over the mass-apply replies: the owner's S-caps, gated in the regression direction (no reply or
+# scenario gains words or questions; a new reply is held to its S-cap); the earlier length/points checks are reported.
+deno run -A scripts/evals/feel.ts "$MA" "$T/feel.json"
+python3 scripts/evals/score.py collect "$MA" "$SLOP" "$T/scores.json" "$T/feel.json"
 # History is recorded only when asked (RECORD=1, as CI does) or when the baseline moves, so a local run leaves no diff.
 if [ -n "${RECORD:-}" ] || [ "${1:-}" = "--update-baseline" ]; then
   python3 -c "import json;d=json.load(open('$T/scores.json'));print(json.dumps(d,sort_keys=True))" >> "$HIST"

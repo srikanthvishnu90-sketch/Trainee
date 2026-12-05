@@ -23,6 +23,7 @@ import { newFitCache, searchPostings, type SearchHit } from "./career_search.ts"
 import { NO_CLOCK, type TurnClock } from "../agent-chat/turn_clock.ts";
 import { searchWords, wordStem } from "./career_ingest.ts";
 import { correctedAsk, refinedAsk } from "./search_correction.ts";
+import { NEAR_ME, pendingPlaceAsk } from "./search_ask_min.ts"; // WO-134 (a)
 import { blockerAsk, inMetro, METRO, remoteInUs, widenedAsk, withScope } from "./search_widen.ts";
 import { arrangementOf, checkedAt, nextWidening, placesLine, roleVariants, studentWindowOf, wantOf } from "./search_shortlist.ts";
 import { apiUrlFor, ashbyBoardFor, type LinkCheck, liveOnly, SEARCH_CHECK_MAX, searchCheck } from "./link_check.ts";
@@ -378,7 +379,9 @@ export interface SearchAsk { role: string; place: string | null; remote: boolean
   // re-checked before it is shown. Otherwise every role is listed as not re-checked (no page is fetched).
   verify?: boolean;
   // How many roles were asked for ("find me 5"), kept with the search so a widening or the blocker question keeps it.
-  want?: number | null }
+  want?: number | null;
+  // WO-134 (a): the person said "near me": the place is their confirmed city (search_ask_min.ts).
+  nearMe?: boolean }
 export interface SearchJudgeResult {
   reply: string; status: "ranked" | "judged" | "none"; source: "live" | "snapshot" | "none";
   shortlist: ShortlistEntry[]; accounting: Accounting | null; modelCalled: boolean;
@@ -781,6 +784,16 @@ export function searchReplyParts(o: { message: string; said: { append?: boolean;
   return { why, resumeLine };
 }
 export function askFor(message: string, routerOut: { intent?: string; resultStatus?: string } | null, discovery: any): { ask: SearchAsk; append: boolean; explain?: boolean } | null {
+  // WO-134 (a), review of #965 (HIGH 2): "near me" is a search whose place is the person's confirmed city (search_ask_min.ts
+  // planSearchAsk), never the literal "me": the phrase is read out and the ask is marked.
+  if (NEAR_ME.test(String(message ?? ""))) {
+    const plain = String(message).replace(NEAR_ME, " ").replace(/\s+/g, " ").trim();
+    const r = plain ? askFor(plain, routerOut, discovery) : null;
+    return r ? { ...r, ask: { ...r.ask, place: null, remote: false, remoteOnly: false, nearMe: true } } : null;
+  }
+  // WO-134 (a): the answer to the one place question the last turn asked ("chicago", "anywhere") runs the search it was asked for.
+  const answered = pendingPlaceAsk(message, discovery);
+  if (answered) return { ask: answered, append: false };
   // Spec 2.3: a correction ("remote only", "only individual-contributor roles") replaces the constraint of the last search;
   // the router's own reading of it (a search for the role "remote only") is not used.
   const fixed = correctedAsk(message, discovery);

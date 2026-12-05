@@ -768,7 +768,20 @@ export function recordOutreach(events: EventStore | null | undefined, userId: st
 
 // ------------------------------------------------------------------------------------------------ the turn
 const listOf = (ds: OutreachDraft[]) => ds.map((d) => `${d.n} ${d.recipient.name}${d.recipient.firm ? ` (${d.recipient.firm})` : ""}`).join(", ");
+// D-114: approving a draft queues a send, an outbound effect, so while career work is paused nothing is approved or queued;
+// the draft stays as shown, to approve after the pause is lifted.
+export const PAUSED_APPROVE_REPLY = "Career work is paused, so nothing was approved or sent. Say \"resume career work\" to lift the pause, then approve again.";
+// The store as a paused account sees it: no draft or action moves to approved (backstop for every approval path).
+export function pausedOutreachStore<S extends { update: (...a: any[]) => Promise<boolean> }>(store: S, paused: boolean): S {
+  if (!paused) return store;
+  return new Proxy(store, { get(t, k, r) {
+    if (k === "update") return async (u: string, d: { status?: string }, g?: unknown) => d?.status === "approved" || d?.status === "queued" || d?.status === "sending" ? false : (t as any).update(u, d, g);
+    const v = Reflect.get(t, k, r); return typeof v === "function" ? v.bind(t) : v;
+  } }) as S;
+}
 export async function outreachTurn(o: {
+  // D-114: career work is paused: an approval approves nothing and queues nothing.
+  paused?: boolean;
   message: string; userId: string; threadId: string; now: number; store: OutreachStore; events?: EventStore | null;
   redraft?: (d: OutreachDraft) => Promise<Drafted>; gmailConnected?: () => Promise<boolean>; connectAsk?: string; tz?: string;
   // D-MN-1/2: called once per answer with exactly the drafts this answer approved, each with the hash it was approved
@@ -876,6 +889,7 @@ export async function outreachTurn(o: {
   }
   // send: approve exactly the drafts named, each bound to the exact message shown.
   const want = r.all ? numbers.filter((n) => !r.except.includes(n)) : r.ns;
+  if (o.paused && want.length) return { reply: PAUSED_APPROVE_REPLY, status: "paused", intent: OUTREACH_INTENT };
   const approved: OutreachDraft[] = [], not: string[] = [];
   for (const n of want) {
     const d = byN.get(n)!;

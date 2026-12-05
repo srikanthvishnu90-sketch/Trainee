@@ -33,6 +33,7 @@ type Card = Extract<ContactCard, { ok: true }>;
 export interface ShownCard { contact_id: string; hook: number; card: Card }
 export interface ContactTurnOut { reply: string; intent: string; status: string; meta?: Record<string, unknown> }
 export interface ContactTurnDeps {
+  paused?: boolean; // D-114: career work is paused
   env: (k: string) => string | undefined; // read at every call: never cached
   mx: MxResolver; // the recipient domain's mail server, asked when the person confirms an address they gave
   contacts: Pick<ContactStore, "get" | "suppressed" | "save"> & { byName(userId: string, name: string, company?: string | null): Promise<string[]> };
@@ -158,7 +159,7 @@ export async function contactTurn(o: { message: string; userId: string; now: num
   }
   const boxes = await d.mailboxes(o.userId);
   if (!boxes.length) return refuse("no_mailbox", "Connect your Gmail or Outlook first: emails go only from your own account. Nothing was sent.");
-  const r = await approveContactCard({ userId: o.userId, card: shown.card, yesHash: shown.card.hash, contact, now: o.now, config: cfg, store: d.store, rail: { ...d.rail, which: async () => boxes },
+  const r = await approveContactCard({ paused: d.paused, userId: o.userId, card: shown.card, yesHash: shown.card.hash, contact, now: o.now, config: cfg, store: d.store, rail: { ...d.rail, which: async () => boxes },
     limits: d.limits, suppressed: (es) => d.contacts.suppressed(es) });
   if (!r.ok) return refuse(r.why, r.reply);
   const box = PROVIDER[boxes[0].id];

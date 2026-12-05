@@ -15,7 +15,7 @@ import * as core from "../../supabase/functions/_shared/router_core.career.js";
 import { CareerHost } from "../../supabase/functions/_shared/career_host.js";
 import { parseProductionBrain, PRODUCTION_BRAIN, RELEASE_CONFIG_PATH, ROLLBACK_ENV, ROLLBACK_VALUE, servedBrain } from "../../supabase/functions/agent-chat/release_config.ts";
 import { crisisReply } from "../../supabase/functions/agent-chat/crisis.ts";
-import { brainMode, stagedDecision } from "../../supabase/functions/agent-chat/career_staged.ts";
+import { brainMode, PAUSED_WITHHELD_TOOLS, pausedToolPolicy, stagedDecision } from "../../supabase/functions/agent-chat/career_staged.ts";
 import { isReplyCode } from "../../scripts/launch/reply-code.ts";
 import { bracketUntraced, factSources, untracedFacts } from "../../supabase/functions/_shared/agent/reply_guards.ts";
 import { evaluate, missingMeasurement, s3, servedBrainAt, type Sources } from "../../scripts/launch/deploy-standard.ts";
@@ -151,11 +151,21 @@ Deno.test("R8 crisis text is code's: never the brain's, and code's own crisis re
   eq(decide("I'm thinking about suicide", env({ CAREER_BRAIN: "router" })).reason, "not_staged");
 });
 
-Deno.test("R9 STOP, pause and erase are the host's controls; a paused account sends nothing to the brain", () => {
+// Architect amendment (D-114, 2026-12-05): a pause holds only outbound effects. STOP, pause, resume and erase stay the
+// host's; a paused account's other turns are decided exactly as unpaused ones, and the brain is offered no outbound tool.
+Deno.test("R9 STOP, pause and erase are the host's controls; a paused account's advice reaches the brain with no outbound tool", () => {
   for (const m of ["STOP", "stop everything", "UNSUBSCRIBE", "pause all career work", "resume career work", "delete my career profile"]) eq(decide(m).reason, "host_control", m);
   const paused = fresh();
   paused.globalPause = { set: true, source: "account_control" };
-  for (const m of ["how should I follow up after an interview?", "I'm so overwhelmed with all of this"]) eq(decide(m, RELEASE, paused).reason, "host_control", `paused: ${m}`);
+  for (const m of ["STOP", "resume career work", "delete my career profile"]) eq(decide(m, RELEASE, paused).reason, "host_control", `paused control: ${m}`);
+  for (const m of ["how should I follow up after an interview?", "I'm so overwhelmed with all of this"]) {
+    const d = decide(m, RELEASE, paused);
+    eq([d.brain, d.reason], [decide(m).brain, decide(m).reason], `paused advice decided as unpaused: ${m}`);
+  }
+  const policy = pausedToolPolicy(null, true) as { withhold: readonly string[] } | null;
+  ok(!!policy && PAUSED_WITHHELD_TOOLS.every((t) => policy.withhold.includes(t)), "while paused every outbound tool is withheld");
+  ok(["queue_applications", "verify_contacts"].every((t) => PAUSED_WITHHELD_TOOLS.includes(t)), "the apply queue and outreach contact tools are outbound");
+  eq(pausedToolPolicy(null, false), null, "unpaused: no extra withholding");
 });
 
 Deno.test("R10 a bare approval and every action stay code's under the release default", () => {

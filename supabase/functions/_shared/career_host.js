@@ -376,8 +376,12 @@ const CareerHost = (() => {
     // A hold beside another ask is not the host's turn: the ask is answered and the handler applies the hold after it.
     const stop = stopControlOf(ask);
     if (stop && !(stop.kind === "workflow" && stop.alongside)) return true;
-    return !!(ctx && ctx.globalPause && ctx.globalPause.set === true && ctx.globalPause.source === "account_control");
+    // D-114 (2026-12-05): a pause holds only outbound effects. A paused account's other turns are not the host's: they may
+    // reach the brain, whose outbound tools are withheld while paused (career_staged.ts PAUSED_WITHHELD_TOOLS), and an
+    // outbound ask is held by 142's pause gate in one line.
+    return false;
   }
+  const PAUSED_CATCH_ALL = "Career work is paused: nothing is sent, submitted or applied for while it stands. I can still answer questions, find roles and draft for you. Say \"resume career work\" to lift the pause. What would you like to work on?";
   function applyHostControl(text, ctx) {
     if (!ctx.userId || typeof text !== "string") return null;
     const ask = text.trim();
@@ -709,7 +713,10 @@ const CareerHost = (() => {
       // only (source:"account_control" — the transactional account record);
       // router pauses fall through to dispatch, where 142's ownership-layer
       // pause control + action-only gate enforce them.
-      if (ctx.globalPause && ctx.globalPause.set === true && ctx.globalPause.source === "account_control") return { reply: "Career work is paused, so I didn't start anything. Text \"resume career work\" to pick back up.", intent: "career_paused", resultStatus: "blocked", action: null, handler: "CareerHostControl", contained: false, capabilities: workerCapabilities };
+      // PAUSE ANSWERS FIRST (architect ruling, 2026-12-04): the account pause no longer answers every turn with a pause
+      // paragraph. It holds only outbound effects: the turn dispatches, and 142's pause gate (pausedOf reads this same
+      // ctx.globalPause) holds a send, submit or launch in one line; the send paths keep their own paused checks
+      // (career_user_quiet, apply_trust, apply_all_yes). D-114: the turn may reach the brain, with outbound tools withheld.
       const dispatch = () => {
         let r = CareerAccess.handleChat(text, ctx);
         if (r) { handler = "CareerAccess"; return ensureEndingGuarantee(r, CareerReply); }
@@ -729,6 +736,12 @@ const CareerHost = (() => {
         caseId: "live-turn",
         sessionId: ctx.threadId || "live",
       });
+      // D-114: HELP (the texting keyword, alone) on a paused account that no handler owns says the pause plainly and how
+      // to lift it, instead of the generic "what should we work on first?". Every other turn is answered as if unpaused.
+      const pausedHere = !!(ctx.globalPause && ctx.globalPause.set === true);
+      if (pausedHere && (outcome.contained || !outcome.result) && /^\s*help\s*[.!?]*\s*$/i.test(String(text || ""))) {
+        return { reply: PAUSED_CATCH_ALL, intent: null, resultStatus: null, handler, contained: !!outcome.contained, result: null, capabilities: workerCapabilities };
+      }
       if (outcome.contained) {
         return { reply: outcome.replyText, intent: null, resultStatus: null, handler, contained: true, result: null, capabilities: workerCapabilities };
       }

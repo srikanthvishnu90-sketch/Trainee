@@ -13,14 +13,14 @@
 //                     it again). Nothing is sent here: the rail's worker sends later, and this page says Sent only from the draft's row.
 // The rail is injected. Tests pass a recording outbox (no worker, no Gmail): nothing is ever sent from a test.
 import { automatedInbox } from "./automated_inbox.ts";
-import { blockedAddresses, isMailReply, messageOf, type OutreachDraft, type OutreachStore, payloadHash, supabaseOutreachStore } from "./career_outreach.ts";
+import { blockedAddresses, isMailReply, messageOf, type OutreachDraft, type OutreachStore, payloadHash, PAUSED_APPROVE_REPLY, supabaseOutreachStore } from "./career_outreach.ts";
 import { type OutreachDeps, queueApprovedOutreach } from "./career_send_rail.ts";
 import type { Act } from "./file_family.ts";
 import type { MessageReview } from "./file_family_apply.ts";
 import type { FamilyRec, FamilyRecords } from "./file_family_serve.ts";
 
 export type MessageStore = Pick<OutreachStore, "update" | "blocked" | "dnc"> & Required<Pick<OutreachStore, "drafts">>;
-export interface MessageDeps { store: MessageStore; rail: OutreachDeps | null }
+export interface MessageDeps { store: MessageStore; rail: OutreachDeps | null; paused?: (userId: string) => Promise<boolean | null> }
 
 const ADDR = /^[a-z0-9._%+-]+@(?:[a-z0-9-]+\.)+[a-z]{2,24}$/;
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
@@ -66,14 +66,24 @@ export function messageRecords(o: MessageDeps): FamilyRecords {
     },
   };
 }
+// D-114: whether career work is paused (career:account paused, the account record the send paths read). null: unread.
+export const supabaseAccountPaused = (admin: any) => async (userId: string): Promise<boolean | null> => {
+  const r = await admin.from("career_watch_kv").select("value").eq("user_id", userId).eq("key", "career:account").maybeSingle();
+  return r.error ? null : r.data?.value?.paused === true;
+};
 // The deployed store, with drafts() (supabaseOutreachStore always has it).
 export const outreachDrafts = (admin: unknown) => supabaseOutreachStore(admin) as MessageStore;
 
-export type SendResult = { ok: true; title: string; lines: string[] } | { ok: false; status: number; why: "not_found" | "stale" | "not_waiting" | "blocked" | "off" | "refused"; title: string; lines: string[] };
+export type SendResult = { ok: true; title: string; lines: string[] } | { ok: false; status: number; why: "paused" | "not_found" | "stale" | "not_waiting" | "blocked" | "off" | "refused"; title: string; lines: string[] };
 const NOTHING = "Nothing was approved or sent.";
 // The POST "approvesend": fields msg (the draft id the record names) and h (the payload hash the page showed).
 export async function approveSendPost(o: MessageDeps, userId: string, draftId: string, postedHash: string, now: number): Promise<SendResult> {
   const no = (status: number, why: Extract<SendResult, { ok: false }>["why"], title: string, ...lines: string[]): SendResult => ({ ok: false, status, why, title, lines: [...lines, NOTHING] });
+  // D-114: approving queues a send; while career work is paused nothing is approved, and the draft stays as shown.
+  if (o.paused) {
+    const p = await o.paused(userId).catch(() => null);
+    if (p !== false) return { ok: false, status: 423, why: "paused", title: p ? "Career work is paused" : "Couldn't check your account", lines: [p ? PAUSED_APPROVE_REPLY : "I couldn't read whether career work is paused, so nothing was approved or sent. Try again in a minute."] };
+  }
   if (!o.rail) return no(503, "off", "Sending isn't switched on", "Sending from your account isn't switched on yet.");
   const [d] = await o.store.drafts(userId, [draftId]).catch(() => []);
   if (!d || d.id !== draftId || isMailReply(d)) return no(404, "not_found", "This message isn't here", "It is not one of your drafts any more.");

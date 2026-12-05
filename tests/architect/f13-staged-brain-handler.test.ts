@@ -17,7 +17,7 @@ import { pgBinDir, type Pg, startPg } from "../flow/pg.ts";
 import { careerHandler, type Chat, supabaseParity } from "../flow/handler.ts";
 import * as core from "../../supabase/functions/_shared/router_core.career.js";
 import { CareerHost } from "../../supabase/functions/_shared/career_host.js";
-import { STAGED_WITHHELD_TOOLS } from "../../supabase/functions/agent-chat/career_staged.ts";
+import { PAUSED_WITHHELD_TOOLS, STAGED_WITHHELD_TOOLS } from "../../supabase/functions/agent-chat/career_staged.ts";
 import { crisisReply } from "../../supabase/functions/agent-chat/crisis.ts";
 import { anthropicWire } from "./helpers/anthropic_wire.ts";
 
@@ -133,12 +133,17 @@ Deno.test({ name: "F13: the staged brain release at the real handler", sanitizeR
       eq([yes.intent, yes.resultStatus, yes.body.meta.brain], ["career_resume_ingest", "completed", undefined], `the yes confirms exactly the shown facts: ${yes.reply}`);
       const paused = await say(chat, "pause all career work");
       eq([paused.intent, paused.body.meta.brain], ["career_paused", undefined]);
-      // While paused every turn is the host's, advice included: nothing reaches the brain.
+      // Architect amendment (D-114, 2026-12-05): a pause holds only outbound effects. Advice while paused may reach the brain
+      // (a model call is not an outbound effect), but no external-effect tool is offered or runs while paused.
+      // Was: "While paused every turn is the host's, advice included: nothing reaches the brain."
+      const before = calls.length;
       const asked = await say(chat, ADVICE);
-      eq(asked.body.meta.brain, undefined, asked.reply);
+      for (const call of calls.slice(before)) for (const w of [...STAGED_WITHHELD_TOOLS, ...PAUSED_WITHHELD_TOOLS]) assert(!call.tools.includes(w), `paused: ${w} is not offered`);
+      assert(!/\b(sent|submitted|applied)\b/i.test(asked.reply) || /nothing was (sent|submitted)/i.test(asked.reply), `paused: no outbound claim: ${asked.reply}`);
+      const asks = calls.length - before;
       const stop = await say(chat, "STOP");
       eq(stop.body.meta.brain, undefined, stop.reply);
-      eq(calls.length, n, "no model call on an approval, a pause or STOP");
+      eq(calls.length, n + asks, "no model call on an approval, a pause or STOP");
     });
 
     await t.step("D-035 unset: a fact the model invents about the person is never delivered (fact lock, D-007)", async () => {

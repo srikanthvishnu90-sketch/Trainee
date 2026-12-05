@@ -69,7 +69,7 @@ const peopleSearchCache = new Map<string, { at: number; out: AlumniResult }>(); 
 // when it cannot, the research reader reads nothing (fails closed) instead of fetching without the resolved-address check.
 if (researchReplyOn(Deno.env)) void dnsProbe();
 import { AGENT_BRAIN_RELEASED, chooseBrain, agentTurn, HISTORY_WINDOW, historyWindow, nonEmptyReply, summaryFor } from "./career_brain.ts";
-import { brainMode, draftContinuation, FOLLOWUP_INTENT, questionShaped, recordCodeDiscussion, researchOverAction, stagedRoute, stagedToolPolicy } from "./career_staged.ts";
+import { brainMode, draftContinuation, FOLLOWUP_INTENT, questionShaped, pausedToolPolicy, recordCodeDiscussion, researchOverAction, stagedRoute, stagedToolPolicy } from "./career_staged.ts";
 import { BOUNDARY_LINE, BOUNDARY_SAID, boundaryOf, correctionOf, hypotheticalOf, plainAnswer } from "../_shared/agent/turn_notes.ts"; // D-061 G1, G6, G8, G9
 import { severalAsks } from "../_shared/ask_language.ts"; // D-061 G13
 // D-061 G6: a write that moves toward an external effect (a queued or prepared application, a receipt, an email on the rail).
@@ -123,7 +123,7 @@ import { CONFIRM_INTENT, confirmWhichTurn, supabaseConfirmStore } from "../_shar
 import { EMAIL_INTENT, emailTurn, supabaseEmailStore, supabaseResumes } from "../_shared/career_apply_email.ts";
 import { CAREER_SEND_SCOPE, careerTokenFor, sendMail } from "../_shared/career_mail_gmail.ts";
 import { supabaseDigestStore, supabaseInterviewStore } from "../_shared/career_brief_store.ts";
-import { draftFor, outreachTurn, supabaseOutreachStore } from "../_shared/career_outreach.ts";
+import { draftFor, outreachTurn, PAUSED_APPROVE_REPLY, pausedOutreachStore, supabaseOutreachStore } from "../_shared/career_outreach.ts";
 import { queueApprovedOutreach, sendRailOn } from "../_shared/career_send_rail.ts"; // MASS NETWORKING M1
 import { contactsByName, contactTurn, lastReplyRow, outreachSignature } from "../_shared/career_contact_turn.ts"; // R10 contact outreach wiring
 import { supabaseContactStore } from "../_shared/career_contact_pipeline.ts";
@@ -755,7 +755,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       // it): nothing is queued and nothing is left waiting for a later "yes" (career_networking.ts siteRefusedTurn).
       const siteNo = !codeFirst && !tapIn && !connAns && !careerTask && !careerBatch && !host.isHostControlled(message, ctx)
         ? await siteRefusedTurn({ message, userId: user.id, threadId: tid, now: Date.now(), state: ctx as unknown as Record<string, unknown>,
-            store: supabaseOutreachStore(admin), events, model: null })
+            store: pausedOutreachStore(supabaseOutreachStore(admin), (ctx as any).globalPause?.set === true), events, model: null })
           .catch((e) => { console.error("site refusal turn:", e?.message ?? e); return null; })
         : null;
       const outlookAns = !codeFirst && !tapIn && !connAns && !siteNo && !careerTask && !careerBatch && outlookAsk(message)
@@ -884,7 +884,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
         const pMeter = ledger.track(newMeter()), pCfg = careerModelConfig(Deno.env);
         const pModel = (payload: any) => callModel(pCfg, payload, { meter: pMeter, role: "chat" });
         try {
-          const pPostings = supabasePostingsDb(admin), pOutreach = supabaseOutreachStore(admin);
+          const pPostings = supabasePostingsDb(admin), pOutreach = pausedOutreachStore(supabaseOutreachStore(admin), (ctx as any).globalPause?.set === true);
           const pF1 = feature1Deps({ admin, userId: user.id, env: Deno.env, fetch: (i, init) => fetch(i, init), posting: (id) => pPostings.get(id) });
           const pAsk = supabaseEmployerAskStore(admin);
           const p = await plannerTurn({
@@ -895,7 +895,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
               return r.error ? null : ((r.data?.[0]?.meta as any)?.intent ?? null);
             },
             router: async (text) => { await ensurePool(text); return clock.sync("router", () => host.runTurn(text, ctx)) as any; },
-            apply: (text, shortlist) => applyTurn({ ...pF1.apply, message: text, typed: typedMessage, userId: user.id, now: Date.now(), postings: pPostings, wants: supabaseWantStore(admin),
+            apply: (text, shortlist) => applyTurn({ ...pF1.apply, message: text, typed: typedMessage, userId: user.id, now: Date.now(), postings: pPostings, wants: supabaseWantStore(admin), paused: (ctx as any).globalPause?.set === true,
               apps: () => supabaseApplications(admin)(user.id), facts: chatScreenFacts(CareerProfile.confirmedFacts((ctx as any).profile ?? {}), ((ctx as any).statedFacts?.facts ?? []) as any[]),
               shortlist: shortlist as any, limits: paceReader(admin, user.id), employerAnswers: () => pAsk.answers(tid) }) as any,
             networking: (text) => networkingTurn({ message: text, userId: user.id, threadId: tid, now: Date.now(), state: ctx as unknown as Record<string, unknown>, store: pOutreach, events, attachments: [], postings: supabaseReferralPostings(admin),
@@ -976,7 +976,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       // WO-033: the outreach batch and the one text that answers it ("send all", "send 1-7,9", "redo 3", "skip 4", "edit 3:
       // ..."), code's like the card, only while the batch is this thread's last word. The approval binds each exact
       // message; sending is the scheduled run's. A store that cannot be read sends the text on to the brain, never a guess.
-      const outreachStore = supabaseOutreachStore(admin), outreachMeter = ledger.track(newMeter());
+      const outreachStore = pausedOutreachStore(supabaseOutreachStore(admin), (ctx as any).globalPause?.set === true), outreachMeter = ledger.track(newMeter());
       const outreachModel = (payload: any) => callModel(careerModelConfig(Deno.env), payload, { meter: outreachMeter, role: "chat" });
       // R10 CONTACT OUTREACH (career_contact_turn.ts): "email <a contact you resolved>" puts that exact email (and its follow-ups)
       // on a card; a yes while the card is the thread's last word queues exactly it on the send rail, from the person's own
@@ -984,7 +984,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       // needs CAREER_PEOPLE_SEARCH, one the person typed and confirmed does not (D-048 option a). Off, it claims only a yes to a
       // card shown while on, and refuses it. It takes the outreach slot (every later turn stands down).
       const contactAns = !tapIn && !card && !mock && !asked && !which && !emailed && !siteNo && !planned && !careerTask && !careerBatch && !host.isHostControlled(message, ctx)
-        ? await (async (now: number) => contactTurn({ message, userId: user.id, now, deps: {
+        ? await (async (now: number) => contactTurn({ message, userId: user.id, now, deps: { paused: (ctx as any).globalPause?.set === true,
             env: (k) => Deno.env.get(k), contacts: { ...supabaseContactStore(admin), byName: contactsByName(admin) }, mx: dohMx(fetch),
             model: outreachModel, senderFacts: () => ((ctx as any).profile?.facts ?? []), signature: outreachSignature(admin),
             mailboxes: async (u) => (await sendProviders(admin, u)).map((x) => ({ id: x.id })), lastCard: () => lastReplyRow(admin, tid),
@@ -992,7 +992,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
           .catch((e) => { console.error("contact turn:", e?.message ?? e); return null; })
         : null;
       const outreachAns = contactAns ? { ...contactAns, parts: undefined } : !tapIn && !card && !mock && !asked && !which && !emailed && !siteNo && !planned && !careerTask && !careerBatch && !host.isHostControlled(message, ctx)
-        ? await outreachTurn({ message, userId: user.id, threadId: tid, now: Date.now(), store: outreachStore, events, tz: undefined,
+        ? await outreachTurn({ message, userId: user.id, threadId: tid, now: Date.now(), store: outreachStore, events, tz: undefined, paused: (ctx as any).globalPause?.set === true,
             redraft: (d) => draftFor({ model: outreachModel, facts: ((ctx as any).profile?.facts ?? []), r: d.recipient, previous: d.body }),
             gmailConnected: () => careerGrantHas(admin, user.id, GMAIL_SEND_SCOPE), connectAsk: missingIntegration("gmail"),
             // MASS NETWORKING M1: with the sending rail on, exactly the drafts this answer approved are queued, each bound to its
@@ -1107,7 +1107,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
           return await screenTapTurn({
             qid: tapIn.qid, answer: tapIn.answer, now: Date.now(), last: last as any, profile: (ctx as any).profile, addFact: (p: any, f: any) => CareerProfile.addFact(p, f),
             rerun: (held) => applyTurn({
-              ...feature1.apply, message: "apply to all of them", userId: user.id, now: Date.now(), postings: supabasePostingsDb(admin), wants: supabaseWantStore(admin),
+              ...feature1.apply, message: "apply to all of them", userId: user.id, now: Date.now(), postings: supabasePostingsDb(admin), wants: supabaseWantStore(admin), paused: (ctx as any).globalPause?.set === true,
               apps: () => supabaseApplications(admin)(user.id), facts: screenFactsNow(), limits: paceReader(admin, user.id), employerAnswers: () => employerAsk.answers(tid),
               shortlist: held.map((h) => ({ id: h.job_id ?? undefined, title: h.title, company: h.company, location: "", url: h.url })) as any,
             }),
@@ -1121,7 +1121,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
           return await screenAnswerTurn({
             message, recent: recentUser, now: Date.now(), last: last as any, profile: (ctx as any).profile, addFact: (p: any, f: any) => CareerProfile.addFact(p, f),
             rerun: (held) => applyTurn({
-              ...feature1.apply, message: "apply to all of them", userId: user.id, now: Date.now(), postings: supabasePostingsDb(admin), wants: supabaseWantStore(admin),
+              ...feature1.apply, message: "apply to all of them", userId: user.id, now: Date.now(), postings: supabasePostingsDb(admin), wants: supabaseWantStore(admin), paused: (ctx as any).globalPause?.set === true,
               apps: () => supabaseApplications(admin)(user.id), facts: screenFactsNow(), limits: paceReader(admin, user.id), employerAnswers: () => employerAsk.answers(tid),
               shortlist: held.map((h) => ({ id: h.job_id ?? undefined, title: h.title, company: h.company, location: "", url: h.url })) as any,
             }),
@@ -1129,7 +1129,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
         })().catch((e) => { console.error("screen answer turn:", e?.message ?? e); return null; })
         : null;
       const employerAnsOnly = !tapIn && !card && !mock && !asked && !which && !emailed && !outreachAns && !repliesAns && !cloud && !cardYes && !paced && !siteNo && !planned && !careerTask && !careerBatch && !host.isHostControlled(message, ctx)
-        ? await employerAnswerTurn({ message, userId: user.id, threadId: tid, now: Date.now(), store: employerAsk, wants: supabaseWantStore(admin),
+        ? await employerAnswerTurn({ message, userId: user.id, threadId: tid, now: Date.now(), store: employerAsk, wants: supabaseWantStore(admin), paused: (ctx as any).globalPause?.set === true,
             apps: () => supabaseApplications(admin)(user.id), facts: screenFacts, limits: paceReader(admin, user.id), employerAnswers: () => employerAsk.answers(tid),
             posting: (id) => supabasePostingsDb(admin).get(id) })
           .catch((e) => { console.error("employer answer turn:", e?.message ?? e); return null; })
@@ -1223,7 +1223,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
               pending: supabaseLinkPending(admin) },
           // An over-cap list is read by code as its links alone, so what was typed is passed only when the turn reads it as typed.
           message: overCapLinks ?? reach?.apply ?? tailorApply?.apply ?? message, ...(overCapLinks !== null || reach?.apply || tailorApply?.apply ? {} : { typed: typedMessage }),
-          userId: user.id, now: Date.now(), postings: supabasePostingsDb(admin), wants: supabaseWantStore(admin),
+          userId: user.id, now: Date.now(), postings: supabasePostingsDb(admin), wants: supabaseWantStore(admin), paused: (ctx as any).globalPause?.set === true,
           apps: () => supabaseApplications(admin)(user.id),
           facts: screenFacts,
           // The batch ask ("apply to these") reads the postings this thread last listed, as the router kept them.
@@ -1265,7 +1265,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       // last word sends exactly it once from their Gmail, only with CAREER_EMAIL_SEND=on and gmail.send.
       const f08Stores = supabaseFollowupStores(admin), f08Grant = careerGrant(admin, Deno.env, fetch);
       const f08 = !billing && !card && !mock && !asked && !which && !emailed && !outreachAns && !repliesAns && !cloud && !cardYes && !paced && !employerAns && !queued && !receiptAns && !siteNo && !planned && !careerTask && !careerBatch && !host.isHostControlled(message, ctx)
-        ? await followupTurn({ message, userId: user.id, threadId: tid, now: Date.now(), deps: {
+        ? await followupTurn({ message, userId: user.id, threadId: tid, now: Date.now(), deps: { paused: (ctx as any).globalPause?.set === true,
             read: supabaseStanding(admin), outreach: outreachStore, events, lastAssistant: f08Stores.lastAssistant, addressOnRecord: f08Stores.addressOnRecord,
             name: () => ((ctx as any).profile?.basics?.name ?? null), markSent: f08Stores.markSent,
             mailOn: chatSwitches(Deno.env).mailTracking,
@@ -1604,7 +1604,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
           // WO-106 (F4): each job link is checked against its board just before it is shown.
           linkCheck: linkChecker(fetchAsAsked() as typeof fetch, { userAgent: `Trainee job link check (contact: ${Deno.env.get("INGEST_CONTACT_EMAIL") || "unset"})` }),
           // FEATURE 13: the staged brain answers with the actions that have a code-first owner withheld.
-          toolPolicy: staged.chosen ? stagedToolPolicy(staged.decision) : null,
+          toolPolicy: pausedToolPolicy(staged.chosen ? stagedToolPolicy(staged.decision) : null, (ctx as any).globalPause?.set === true), // D-114
           // Situation knowledge: the context pack and playbooks (CAREER_KNOWLEDGE=on; off by default).
           knowledge: knowledgeOn(Deno.env),
           // Open career questions: cached, capped web search (D-060: Claude web search, proven live; offered only while web research is on, research_web.ts webResearchOn). The cache is per instance

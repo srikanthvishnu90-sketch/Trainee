@@ -4,7 +4,7 @@ import type { FamilyMakeDeps } from "./file_family_make.ts";
 import { recordsFamilies, supabaseDigestWriter } from "./file_family_actions.ts";
 import { supabaseRecords } from "./file_family_records.ts";
 import { planMaterialRecords, supabasePlanMaterialStore } from "./file_family_records_materials.ts";
-import { messageRecords, outreachDrafts } from "./file_family_message.ts";
+import { messageRecords, outreachDrafts, supabaseAccountPaused } from "./file_family_message.ts";
 import { supabaseTimeZone } from "../trainee-file/store.ts";
 
 // The same record readers the File server serves these pages from (trainee-file/deps.ts), over the service role, keyed by the person.
@@ -19,7 +19,7 @@ export function supabaseFamilyMaker(admin: any, files: Pick<FileService, "create
     records: {
       ...recordsFamilies({ read: supabaseRecords(admin), digest: supabaseDigestWriter(admin), now, timeZone: supabaseTimeZone(admin) }),
       ...planMaterialRecords(supabasePlanMaterialStore(admin), now),
-      "F-12": messageRecords({ store: outreachDrafts(admin), rail: null }),
+      "F-12": messageRecords({ store: outreachDrafts(admin), paused: supabaseAccountPaused(admin), rail: null }),
     },
     refs: {
       latestDoc: (u) => first(admin.from("career_material_versions").select("doc_key").eq("user_id", u).order("created_at", { ascending: false }).limit(1), "read the document versions"),

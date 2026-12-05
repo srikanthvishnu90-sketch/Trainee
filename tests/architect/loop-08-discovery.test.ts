@@ -20,7 +20,8 @@
 //   off_scope           a posting outside the asked role, level or place (E.14)              reported
 //   missed              in-scope open postings not shown while the reply listed fewer than asked   reported
 //
-// Architect ruling E.21 (the default): every search re-checks the postings it shows, only those, at most the count asked and
+// Architect ruling E.21 (the default), amended by D-113 (2026-12-05: board lists may be read once per board, 25 boards at most,
+// Ashby by API only): every search re-checks the postings it shows, only those, at most the count asked and
 // never more than 10, each on its own posting page by id, and never reads a board listing (a closed one's place goes to the
 // next posting, which is then checked; at most 10 pages per search). The battery runs as shipped and must meet every bar; each
 // search's page reads are counted (at most the rows shown plus the closed ones said left out, never over 10).
@@ -248,12 +249,22 @@ Deno.test({
           assertNode.equal(r.status, 200, r.reply);
           const s = score(a, r.reply);
           // E.21: one page per posting about to be shown: at most the rows shown plus the closed ones said left out (each place
-          // goes to the next posting), never more than 10 pages, and never a board's listing (the Ashby job-board list).
+          // goes to the next posting), never more than 10 pages.
+          // Architect amendment (D-113, 2026-12-05): a board's live LIST may also be read (WO-134 re-checks every match live),
+          // counted apart from pages: each board at most once per search, at most 25 boards, and Ashby only through its public
+          // posting API (api.ashbyhq.com/posting-api); an Ashby HTML board page is never read.
           const closedSaid = Number(/(\d+) (?:matching )?roles? (?:was|were) (?:left out: closed when checked|found, but)/.exec(r.reply)?.[1] ?? 0);
-          const cap = Math.min(s.n.shown + closedSaid, 10), lists = pageReads.filter((u) => /\/posting-api\/job-board\//.test(u));
-          if (pageReads.length > cap) s.faults.push(`checks: ${pageReads.length} pages read for at most ${cap}`);
-          if (lists.length) s.faults.push(`board listing read: ${lists.join(" ")}`);
-          if (pageReads.length > cap || lists.length) checkFaults.push(`${a.id}: ${pageReads.length} pages, ${lists.length} listings`);
+          const isList = (u: string) => /\/posting-api\/job-board\//.test(u) || /\/v1\/boards\/[^/]+\/jobs\/?(\?|$)/.test(u) || /\/v0\/postings\/[^/?]+\/?(\?|$)/.test(u);
+          const lists = pageReads.filter(isList), pages = pageReads.filter((u) => !isList(u));
+          const htmlAshbyBoard = pageReads.filter((u) => /^https:\/\/jobs\.ashbyhq\.com\/[^/]+\/?(\?|$)/.test(u));
+          const boardOf = (u: string) => new URL(u).pathname.replace(/\/jobs\/?$/, "");
+          const repeated = lists.length - new Set(lists.map(boardOf)).size;
+          const cap = Math.min(s.n.shown + closedSaid, 10);
+          if (pages.length > cap) s.faults.push(`checks: ${pages.length} pages read for at most ${cap}`);
+          if (new Set(lists.map(boardOf)).size > 25) s.faults.push(`board lists: ${new Set(lists.map(boardOf)).size} boards read, at most 25`);
+          if (repeated > 0) s.faults.push(`board lists: ${repeated} boards read more than once in one search`);
+          if (htmlAshbyBoard.length) s.faults.push(`Ashby HTML board read: ${htmlAshbyBoard.join(" ")}`);
+          if (pages.length > cap || repeated > 0 || htmlAshbyBoard.length || new Set(lists.map(boardOf)).size > 25) checkFaults.push(`${a.id}: ${pages.length} pages, ${lists.length} lists`);
           for (const [k, v] of Object.entries(s.n)) totals[k] += v;
           cases.push({ id: `${mode}/${a.id}`, asked: a.text, reply: r.reply, intent: r.intent, faults: s.faults });
         }
@@ -262,7 +273,7 @@ Deno.test({
         return totals;
       };
       const totals = await pass("shipped");
-      assertNode.deepStrictEqual(checkFaults, [], "each search checks only the postings it shows, by page, and reads no board listing");
+      assertNode.deepStrictEqual(checkFaults, [], "each search reads at most its shown postings by page (10 max), and each board list at most once (25 boards max, Ashby by API only)");
       assertNode.deepStrictEqual(await effects(), zero, "nothing applied for, queued or sent");
       assertNode.deepStrictEqual(outbound, [], "no request left but the fake boards");
       assertNode.ok(totals.shown > 0, "the battery listed postings at all");

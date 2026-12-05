@@ -893,7 +893,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
               return r.error ? null : ((r.data?.[0]?.meta as any)?.intent ?? null);
             },
             router: async (text) => { await ensurePool(text); return clock.sync("router", () => host.runTurn(text, ctx)) as any; },
-            apply: (text, shortlist) => applyTurn({ ...pF1.apply, message: text, typed: typedMessage, userId: user.id, now: Date.now(), postings: pPostings, wants: supabaseWantStore(admin),
+            apply: (text, shortlist) => applyTurn({ ...pF1.apply, message: text, typed: typedMessage, userId: user.id, now: Date.now(), postings: pPostings, wants: supabaseWantStore(admin), paused: (ctx as any).globalPause?.set === true,
               apps: () => supabaseApplications(admin)(user.id), facts: chatScreenFacts(CareerProfile.confirmedFacts((ctx as any).profile ?? {}), ((ctx as any).statedFacts?.facts ?? []) as any[]),
               shortlist: shortlist as any, limits: paceReader(admin, user.id), employerAnswers: () => pAsk.answers(tid) }) as any,
             networking: (text) => networkingTurn({ message: text, userId: user.id, threadId: tid, now: Date.now(), state: ctx as unknown as Record<string, unknown>, store: pOutreach, events, attachments: [], postings: supabaseReferralPostings(admin),
@@ -1105,7 +1105,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
           return await screenTapTurn({
             qid: tapIn.qid, answer: tapIn.answer, now: Date.now(), last: last as any, profile: (ctx as any).profile, addFact: (p: any, f: any) => CareerProfile.addFact(p, f),
             rerun: (held) => applyTurn({
-              ...feature1.apply, message: "apply to all of them", userId: user.id, now: Date.now(), postings: supabasePostingsDb(admin), wants: supabaseWantStore(admin),
+              ...feature1.apply, message: "apply to all of them", userId: user.id, now: Date.now(), postings: supabasePostingsDb(admin), wants: supabaseWantStore(admin), paused: (ctx as any).globalPause?.set === true,
               apps: () => supabaseApplications(admin)(user.id), facts: screenFactsNow(), limits: paceReader(admin, user.id), employerAnswers: () => employerAsk.answers(tid),
               shortlist: held.map((h) => ({ id: h.job_id ?? undefined, title: h.title, company: h.company, location: "", url: h.url })) as any,
             }),
@@ -1119,7 +1119,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
           return await screenAnswerTurn({
             message, recent: recentUser, now: Date.now(), last: last as any, profile: (ctx as any).profile, addFact: (p: any, f: any) => CareerProfile.addFact(p, f),
             rerun: (held) => applyTurn({
-              ...feature1.apply, message: "apply to all of them", userId: user.id, now: Date.now(), postings: supabasePostingsDb(admin), wants: supabaseWantStore(admin),
+              ...feature1.apply, message: "apply to all of them", userId: user.id, now: Date.now(), postings: supabasePostingsDb(admin), wants: supabaseWantStore(admin), paused: (ctx as any).globalPause?.set === true,
               apps: () => supabaseApplications(admin)(user.id), facts: screenFactsNow(), limits: paceReader(admin, user.id), employerAnswers: () => employerAsk.answers(tid),
               shortlist: held.map((h) => ({ id: h.job_id ?? undefined, title: h.title, company: h.company, location: "", url: h.url })) as any,
             }),
@@ -1127,7 +1127,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
         })().catch((e) => { console.error("screen answer turn:", e?.message ?? e); return null; })
         : null;
       const employerAnsOnly = !tapIn && !card && !mock && !asked && !which && !emailed && !outreachAns && !repliesAns && !cloud && !cardYes && !paced && !siteNo && !planned && !careerTask && !careerBatch && !host.isHostControlled(message, ctx)
-        ? await employerAnswerTurn({ message, userId: user.id, threadId: tid, now: Date.now(), store: employerAsk, wants: supabaseWantStore(admin),
+        ? await employerAnswerTurn({ message, userId: user.id, threadId: tid, now: Date.now(), store: employerAsk, wants: supabaseWantStore(admin), paused: (ctx as any).globalPause?.set === true,
             apps: () => supabaseApplications(admin)(user.id), facts: screenFacts, limits: paceReader(admin, user.id), employerAnswers: () => employerAsk.answers(tid),
             posting: (id) => supabasePostingsDb(admin).get(id) })
           .catch((e) => { console.error("employer answer turn:", e?.message ?? e); return null; })
@@ -1221,7 +1221,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
               pending: supabaseLinkPending(admin) },
           // An over-cap list is read by code as its links alone, so what was typed is passed only when the turn reads it as typed.
           message: overCapLinks ?? reach?.apply ?? tailorApply?.apply ?? message, ...(overCapLinks !== null || reach?.apply || tailorApply?.apply ? {} : { typed: typedMessage }),
-          userId: user.id, now: Date.now(), postings: supabasePostingsDb(admin), wants: supabaseWantStore(admin),
+          userId: user.id, now: Date.now(), postings: supabasePostingsDb(admin), wants: supabaseWantStore(admin), paused: (ctx as any).globalPause?.set === true,
           apps: () => supabaseApplications(admin)(user.id),
           facts: screenFacts,
           // The batch ask ("apply to these") reads the postings this thread last listed, as the router kept them.

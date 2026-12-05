@@ -103,3 +103,29 @@ Deno.test("D-114 staged path, account paused: outbound held by code; everything 
   }
   assert(!bad.length, bad.join("\n"));
 });
+
+// D-114 (journeys-r2 I2, journey 62): a Telegram "stop everything" paused the account; a web "apply to the <role> role at
+// <Co>" then queued a posting. While paused, every apply path queues nothing and the reply says so and how to lift it.
+import { applyTurn, PAUSED_APPLY_REPLY } from "../../supabase/functions/_shared/career_apply_chat.ts";
+Deno.test("D-114: a paused account's apply ask queues nothing on the apply path, the router path and the brain path", async () => {
+  const puts: unknown[] = [];
+  const posting = { job_id: "j1", title: "Data Analyst", company: "Golf Analytics", url: "https://boards.greenhouse.io/golf/jobs/1", location: "Remote" };
+  const deps: any = {
+    userId: "u1", now: NOW, facts: [], apps: async () => [], postings: { search: async () => [posting] },
+    wants: { put: async (_u: string, items: unknown[]) => { puts.push(...items); return { added: items, already: [] }; }, list: async () => [], queuedSince: async () => 0 },
+  };
+  for (const m of ["apply to the Data Analyst role at Golf Analytics", "apply to all of them", "apply to the first one", "https://boards.greenhouse.io/golf/jobs/1"]) {
+    const r = await applyTurn({ ...deps, message: m, paused: true, shortlist: [posting] });
+    assert(r && r.reply === PAUSED_APPLY_REPLY && r.status === "paused", `${m}: ${r?.reply}`);
+    assert(/paused/.test(r.reply) && /nothing was queued/.test(r.reply) && /resume career work/.test(r.reply), r.reply);
+  }
+  assert(puts.length === 0, `${puts.length} posting(s) queued while paused`);
+  assert(await applyTurn({ ...deps, message: "what's a good resume font?", paused: true }) === null, "a non-apply ask is not the apply turn's");
+  // The router path: code's apply ask is held, nothing sent.
+  for (const mode of ["account", "queue"] as const) {
+    const r = turn("apply to the Data Analyst role at Golf Analytics", mode);
+    assert(r.intent === "paused_hold" && !r.sends, `${mode}: ${r.intent} ${r.reply}`);
+  }
+  // The brain path: queue_applications is withheld while paused.
+  assert(pausedToolPolicy(null, true)!.withhold.includes("queue_applications"), "brain offered queue_applications while paused");
+});

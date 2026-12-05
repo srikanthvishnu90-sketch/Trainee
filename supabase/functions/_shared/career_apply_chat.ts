@@ -443,6 +443,8 @@ export function trackedFromRows(rows: AppRow[]): TrackedApp[] {
 
 export interface ApplyChatDeps {
   message: string; userId: string; now: number;
+  // D-114: career work is paused (the account's or the thread's global pause). An apply ask queues nothing and says so.
+  paused?: boolean;
   // R13 messy intent: what the person typed, when the handler routes by a plainer reading of it (said back before the batch).
   typed?: string;
   postings: { search(words: string[], limit: number): Promise<any[]> };
@@ -483,7 +485,7 @@ export interface ApplyChatDeps {
 export interface EmployerQuestion { job_id: string | null; url: string; company: string; title: string }
 export interface ShortlistEntry { id?: string | null; title?: string | null; company?: string | null; location?: string | null; url?: string | null }
 export type ApplyChatResult = {
-  reply: string; status: "queued" | "already" | "none" | "which" | "refused" | "unreadable" | "pace_unknown" | "pace_unreadable" | "no_list" | "asking_employer" | "no_resume" | "resume_unreadable"; intent: typeof APPLY_QUEUE_INTENT;
+  reply: string; status: "queued" | "already" | "none" | "which" | "refused" | "unreadable" | "pace_unknown" | "pace_unreadable" | "no_list" | "asking_employer" | "no_resume" | "resume_unreadable" | "paused"; intent: typeof APPLY_QUEUE_INTENT;
   // FEATURE 1: how many of the postings asked for went into the queue, and whether the server prepare was asked to run.
   coverage?: { queued: number; total: number }; prepare?: PrepareKick;
   posting?: { job_id: string; company: string; title: string };
@@ -575,6 +577,12 @@ async function heldOff(_o: ApplyChatDeps): Promise<ApplyChatResult | null> {
   return null;
 }
 const BARE_NUMBER = /^(?:please\s+)?apply\s+(?:me\s+)?(?:to|for)\s+(\d{1,2})(?:\s+please)?[.!]?$/i;
+export const PAUSED_APPLY_REPLY = "Career work is paused, so nothing was queued. Say \"resume career work\" to lift the pause, then ask again.";
+function pausedApplyAsk(o: ApplyChatDeps): boolean {
+  const said = o.typed ?? o.message;
+  return applyMention(said) || applyMention(o.message) || /https?:\/\//i.test(o.message) || continueLinksAsk(o.message)
+    || !!applyManyAsk(o.message) || !!applyAsk(o.message) || !!namedAsks(o.message);
+}
 export async function applyTurn(o: ApplyChatDeps): Promise<ApplyChatResult | null> {
   // Review of #901: a hedge ("im thinking about applying to ...", "i might apply to ...", "considering applying to every ...") is
   // never an ask to act on any path into this turn (the handler's chain and the planner's apply step alike): a mass ask is said
@@ -595,6 +603,12 @@ export async function applyTurn(o: ApplyChatDeps): Promise<ApplyChatResult | nul
   // is read for a statement ("I need visa sponsorship, remember that, and apply to ..." acts: the "I need" is the fact's).
   if (hedgeOf(o.message) || (o.typed && hedgeOf(o.typed)) || pauseOf(said0) || notAnAct(o.message) || (o.typed && statementShaped(applyClauseOf(shapeOf(o.typed))))) {
     return await heldOff(o);
+  }
+  // D-114: while career work is paused an apply ask queues nothing: the reply says so and how to lift the pause. Any other
+  // message is not this turn's. Backstop: the want store writes nothing while paused, on every path below.
+  if (o.paused) {
+    if (pausedApplyAsk(o)) return { reply: PAUSED_APPLY_REPLY, status: "paused", intent: APPLY_QUEUE_INTENT, queued: [], refused: [] };
+    o = { ...o, wants: { ...o.wants, put: async () => ({ added: [], already: [], refused: [] }) } };
   }
   // FEATURE E2E: a pasted posting link, or a role named by the company's possessive, read from the ATS on demand
   // (career_apply_link.ts); only with the link deps wired (agent-chat), otherwise as before.
@@ -1066,7 +1080,7 @@ function answerKind(t: string): "yes" | "no" | null {
   if (NO_ANS.test(t)) return "no";
   return null;
 }
-export type EmployerAnswerResult = { reply: string; status: "queued" | "already" | "refused" | "is_employer" | "which" | "stands" | "pace_unknown" | "pace_unreadable" | "unreadable"; intent: string; pending?: EmployerQuestion[]; answers?: EmployerAnswer[] };
+export type EmployerAnswerResult = { reply: string; status: "queued" | "already" | "refused" | "is_employer" | "which" | "stands" | "pace_unknown" | "pace_unreadable" | "unreadable" | "paused"; intent: string; pending?: EmployerQuestion[]; answers?: EmployerAnswer[] };
 // The turn that answers the question, only while the question is this thread's last word; a repeated yes or no right after
 // the answer is told that the answer stands (nothing asked again, nothing queued twice).
 export async function employerAnswerTurn(o: Omit<ApplyChatDeps, "postings" | "shortlist"> & { threadId: string; store: EmployerAskStore }): Promise<EmployerAnswerResult | null> {
@@ -1106,6 +1120,8 @@ export async function employerAnswerTurn(o: Omit<ApplyChatDeps, "postings" | "sh
   const screened = screenPicks(picks, { apps, facts: o.facts ?? [], now: o.now, resolved });
   const refused = [...onFile.refused.map((r) => `${nameOf(r)}: ${r.reason}`), ...screened.refused.map((r) => `${nameOf(r.posting)}: ${r.said ?? r.reason}`)];
   let queued: string[] = [], already = 0;
+  // D-114: the answer is saved, but while career work is paused nothing is queued.
+  if (screened.ok.length && o.paused) return { reply: `Noted, not your employer. ${PAUSED_APPLY_REPLY}`, status: "paused", intent, pending, answers };
   if (screened.ok.length) {
     const pace = await readPace(o.limits);
     if (pace.unknown !== undefined) return { reply: PACE_UNKNOWN, status: "pace_unknown", intent: EMPLOYER_ASK_INTENT, pending };

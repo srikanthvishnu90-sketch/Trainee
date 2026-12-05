@@ -19,9 +19,10 @@
 --      seen mark, and inactive_at.
 --   5. career_postings_stale_for_board(provider, board, before): the end of a pass read in parts, on the same later time.
 --   6. career_postings_mark_inactive(limit): open postings unseen (row and mark) for 14 days, a batch at a time.
---   7. career_postings_purge_closed(limit): postings closed 30+ days that no table references by job_id, a batch at a time.
+--   7. career_postings_purge_closed(limit): postings closed 30+ days that nothing references (career_postings_references(),
+--      the reviewed list), one bounded batch a call. Not scheduled yet (review of #961).
 --   8. career_cron_history_prune(): pg_cron's run history older than 7 days.
--- Schedules for 6-8: scripts/launch/schedule-career-retention.sql (the owner runs it). The one-time backfill of 6:
+-- Schedules for 6 and 8 (7 waits for review): scripts/launch/schedule-career-retention.sql (the owner runs it). The one-time backfill of 6:
 -- scripts/launch/backfill-career-inactive.sql (the owner approves that exact statement).
 
 -- 1. the seen mark
@@ -34,9 +35,11 @@ revoke all on public.career_postings_seen from public, anon, authenticated;
 grant select, insert, update, delete on public.career_postings_seen to service_role;
 
 -- 2. inactive, not closed
+-- A short lock wait: the add column needs a brief exclusive lock on career_postings; behind a long ingest statement it
+-- fails fast (rerun it) instead of queueing every reader behind it. Its two indexes are built concurrently, outside this
+-- transaction: scripts/launch/indexes-career-ingest.sql (go-live runs it after the migrations; tests/db/run.sh too).
+set lock_timeout = '3s';
 alter table public.career_postings add column if not exists inactive_at timestamptz;
-create index if not exists career_postings_open_unseen on public.career_postings (last_seen_at) where closed_at is null and inactive_at is null;
-create index if not exists career_postings_closed_old on public.career_postings (closed_at) where closed_at is not null;
 
 -- 3. one statement per batch
 create or replace function public.career_postings_mark_seen(p_ids text[], p_at timestamptz)
@@ -105,24 +108,76 @@ end $$;
 revoke all on function public.career_postings_mark_inactive(integer, timestamptz) from public, anon, authenticated;
 grant execute on function public.career_postings_mark_inactive(integer, timestamptz) to service_role;
 
--- 7. closed 30+ days and referenced by no table's job_id: deleted, a batch at a time
-create or replace function public.career_postings_purge_closed(p_limit integer default 5000, p_now timestamptz default now())
+-- 7. closed 30+ days and referenced by nothing: deleted, one bounded batch a call (review of #961, B1)
+-- Every place a posting is referenced, by kind, listed and reviewed here; tests/db/career_ingest_writes.test.sql fails when
+-- a public column whose name says it holds a posting (job_id, job_ids, posting_*) is neither on this list nor excluded with
+-- a reason, and probes each kind with a row that must survive the purge.
+--   id           a text column holding the posting's job_id
+--   ids          a text[] column holding job_ids
+--   kv_job       career_watch_kv.value -> 'job' ->> 'job_id' (tg:job:<ref>, tg:saved:<ref>; any key, to be safe)
+--   outbox_key   career_outbox.key = 'alert:' || job_id
+--   outbox_url   a posting URL on its own line in career_outbox.text (a report's links, channel_store.ts freshText)
+--   url          a text column holding the posting's URL
+--   posting_key  a text column holding career_apply_posting_key(url)
+--   excluded     not a posting reference (the reason says why)
+create or replace function public.career_postings_references()
+returns table (tbl text, col text, kind text, reason text) language sql immutable set search_path = pg_catalog, public as $$
+  values
+    ('career_apply_jobs', 'job_id', 'id', 'an application to the posting'),
+    ('career_apply_batch_approvals', 'job_id', 'id', 'an approval for the posting'),
+    ('career_apply_prepared', 'job_id', 'id', 'a prepared application'),
+    ('career_apply_reprepare_pending', 'job_id', 'id', 'a pending re-preparation'),
+    ('career_apply_cloud_resumes', 'posting_job_id', 'id', 'a hosted resume for the posting'),
+    ('career_apply_posting_resume_map', 'posting_job_id', 'id', 'the resume chosen for the posting'),
+    ('career_apply_prepare_attempts', 'posting_job_id', 'id', 'a preparation attempt'),
+    ('career_material_versions', 'role_job_id', 'id', 'materials made for the role'),
+    ('career_apply_prepare_requests', 'job_ids', 'ids', 'a preparation request'),
+    ('career_apply_questions', 'job_ids', 'ids', 'a question asked for these postings'),
+    ('career_watch_kv', 'value', 'kv_job', 'a job shown or saved in chat (tg:job:, tg:saved:)'),
+    ('career_outbox', 'key', 'outbox_key', 'a queued or sent job alert (alert:<job_id>)'),
+    ('career_outbox', 'text', 'outbox_url', 'a report listing the posting''s link'),
+    ('extension_submission_reports', 'posting_url', 'url', 'an extension report for the posting'),
+    ('extension_submission_reports', 'posting_key', 'posting_key', 'an extension report for the posting'),
+    ('career_apply_wanted', 'posting_key', 'posting_key', 'the person wants this posting'),
+    ('career_postings', 'job_id', 'excluded', 'the posting itself'),
+    ('career_postings_seen', 'job_id', 'excluded', 'its seen mark (deleted with it)'),
+    ('career_apply_cloud_events', 'job_id', 'excluded', 'uuid: an application id, not a posting'),
+    ('career_apply_cloud_text_claims', 'job_id', 'excluded', 'uuid: an application id, not a posting'),
+    ('career_provider_waiters', 'job_id', 'excluded', 'bigint: a provider job, not a posting'),
+    ('career_apply_prepare_attempts', 'engine_job_id', 'excluded', 'the preparation engine''s own job id'),
+    ('career_apply_erased', 'posting_hash', 'excluded', 'a one-way hash kept after an erase'),
+    ('career_kb_postings', 'posting_key', 'excluded', 'the knowledge-base corpus, its own table'),
+    ('career_reminder_outbox', 'payload', 'excluded', 'chat reminders: no posting in them')
+$$;
+revoke all on function public.career_postings_references() from public, anon, authenticated;
+grant execute on function public.career_postings_references() to service_role;
+
+create or replace function public.career_postings_purge_closed(p_limit integer default 1000, p_now timestamptz default now())
 returns integer language plpgsql set search_path = pg_catalog, public as $$
-declare n integer; t record; refs text := '';
+declare n integer; r record; refs text := ''; urls text := '';
 begin
-  -- pg_catalog, not information_schema: every table counts, whatever the caller may read (one it may not read fails the
-  -- call instead of being skipped).
-  for t in select n.nspname as table_schema, c.relname as table_name from pg_catalog.pg_attribute a
-           join pg_catalog.pg_class c on c.oid = a.attrelid join pg_catalog.pg_namespace n on n.oid = c.relnamespace
-           where n.nspname = 'public' and c.relkind in ('r', 'p') and a.attname = 'job_id' and a.atttypid = 'text'::regtype
-             and not a.attisdropped and c.relname not in ('career_postings', 'career_postings_seen') loop
-    refs := refs || format(' and not exists (select 1 from %I.%I r where r.job_id = p.job_id)', t.table_schema, t.table_name);
+  for r in select * from public.career_postings_references() where kind <> 'excluded' loop
+    if to_regclass(format('public.%I', r.tbl)) is null then continue; end if; -- a table this project does not have yet
+    refs := refs || case r.kind
+      when 'id' then format(' and not exists (select 1 from public.%I x where x.%I = p.job_id)', r.tbl, r.col)
+      when 'ids' then format(' and not exists (select 1 from public.%I x where p.job_id = any(x.%I))', r.tbl, r.col)
+      when 'kv_job' then format(' and not exists (select 1 from public.%I x where x.%I -> ''job'' ->> ''job_id'' = p.job_id)', r.tbl, r.col)
+      when 'outbox_key' then format(' and not exists (select 1 from public.%I x where x.%I = ''alert:'' || p.job_id)', r.tbl, r.col)
+      when 'outbox_url' then ' and not exists (select 1 from linked l where l.u = p.url)'
+      when 'url' then format(' and not exists (select 1 from public.%I x where x.%I = p.url)', r.tbl, r.col)
+      when 'posting_key' then format(' and not exists (select 1 from public.%I x where x.%I = public.career_apply_posting_key(p.url))', r.tbl, r.col)
+      else '' end;
+    if r.kind = 'outbox_url' then
+      urls := format('select m[1] as u from public.%I x, regexp_matches(x.%I, ''^ {2}(https://\S+)$'', ''gm'') m', r.tbl, r.col);
+    end if;
   end loop;
-  execute format('with c as (select p.job_id from public.career_postings p where p.closed_at < $1 - interval ''30 days''%s
-      order by p.closed_at limit $2 for update skip locked),
+  if urls = '' then urls := 'select null::text as u where false'; end if;
+  execute format('with linked as materialized (%s),
+    c as (select p.job_id from public.career_postings p where p.closed_at < $1 - interval ''30 days''%s
+      order by p.closed_at limit $2 for update of p skip locked),
     d as (delete from public.career_postings p using c where p.job_id = c.job_id returning p.job_id),
     s as (delete from public.career_postings_seen s using d where s.job_id = d.job_id)
-    select count(*) from d', refs) into n using p_now, least(greatest(p_limit, 1), 50000);
+    select count(*) from d', urls, refs) into n using p_now, least(greatest(p_limit, 1), 5000);
   return n;
 end $$;
 revoke all on function public.career_postings_purge_closed(integer, timestamptz) from public, anon, authenticated;

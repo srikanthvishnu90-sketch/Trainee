@@ -1070,6 +1070,12 @@ else
       echo "  $f: applied, sha256 $sum"
     done
   fi
+  # 20261204120000's two indexes, built concurrently (outside any transaction; idempotent): scripts/launch/indexes-career-ingest.sql.
+  if [[ -n "$DRY" ]]; then
+    echo "DRY: psql *** -X -q -v ON_ERROR_STOP=1 -f scripts/launch/indexes-career-ingest.sql (career_postings_open_unseen, career_postings_closed_old: create index concurrently if not exists)"
+  else
+    run "psql *** -X -q -v ON_ERROR_STOP=1 -f scripts/launch/indexes-career-ingest.sql" "${P[@]}" -f scripts/launch/indexes-career-ingest.sql
+  fi
   # WO-093: every mark again, after the applies (a migration the ledger calls applied may never have landed), then the
   # deploy ledger's migration rows for this sha.
   # The draft bridge and the one ledger replace the same two claim functions, so whichever ran last decides them: they

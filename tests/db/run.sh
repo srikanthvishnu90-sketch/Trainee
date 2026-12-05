@@ -1441,13 +1441,17 @@ done
 # its rollback (everything added gone), then up again.
 "${QUIET[@]}" -f "$ROOT/supabase/migrations/20261204120000_career_ingest_writes.sql"
 "${QUIET[@]}" -f "$ROOT/supabase/migrations/20261204120000_career_ingest_writes.sql"
+# Its two indexes, concurrently (outside a transaction), as go-live builds them; twice (idempotent).
+"${QUIET[@]}" -f "$ROOT/scripts/launch/indexes-career-ingest.sql"
+"${QUIET[@]}" -f "$ROOT/scripts/launch/indexes-career-ingest.sql"
 echo "== career_ingest_writes.test.sql (an unchanged posting writes only its seen mark; inactive at 14 days, never closed; purge only closed 30+ days unreferenced)"
 "${PSQL[@]}" -t -A -o /dev/null -f "$HERE/career_ingest_writes.test.sql" 2>&1 | sed -E 's/^psql:[^ ]+ NOTICE:  /  /'
 "${QUIET[@]}" -f "$ROOT/supabase/rollbacks/20261204120000_career_ingest_writes.down.sql"
 "${QUIET[@]}" -f "$ROOT/supabase/rollbacks/20261204120000_career_ingest_writes.down.sql"
-[[ "$("${PSQL[@]}" -tAc "select count(*) from pg_proc where proname in ('career_postings_mark_seen','career_postings_known_seen','career_postings_stale_for_board','career_postings_mark_inactive','career_postings_purge_closed','career_cron_history_prune')")" == "0" ]] || { echo "FAIL career_ingest_writes rollback left a function"; exit 1; }
+[[ "$("${PSQL[@]}" -tAc "select count(*) from pg_proc where proname in ('career_postings_mark_seen','career_postings_known_seen','career_postings_stale_for_board','career_postings_mark_inactive','career_postings_purge_closed','career_postings_references','career_cron_history_prune')")" == "0" ]] || { echo "FAIL career_ingest_writes rollback left a function"; exit 1; }
 [[ "$("${PSQL[@]}" -tAc "select count(*) from information_schema.columns where table_name = 'career_postings' and column_name = 'inactive_at'")" == "0" && -z "$("${PSQL[@]}" -tAc "select to_regclass('public.career_postings_seen')")" ]] || { echo "FAIL career_ingest_writes rollback left its column or table"; exit 1; }
 "${QUIET[@]}" -f "$ROOT/supabase/migrations/20261204120000_career_ingest_writes.sql"
+"${QUIET[@]}" -f "$ROOT/scripts/launch/indexes-career-ingest.sql"
 echo "  ok   20261204120000: rollback removes what it added; re-applied"
 echo "== every definer function a migration declares is built by this suite"
 node "$ROOT/scripts/launch/definer-revoke-scan.cjs" --definer-keys "$ROOT/supabase/migrations" > "$WORK/definer-keys.tsv"

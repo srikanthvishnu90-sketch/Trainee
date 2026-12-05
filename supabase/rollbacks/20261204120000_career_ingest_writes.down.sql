@@ -5,6 +5,7 @@ drop function if exists public.career_postings_mark_seen(text[], timestamptz);
 drop function if exists public.career_postings_stale_for_board(text, text, timestamptz);
 drop function if exists public.career_postings_mark_inactive(integer, timestamptz);
 drop function if exists public.career_postings_purge_closed(integer, timestamptz);
+drop function if exists public.career_postings_references();
 drop function if exists public.career_cron_history_prune(interval);
 drop table if exists public.career_postings_seen;
 drop index if exists public.career_postings_open_unseen;

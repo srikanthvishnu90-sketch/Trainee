@@ -52,6 +52,7 @@ import { enterTurnGate, type TurnGate } from "../_shared/career_turn_gate.ts";
 import { CONFLICT_CODES, CONFLICT_REPLY, countSend, newTurnEffects, refusedSaveReply, trackTurnEffects } from "../_shared/career_save_replies.ts";
 import { poolNeeded } from "./career_pool_need.ts";
 import { linkChecker } from "../_shared/link_check.ts";
+import { liveBoardReader } from "../_shared/board_verify.ts"; // WO-134 (b)
 import { asAsked, fetchAsAsked } from "../_shared/posting_fetch.ts"; // the posting readers' transport: the platform fetch, a redirect it followed kept checkable
 import { knowledgeOn } from "../_shared/agent/knowledge/index.ts";
 import { fileKindPublisher } from "../_shared/agent/research/file_publisher.ts";
@@ -1746,6 +1747,8 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
               // called open unless its check passed.
               canSubmit: canSubmitByHost, // R10 owner ruling (apply by message and yes): the posting's own host decides the label
               openCheck: linkChecker(fetchAsAsked() as typeof fetch, { ashby: "posting", userAgent: `Trainee job link check (contact: ${Deno.env.get("INGEST_CONTACT_EMAIL") || "unset"})` }),
+              // WO-134 (b), D-113: every match re-checked on its board's live list (one read per board, at most 25 boards, 6 s); gone left out, the rest unchecked.
+              boardCheck: liveBoardReader(fetchAsAsked() as typeof fetch, { userAgent: `Trainee job link check (contact: ${Deno.env.get("INGEST_CONTACT_EMAIL") || "unset"})` }),
               tz: f5Zone?.tz ?? null, want: f5Ask.want ?? wantOf(message) }));
             // F.1: the blocker question gets the evidenced blocker: a source that could not be read is a connection problem.
             if (!found && f5Said?.explain) out = { ...out, intent: "career_discovery", resultStatus: "blocked", handler: "search_judge",

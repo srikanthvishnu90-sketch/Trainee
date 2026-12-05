@@ -112,3 +112,19 @@ Deno.test("WO-134 b (D-113): a board past the time budget is unchecked, never op
   eq(v.rows.find((r) => r.job_id === "greenhouse:fast:1")?.board_state, "open");
   eq(v.notChecked, 1);
 });
+
+// The reply the handler sends (searchJudgeTurn with boardCheck, as handler-career.ts FEATURE 5 passes it): the gone posting is
+// left out and said as left out; the unchecked one is counted in the reply, never called open.
+Deno.test("WO-134 b: the reply leaves the gone posting out and counts the unchecked one", async () => {
+  const live = [GH("westmonroe", 7001), GH("westmonroe", 6161660004), GH("brokenboard", 1)];
+  const found = await searchJudgeTurn({ message: "consulting internship 2027 in chicago", ask: { role: "consulting", place: "chicago", remote: false, limits: { bands: ["intern"] } as any },
+    userId: "u1", now: NOW, profile: null, sources: sources(live), judge: { on: false }, boardCheck: reader, show: 12 });
+  ok(found);
+  ok(!found!.reply.includes("6161660004"), found!.reply);
+  ok(/1 role was left out: closed when checked/.test(found!.reply), found!.reply);
+  ok(/I verified 1 open match, and listed 1 more I could not re-check/.test(found!.reply), found!.reply);
+});
+Deno.test("WO-134 b: the handler passes boardCheck to the search", async () => {
+  const src = await Deno.readTextFile(new URL("../../supabase/functions/agent-chat/handler-career.ts", import.meta.url));
+  ok(/boardCheck: liveBoardReader\(/.test(src));
+});

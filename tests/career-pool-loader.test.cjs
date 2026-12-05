@@ -183,11 +183,20 @@ async function stagedApp(db, user) {
   };
   let handle;
   let networkCalls = 0;
+  // Architect amendment (D-113, 2026-12-05): a search re-checks its matches on each board's live public list (one read per
+  // board, at most 25 boards; board_verify.ts). Those reads are recorded apart and refused here (the rows stay unchecked);
+  // every other external request still counts as a network call, and the assertion on it is unchanged (zero).
+  const BOARD_LIST = /^https:\/\/(?:boards-api\.greenhouse\.io\/v1\/boards\/[^/]+\/jobs|api\.lever\.co\/v0\/postings\/[^/?]+|api\.ashbyhq\.com\/posting-api\/job-board\/[^/?]+)(?:\?mode=json)?$/;
+  const boardReads = [];
   const context = vm.createContext({
     Request, Response, Headers, URL, TextEncoder, TextDecoder, AbortController, crypto: require("node:crypto").webcrypto,
     setTimeout, clearTimeout,
     console: { log() {}, error() {}, warn() {} },
-    fetch() { networkCalls++; throw new Error("external network forbidden in staged handler"); },
+    fetch(input) {
+      const url = String(input && typeof input === "object" && "url" in input ? input.url : input);
+      if (BOARD_LIST.test(url)) { boardReads.push(url); throw new Error("board list refused in staged handler"); }
+      networkCalls++; throw new Error("external network forbidden in staged handler");
+    },
     Deno: { env: { get: (name) => ({ SUPABASE_URL: "https://supabase.example.test", SUPABASE_ANON_KEY: "mock-anon", SUPABASE_SERVICE_ROLE_KEY: "mock-service" })[name] } },
   });
   const modules = new Map();
@@ -213,12 +222,15 @@ async function stagedApp(db, user) {
   assert.equal(typeof handle, "function", "the staged entry registered the real handler");
   return {
     async chat(message, key) {
+      boardReads.length = 0; // per turn
       const res = await handle(new Request("https://upmore.example.test/chat", {
         method: "POST", headers: { Authorization: "Bearer <redacted>", "Content-Type": "application/json" },
         body: JSON.stringify({ thread_id: THREAD, message, turn_key: key }),
       }));
       const body = await res.json();
-      assert.equal(networkCalls, 0, "the handler attempted no external network call");
+      assert.equal(networkCalls, 0, "the handler attempted no external network call other than D-113 board-list reads");
+      assert.equal(new Set(boardReads).size, boardReads.length, `each board's list is read at most once: ${boardReads.join(", ")}`);
+      assert.ok(boardReads.length <= 25, `at most 25 boards per turn: ${boardReads.length}`);
       return { status: res.status, body };
     },
     close() { fs.rmSync(stage, { recursive: true, force: true }); },

@@ -15,13 +15,13 @@
 //   (4) an over-cap link list goes straight to the link turn: the handler's other code routes read OVER_CAP_ROUTE_TEXT, never
 //       the 64,000 characters (crisis words beside the links excepted, for safety).
 import assertNode from "node:assert/strict";
-import { chatInput, OverCapText } from "../../../supabase/functions/agent-chat/_shared/chat_input.ts";
-import { LINK_LIST_MAX_CHARS, LINK_LIST_MAX_LINKS, LINK_PENDING_KEY, LINK_PENDING_MAX, LINK_PENDING_TTL_MS, linkListAsk, linksAsk, memoryLinkPending, OVER_CAP_ROUTE_TEXT, overCapRoute, supabaseLinkPending } from "../../../supabase/functions/_shared/career_apply_link.ts";
-import { crisisReply } from "../../../supabase/functions/agent-chat/crisis.ts";
-import { applyManyAsk, applyTurn, boundedAll, continueLinksAsk, feedOncePerBoard, LINK_READ_BUDGET_MS, LINK_READS_AT_ONCE, LINK_READS_PER_HOST } from "../../../supabase/functions/_shared/career_apply_chat.ts";
-import { HISTORY_USER_MAX, historyWindow } from "../../../supabase/functions/agent-chat/career_brain.ts";
-import { memoryWantStore } from "../../../supabase/functions/_shared/career_apply_want.ts";
-import { memoryPostingsDb } from "../../../supabase/functions/_shared/career_ingest.ts";
+import { chatInput, OverCapText } from "../../supabase/functions/agent-chat/_shared/chat_input.ts";
+import { LINK_LIST_MAX_CHARS, LINK_LIST_MAX_LINKS, LINK_PENDING_KEY, LINK_PENDING_MAX, LINK_PENDING_TTL_MS, linkListAsk, linksAsk, memoryLinkPending, OVER_CAP_ROUTE_TEXT, overCapRoute, supabaseLinkPending } from "../../supabase/functions/_shared/career_apply_link.ts";
+import { crisisReply } from "../../supabase/functions/agent-chat/crisis.ts";
+import { applyManyAsk, applyTurn, boundedAll, continueLinksAsk, feedOncePerBoard, LINK_READ_BUDGET_MS, LINK_READS_AT_ONCE, LINK_READS_PER_HOST } from "../../supabase/functions/_shared/career_apply_chat.ts";
+import { HISTORY_USER_MAX, historyWindow } from "../../supabase/functions/agent-chat/career_brain.ts";
+import { memoryWantStore } from "../../supabase/functions/_shared/career_apply_want.ts";
+import { memoryPostingsDb } from "../../supabase/functions/_shared/career_ingest.ts";
 
 const eq = (a: unknown, b: unknown, m?: string) => assertNode.deepStrictEqual(a, b, m);
 const ok = (v: unknown, m?: string) => assertNode.ok(v, m);
@@ -62,12 +62,12 @@ Deno.test("review P1b: everything else over the cap is refused as before", () =>
 
 Deno.test("an over-cap text is code's alone: the turn's model door refuses it; later turns see it clipped", async () => {
   ok(new OverCapText() instanceof Error);
-  const handler = await Deno.readTextFile(new URL("../../../supabase/functions/agent-chat/handler-career.ts", import.meta.url));
+  const handler = await Deno.readTextFile(new URL("../../supabase/functions/agent-chat/handler-career.ts", import.meta.url));
   // The one door every model call of the turn goes through (callModel shadows the gateway's) refuses an over-cap text.
   ok(/const callModel: typeof spend\.call = async \(\.\.\.a\) => \{\s*if \(overCap\) throw new OverCapText\(\);/.test(handler), "callModel refuses an over-cap turn");
   ok(handler.includes("overCapOk: (t: string) => linkListAsk(t, { crisis: crisisReply })"));
   ok(handler.includes("const overCap = input.overCap === true && overCapLinks !== null;"), "crisis words beside the links are an ordinary message on every brain path");
-  const plain = await Deno.readTextFile(new URL("../../../supabase/functions/agent-chat/handler.ts", import.meta.url));
+  const plain = await Deno.readTextFile(new URL("../../supabase/functions/agent-chat/handler.ts", import.meta.url));
   ok(!/overCapOk/.test(plain), "handler.ts lets nothing past the cap");
   const big = `apply to all of these:\n${gh(122).join("\n")}`;
   const { history } = historyWindow([{ role: "assistant", content: "x".repeat(5000) }, { role: "user", content: big }]);
@@ -189,7 +189,7 @@ Deno.test("ruling (4): a 64,000-character link list reaches only the link turn; 
   ok(crisis.route.length <= 500 && /don't want to live/.test(crisis.route));
   // In the handler: the swap is made right after the request hash is computed, before the first code route reads the message, and the
   // link turn alone is given the text.
-  const h = await Deno.readTextFile(new URL("../../../supabase/functions/agent-chat/handler-career.ts", import.meta.url));
+  const h = await Deno.readTextFile(new URL("../../supabase/functions/agent-chat/handler-career.ts", import.meta.url));
   const swap = h.indexOf("if (overCapTurn) message = overCapTurn.route;");
   ok(swap > h.indexOf("const requestHash = await careerRequestHash(hashedMessage,") && swap > 0, "after the request hash (request-hash-after-redaction-20261107)");
   for (const first of ["connectorAsk(message)", "siteRefusedTurn({ message", "cardTurn({ message", "applyTurn({"]) ok(h.indexOf(first) > swap, `${first} reads the message after the swap`);
@@ -323,4 +323,29 @@ Deno.test("review (d6df9d4d9): 'keep going' on an expired list keeps a paste wri
   const res = await supabaseLinkPending(kv as never).update("u1", NOW, (cur) => [...cur, "https://boards.greenhouse.io/y/jobs/2"]);
   eq(res.after, ["https://boards.greenhouse.io/x/jobs/1", "https://boards.greenhouse.io/y/jobs/2"]);
   eq(kv.rows.get(`u1|${LINK_PENDING_KEY}`).value.version, 1);
+});
+
+// Review of #869 (2026-11-30, follow-up): an over-cap list beside "nvm" or "hold on" holds off. However it is let past the
+// cap, the person said not to go ahead: nothing is read, queued or kept, and the link turn never claims an application.
+Deno.test("review #869: an over-cap 'nvm' / 'hold on' beside a pasted link list holds off: nothing read, queued or kept", async () => {
+  const NOW = Date.parse("2026-11-30T16:00:00Z");
+  for (const message of [
+    `nvm, apply to all of these:\n${gh(122).join("\n")}`,
+    `hold on, apply to all of these:\n${gh(122).join("\n")}`,
+    `apply to all of these:\n${gh(122).join("\n")}\nnvm`,
+    `apply to all of these:\n${gh(122).join("\n")}\nactually hold on`,
+  ]) {
+    ok(message.length > CAP);
+    const input = chatInput(message, null, CAP, allowed);
+    if (!input.ok) continue; // refused at the cap: nothing happens at all
+    const route = overCapRoute((input as { message: string }).message, { crisis: crisisReply });
+    if (route.links === null) continue; // not the link turn's: nothing is read or queued from it
+    let reads = 0;
+    const wants = memoryWantStore(), pending = memoryLinkPending();
+    const r = await applyTurn({ message: route.links, userId: "u1", now: NOW, postings: { search: async () => [] }, wants, apps: async () => [], facts: [],
+      link: { db: memoryPostingsDb(), fetchFeed: (async () => { reads++; return []; }) as never, budgetMs: 2000, pending } } as never);
+    eq(reads, 0, `no link read: ${message.slice(0, 40)}`);
+    eq((await wants.list("u1")).length, 0, `nothing queued: ${message.slice(0, 40)} -> ${r?.reply?.slice(0, 160)}`);
+    eq(pending.rows.has("u1"), false, "nothing kept to read later");
+  }
 });

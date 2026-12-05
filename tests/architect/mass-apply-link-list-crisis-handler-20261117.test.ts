@@ -6,9 +6,9 @@
 //   refusal, nothing queued, no link read;
 //   control: the same 122 links without the crisis words are the link turn (career_apply_queue), never the refusal either.
 import assertNode from "node:assert/strict";
-import { pgBinDir, type Pg, startPg } from "../../flow/pg.ts";
-import { careerHandler, SUPABASE_URL, supabaseParity } from "../../flow/handler.ts";
-import { OVER_CAP_REPLY } from "../../../supabase/functions/agent-chat/_shared/chat_input.ts";
+import { pgBinDir, type Pg, startPg } from "../flow/pg.ts";
+import { careerHandler, SUPABASE_URL, supabaseParity } from "../flow/handler.ts";
+import { OVER_CAP_REPLY } from "../../supabase/functions/agent-chat/_shared/chat_input.ts";
 
 const assert = (v: unknown, m?: string) => assertNode.ok(v, m);
 const eq = (a: unknown, b: unknown, m?: string) => assertNode.deepStrictEqual(a, b, m);

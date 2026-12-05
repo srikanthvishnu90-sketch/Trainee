@@ -9,6 +9,7 @@
 import type { SearchAsk, SearchSources } from "./career_search_judge.ts";
 import { searchWords } from "./career_ingest.ts";
 import { searchTextOf } from "./posting_constraints.ts";
+import { STATE_NAMES, US_CITIES } from "./posting_place.ts";
 
 // How long a place question waits for its answer.
 export const PENDING_WINDOW_MS = 30 * 60 * 1000;
@@ -66,6 +67,12 @@ export interface AskPlan {
 }
 // The plan for a role search. `spread` is how the matches spread with no place asked (null: not read; nothing is asked).
 export function planSearchAsk(o: { message: string; ask: SearchAsk; profile: any; prior?: any; spread: { total: number; places: number } | null }): AskPlan {
+  // "near me": the confirmed city on record, or the one place question whatever the spread (never "me", never a guess).
+  if ((o.ask as any).nearMe) {
+    const rec = placeOnRecord(o.profile);
+    if (rec?.place) return { question: null, ask: { ...o.ask, place: rec.place, remote: false, remoteOnly: false }, from: "record" };
+    return { question: placeQuestion(o.spread?.places ?? 0), ask: o.ask, from: null };
+  }
   const placed = placeFor(o);
   if (placed) {
     const ask = placed.from === "message" || placed.from === "anywhere" ? o.ask : { ...o.ask, place: placed.place, remote: placed.remote, remoteOnly: placed.remote && !placed.place };
@@ -77,25 +84,50 @@ export function planSearchAsk(o: { message: string; ask: SearchAsk; profile: any
 }
 // One question, one question mark: where, with "anywhere in the US" as an answer that needs no thought.
 export function placeQuestion(places: number): string {
+  if (places < 2) return "Which city should I search, or is remote or anywhere in the US fine?";
   return `Openings like this are posted in ${places} different places. Where should I look: a city, remote, or anywhere in the US?`;
 }
 
+// "near me", "close to me", "around me", "nearby": the person's confirmed city, never the literal "me".
+export const NEAR_ME = /\b(?:near|close to|around)\s+me\b|\bnearby\b/i;
+// Review of #965 (HIGH 1): only a recognised place answers the waiting question. Short names map to the city searched for.
+const PLACE_ALIAS: Record<string, string> = { chi: "chicago", chitown: "chicago", nyc: "new york", "new york city": "new york", manhattan: "new york", ny: "new york",
+  sf: "san francisco", "bay area": "san francisco", "sf bay area": "san francisco", "the bay": "san francisco", la: "los angeles", dc: "washington",
+  "washington dc": "washington", "washington d.c.": "washington", philly: "philadelphia", atl: "atlanta", nola: "new orleans" };
+// One part of an answer ("chi", "in CA", "texas") as the place searched for, or null: not a place Trainee knows.
+export function recognisedPlace(part: string): string | null {
+  const t = String(part ?? "").toLowerCase().replace(/[.!]+$/, "").replace(/^(?:in|around|near|the)\s+/, "").replace(/\s+(?:please|pls|plz|area)$/, (m) => m.trim() === "area" ? " area" : "").trim();
+  if (!t) return null;
+  if (PLACE_ALIAS[t]) return PLACE_ALIAS[t];
+  if (US_CITIES.has(t)) return t;
+  // A two-letter state code only as a code ("CA", "in TX"), never a word ("ok", "hi", "me", "or", "oh", "in", "id").
+  const code = /^(?:in\s+|around\s+|near\s+)?([A-Z]{2})[.!]?$/.exec(String(part ?? "").trim())?.[1]?.toLowerCase();
+  if (code && STATE_NAMES[code] && !/^(?:ok|hi|me|or|oh|in|id)$/.test(code)) return STATE_NAMES[code];
+  if (Object.values(STATE_NAMES).includes(t)) return t;
+  return null;
+}
+const ANYWHERE_ANSWER = /^(?:idk\s+|i don'?t care,?\s+|doesn'?t matter,?\s+)?(?:any ?where|wherever|nationwide|any location|(?:anywhere\s+)?(?:in\s+)?(?:the\s+)?(?:us|usa|u\.s\.?|united states))(?:\s+(?:in\s+)?(?:the\s+)?(?:us|usa|u\.s\.?|united states))?(?:\s+(?:is )?fine)?[.!]?$/i;
+
 // The answer to the place question asked on the last turn: the waiting search with that place, remote, or no place at all.
-// Null: there is no question waiting, it has expired, or the message is not an answer to it (it asks something, or names a role).
+// Null (the question keeps waiting until it expires, and the message routes as usual): no question waits, it has expired, or the
+// message is not wholly a recognised place, remote, or anywhere. A multi-place answer ("chicago or nyc") is not taken as one
+// place: it is not an answer (review of #965, MEDIUM 3), so no place is silently dropped.
 export function pendingPlaceAsk(message: string, discovery: unknown, now: number = Date.now()): SearchAsk | null {
   const d = discovery as { pendingAsk?: SearchAsk; pendingAskAt?: number } | null;
   const ask = d?.pendingAsk;
   if (!ask || typeof ask !== "object" || typeof ask.role !== "string" || !ask.role.trim()) return null;
   if (typeof d?.pendingAskAt !== "number" || now < d.pendingAskAt || now - d.pendingAskAt > PENDING_WINDOW_MS) return null;
   const t = String(message ?? "").trim();
-  if (!t || t.length > 80 || /\?\s*$/.test(t)) return null;
-  if (/\b(?:jobs?|roles?|internships?|positions?|openings?|apply|resume|cover letter)\b/i.test(t)) return null;
-  if (ANYWHERE.test(t) || /^(?:(?:anywhere\s+)?in\s+)?(?:the\s+)?(?:us|usa|u\.s\.?|united states)\.?$/i.test(t)) return { ...ask, place: null, remote: false, remoteOnly: false };
-  const st = searchTextOf(/\b(?:in|near|around)\b/i.test(t) ? `jobs ${t}` : `jobs in ${t}`);
-  const remote = /\bremote\b/i.test(t);
-  if (!st.place && !remote) return null;
-  const orRemote = remote && !!st.place;
-  return { ...ask, place: st.place ?? null, remote, remoteOnly: remote && !orRemote };
+  if (!t || t.length > 60 || /\?\s*$/.test(t)) return null;
+  if (ANYWHERE_ANSWER.test(t)) return { ...ask, place: null, remote: false, remoteOnly: false };
+  const parts = t.split(/\s*(?:,|\/|\bor\b|\band\b|&)\s*/i).map((x) => x.trim()).filter(Boolean);
+  const remote = parts.some((x) => /^(?:fully\s+)?remote(?:\s+(?:is\s+)?fine)?[.!]?$/i.test(x));
+  const places = parts.filter((x) => !/^(?:fully\s+)?remote(?:\s+(?:is\s+)?fine)?[.!]?$/i.test(x)).map(recognisedPlace);
+  if (places.some((x) => x === null)) return null;
+  if (places.length > 1) return null;
+  const place = places[0] ?? null;
+  if (!place && !remote) return null;
+  return { ...ask, place, remote, remoteOnly: remote && !place };
 }
 
 // How the matches spread with no place asked: one page of the live board's open rows whose title carries the role words (and

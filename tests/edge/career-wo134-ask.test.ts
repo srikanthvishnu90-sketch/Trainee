@@ -115,3 +115,34 @@ Deno.test("WO-134 a: the answer to the place question completes the waiting sear
   eq(pendingPlaceAsk("chicago", { ...pending, pendingAskAt: NOW - 3_600_000 }, NOW), null, "expired");
   eq(pendingPlaceAsk("chicago", null, NOW), null);
 });
+
+// Review of #965 at e8f525b (REJECT, HIGH 1 and 2, MEDIUM 3): only a recognised place answers the waiting question; "near me"
+// is the confirmed city, never "me"; a multi-place answer keeps every place or is not an answer.
+const PENDING = { pendingAsk: { role: "consulting", place: null, remote: false, limits: { bands: ["intern"] } }, pendingAskAt: NOW - 30_000 };
+Deno.test("WO-134 a (review 1): a reply that is not a recognised place completes nothing", () => {
+  for (const m of ["thanks", "ok", "yes", "hi", "what's the weather", "near me", "sure thing", "lol", "me", "tomorrow", "the second one"]) {
+    eq(pendingPlaceAsk(m, PENDING, NOW), null, m);
+    ok(!askFor(m, null, PENDING) || askFor(m, null, PENDING)!.ask.role !== "consulting", `routes normally: ${m}`);
+  }
+  const cases: [string, string | null, boolean][] = [["chi", "chicago", false], ["Chicago", "chicago", false], ["nyc", "new york", false], ["sf", "san francisco", false],
+    ["bay area", "san francisco", false], ["texas", "texas", false], ["in CA", "california", false], ["remote", null, true], ["idk anywhere", null, false], ["US", null, false], ["anywhere in the us", null, false]];
+  for (const [m, place, remote] of cases) { const a = pendingPlaceAsk(m, PENDING, NOW); ok(a, m); eq([a!.place, a!.remote], [place, remote], m); }
+});
+Deno.test("WO-134 a (review 3): a multi-place answer is never silently cut to one place", () => {
+  for (const m of ["chicago or nyc", "chi and sf", "boston, denver"]) {
+    const a = pendingPlaceAsk(m, PENDING, NOW);
+    ok(a === null || ((a as any).places?.length ?? 1) >= 2, `${m}: ${JSON.stringify(a)}`);
+  }
+  eq(pendingPlaceAsk("boston or remote", PENDING, NOW)?.place, "boston", "a place or remote is one place and remote");
+});
+Deno.test("WO-134 a (review 2): near me is the confirmed city, never 'me'; with none, the one place question", () => {
+  for (const m of ["data analyst jobs near me", "consulting internships close to me", "software engineer roles around me", "nearby marketing internships"]) {
+    const said = askFor(m, null, null);
+    ok(said, `a search: ${m}`);
+    ok(!/\bme\b|nearby/i.test(String(said!.ask.place ?? "")), `${m}: place ${said!.ask.place}`);
+    const withCity = planSearchAsk({ message: m, ask: said!.ask, profile: { facts: [{ kind: "location", text: "Denver", status: "confirmed" }] }, prior: null, spread: NARROW });
+    eq([withCity.question, withCity.ask.place], [null, "denver"], m);
+    const none = planSearchAsk({ message: m, ask: said!.ask, profile: { facts: [{ kind: "location", text: "Denver", status: "stated" }] }, prior: null, spread: NARROW });
+    ok(none.question && questions(none.question) === 1, `${m}: asks where`);
+  }
+});

@@ -11,6 +11,7 @@
 // to the second one") queues from the postings the thread last listed (the router's discovery.lastShortlist), each one
 // through the same screens on its own; the reply lists what was queued and what was not, with the reason for each. With
 // no list on the thread the batch ask is not this turn's.
+import { FEEL_CAP } from "./reply_feel.ts";
 import { INT4_MAX, type Limits, PACE_RE } from "./career_apply.ts";
 import { type EmployerAnswer, employerQuestion, type Pick, queueWants, screenPicks, type WantStore } from "./career_apply_want.ts";
 import type { AppRow } from "./career_apply_status.ts";
@@ -567,9 +568,10 @@ export async function paceTurn(o: { message: string; userId: string; admin: { rp
 
 // Launch readiness Q2 (2026-10-26): what happens next is said as the deployed system does it. With the server's prepare
 // configured (prepareRunsNow), Trainee prepares it; without it, only the Trainee extension on the person's computer does.
+// Feel (2026-12-04): what is true now and where the yes happens, in one sentence.
 const NOTHING_SENT = (company: string, prepares = true) => prepares
-  ? `Nothing is sent and nothing is filled yet: I prepare it before you ask, from the facts you confirmed and a resume tailored to it; if the form asks something you haven't told me, I'll ask you here. The exact application goes to ${company} only when you approve it on the card that shows it exactly.`
-  : `Nothing is sent and nothing is filled yet: it's in your queue to be prepared. The exact application goes to ${company} only when you approve it on the card that shows it exactly.`;
+  ? `Nothing is sent and nothing is filled yet; it goes to ${company} only when you approve it on the card that shows it exactly.`
+  : `Nothing is sent and nothing is filled yet: it's in your queue to be prepared. It goes to ${company} only when you approve it on the card that shows it exactly.`;
 
 // What a held-off ask gets (a hedge, a statement, a pause): never queued, and not this turn's (D-110 (i)). The messy reader
 // says a mass ask back with its matches and an offer here.
@@ -770,10 +772,11 @@ function prepareRunsNow(o: { prepareOn?: () => boolean }): boolean {
   if (!o.prepareOn) return true;
   try { return o.prepareOn() !== false; } catch { return true; }
 }
-const NOTHING_SENT_MANY = (prepares = true) => (prepares
-  ? "Nothing is sent and nothing is filled yet: I prepare each one before you ask, from the facts you confirmed and a resume tailored to it; if a form asks something you haven't told me, I'll ask you here."
-  : "Nothing is sent and nothing is filled yet: they're in your queue to be prepared.") +
-  " Each application goes to its employer only when you approve it on the card that shows it exactly; once they're prepared, \"show my applications\" shows them all on one card, and one yes to that card approves exactly what it shows.";
+// Feel (the owner's bar, 2026-12-04: key info first, 400 characters at most): one sentence of what is true now and one of
+// how the card works; the preparation and the employer's questions are said when they happen, not promised here.
+const NOTHING_SENT_MANY = (prepares = true, brief = false) => (prepares ? "Nothing is sent and nothing is filled yet" : "Nothing is sent and nothing is filled yet: they wait in your queue to be prepared") +
+  (brief ? "." : "; each goes only with the card that shows it exactly.") +
+  " Once they're ready, \"show my applications\" shows them all on one card, and one yes to that card approves exactly what it shows.";
 const nameOf = (p: { title?: string | null; company?: string | null }) =>
   !p.company && /^#\d+$/.test(String(p.title ?? "")) ? String(p.title) : `${p.title || "the posting"} at ${p.company || "an employer not on record"}`;
 // Tone gate (tests/architect/instinct-tone-gate.test.ts): one reason shared by several postings is said once, after their names
@@ -984,25 +987,38 @@ export async function applyManyTurn(o: ApplyChatDeps, given?: { list: ShortlistE
     for (const x of r.refused) refused.push({ job_id: x.posting.job_id, company: x.posting.company, title: x.posting.title, reason: x.reason, said: x.said });
   }
   const kick = queued.length && !resumeMissing ? await prepareFor(o, queued.map((q) => q.job_id)) : null;
-  const parts: string[] = [coverageLine(queued.length, total, already)];
+  // Feel: a searched, named or linked batch opens with what was found (the note) or asked; its count line is short, and it
+  // names at most 3 of what was queued (every one is on the card).
+  const brief = !!(note || given) && (queued.length > 0 || already > 0);
+  const ahead = prepareSentence(kick, queued.length);
+  const parts: string[] = [brief ? `${coverageLine(queued.length, total, already).replace(/;.*$/, "")}; ${ahead ? ahead.replace(/^Preparing/, "preparing") : "nothing is prepared yet."}` : coverageLine(queued.length, total, already)];
   // "at <company>": exactly that employer (our company records name no subsidiaries, so none are added); said by name.
   if (what?.company && queued.length) parts.push(`Companies included: ${[...new Set(queued.map((q) => q.company))].join(", ")} (only that employer; no subsidiaries are on record).`);
-  if (queued.length) parts.push(`Queued ${queued.length}${total > queued.length ? ` of the ${total}` : ""}${given ? " you asked for" : ask.kind === "all" && !note ? " I listed" : ""}: ${listed(queued.map(nameOf))}.`);
+  const namesAt = parts.length;
+  const queuedHead = `Queued ${queued.length}${total > queued.length ? ` of the ${total}` : ""}${given ? " you asked for" : ask.kind === "all" && !note ? " I listed" : ""}`;
+  if (queued.length) parts.push(`${queuedHead}: ${listed(queued.map(nameOf), brief ? 3 : 12)}.`);
   if (numbered && queued.length) parts.push(numbered);
-  const ahead = prepareSentence(kick, queued.length);
-  if (ahead) parts.push(ahead);
+  if (ahead && !brief) parts.push(ahead);
   if (resumeMissing && queued.length) parts.push(NO_RESUME_WAIT);
   if (already) parts.push(queued.length ? `${already} already in your queue, unchanged.` : `${already === slice.length ? (slice.length === 1 ? "That one is" : "Those are") : `${already} of them are`} already in your queue, so nothing changed.`);
   // The batch summary of the screen: counts and short reasons; held postings and the one question per missing fact.
   const gs = gateSummary(screened.gate, nameOf);
   const shownRefused = refused.filter((r) => !/^(screened out|held, not guessed)/.test(r.reason));
-  if (shownRefused.length) parts.push(`Not queued: ${listed(byReason(shownRefused), 8)}.`);
+  // Feel: a link that is not a posting is set apart on its own line (after the reply), never inside a sentence.
+  const isLink = (r: { title?: string | null; company?: string | null }) => !r.company && /^https?:\/\/\S+$/.test(String(r.title ?? ""));
+  const links = shownRefused.filter(isLink), named = shownRefused.filter((r) => !isLink(r));
+  if (named.length) parts.push(`Not queued: ${listed(byReason(named), 8)}.`);
+  if (links.length) parts.push(`Not queued, ${links.length === 1 ? "this link" : `these ${links.length} links`} (below): ${[...new Set(links.map((r) => r.said ?? r.reason))].join("; ")}.`);
   if (gs) parts.push(gs);
   if (asking.length) parts.push(askText(asking.map((r) => r.posting), o.facts ?? []));
   if (beyond) parts.push(beyond);
   const status = queued.length ? "queued" : already ? "already" : asking.length ? "asking_employer" : "refused";
-  const tail = queued.length || already ? ` ${NOTHING_SENT_MANY(prepareRunsNow(o))}` : "";
-  return { reply: `${note}${parts.join(" ")}${tail}`.trim(), status, intent, queued, refused, coverage: { queued: queued.length, total }, screen: screened.gate, ...(kick ? { prepare: kick } : {}),
+  const tail = queued.length || already ? ` ${NOTHING_SENT_MANY(prepareRunsNow(o), brief)}` : "";
+  // The length budget (reply_feel.ts FEEL_CAP): over it, a brief reply keeps the count and drops the queued names (the card
+  // lists every one).
+  if (brief && parts.length > namesAt && parts[namesAt].startsWith(queuedHead) && `${note}${parts.join(" ")}${tail}`.length > FEEL_CAP) parts[namesAt] = `${queuedHead}.`;
+  const linkLines = links.length ? `\n${links.map((r) => String(r.title)).join("\n")}` : "";
+  return { reply: `${note}${parts.join(" ")}${tail}`.trim() + linkLines, status, intent, queued, refused, coverage: { queued: queued.length, total }, screen: screened.gate, ...(kick ? { prepare: kick } : {}),
     ...(asking.length ? { ask: asking.map((r) => ({ job_id: r.posting.job_id, url: r.posting.url, company: r.posting.company, title: r.posting.title })) } : {}) };
 }
 

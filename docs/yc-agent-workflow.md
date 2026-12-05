@@ -38,6 +38,13 @@ and a team of Claude agents as builders and reviewers. Every number below was pr
   75/75; the reviewer's tricky list inputs queued right 14/54. On the same commit, two runs gave identical numbers; a third, under load, moved MA14
   (now reported, not gated) and one slop count by one.
   [`bash scripts/evals/regress.sh`] A PR that lowers any number fails CI (`.github/workflows/eval-regress.yml`).
+- **Feel check ($0, code only, in the same gate):** every mass-apply reply is read against the owner's S-caps
+  (2026-12-05: at most one question, 25 words for a first reply and 20 after, a one-line close of 12 words with no menu,
+  one next step, assume instead of asking, no filler, a File only past ~5 lines) and a scenario simplicity score, plus the
+  earlier reported checks (`supabase/functions/_shared/reply_feel.ts`, `scripts/evals/feel.ts`). Most replies fail the
+  caps today (56 of 58), so the gate is the regression direction: no reply gains words or questions over
+  `feel_reply_wq` (per reply, keyed by scenario and turn intent; a new reply is held to its S-cap) and `feel_scenario_wq` (per-scenario totals), `feel_reply_sids` (no reply gains an S-id) and `feel_simplicity` (no scenario score drops), and `feel_s_failing` and `feel_over` may not rise. A fenced block or a "Draft:" tail is copyable only when it reads as a message to send (a greeting, sign-off or recipient line, and no question put to the person). Over 400 characters: 23 of 58 before (longest
+  24,424), 2 after.
 - **Improve loop:** `scripts/evals/improve-loop.sh` runs the eval, summarizes failing checks, asks Claude for one
   product-code fix, reruns, and keeps the change only if nothing drops and something improves. Kept changes go to review.
 - **Independent review on every merge:** 478 approval lines in `docs/architect/approvals.txt`, 338 of them independent

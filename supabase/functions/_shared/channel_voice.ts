@@ -287,9 +287,11 @@ export function imessageNativeRender(text: string): string[] {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// While Trainee works: a typing indicator, refreshed while the turn runs, and one quick acknowledgement when the turn takes
-// longer than a few seconds. The ack only says what Trainee is doing now; it never claims a result.
+// While Trainee works: a typing indicator, refreshed while the turn runs. D-114 (2026-12-05): no interim text ("on it — ...")
+// on any channel; Telegram gets a reaction on the person's message instead (reaction_intent.ts), other channels nothing.
 
+// ackFor: what the old interim line said. D-114: it is never sent on any channel; kept only so the R10 live replay
+// (scripts/launch/r10-live-replay.ts) can compute what a pre-D-114 deploy sent, and for the research-intent check that reads it.
 export function ackFor(message: string): string {
   // F.1/F.2 (2026-11-08): the ack names what this turn is: company research ("what's Stripe like to work for") is not a role
   // search, a question about why a search found nothing is a check, and "don't apply" or "how to apply" is not an apply.
@@ -308,7 +310,7 @@ export function ackFor(message: string): string {
 
 // N12/N13 LATENCY BUDGET (spec 16 speed): on a chat channel the typing indicator goes out as soon as a message arrives
 // and again every TYPING_EVERY_MS while Trainee works (Telegram clears it after about 5 s); a turn still running after
-// FAST_ACK_MS gets exactly one interim line (ackFor: what Trainee is doing, never a result), then the real answer.
+// FAST_ACK_MS is marked slow (D-114: no interim text is sent for it), then the real answer.
 export const TYPING_EVERY_MS = 4000;
 export const FAST_ACK_MS = 6000;
 export const LATENCY_BUDGET = { typingEveryMs: TYPING_EVERY_MS, ackAfterMs: FAST_ACK_MS } as const;

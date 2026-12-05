@@ -146,7 +146,7 @@ export function prepareSentence(k: PrepareKick | null, n: number): string {
   if (k === null || n < 1) return "";
   const them = n === 1 ? "it" : "them";
   return k === "started"
-    ? `I've started preparing ${them} now from your confirmed facts.`
+    ? `I've started preparing ${them} now.`
     : `Preparing ${them} hasn't started yet; ${n === 1 ? "it waits" : "they wait"} in your queue.`;
 }
 

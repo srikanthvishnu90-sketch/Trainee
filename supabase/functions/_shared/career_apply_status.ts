@@ -274,7 +274,7 @@ export function nextAction(about: AppRow[]): string {
     case 3: return `Next: read ${who}'s email and reply to them.`;
     case 4: return top.reason === "email_code" ? `Next: type the code ${who} emailed you on their page.` : `Next: finish ${who}'s application at its link; it is waiting on you.`;
     case 5: return `Next: nothing for you; ${who}'s application is approved and on its way.`;
-    case 6: return `Next: nothing for you now; ${about.length > 1 ? "the employers have" : `${who} has`} your application.`;
+    case 6: return "Next: nothing for you to do."; // feel (2026-12-04): the status lines above already say who has each
     default: return `Next: nothing left to do on ${about.length > 1 ? "these" : "this one"}; tell me when you want new roles.`;
   }
 }

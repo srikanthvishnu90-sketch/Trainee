@@ -21,8 +21,18 @@ for ph in "$@"; do
     if [ "$f" -gt 0 ]; then echo "CI FAIL #$PR"; echo "$out" | awk -F'\t' '$2=="fail"'; continue 2; fi
     [ "$p" -eq 0 ] && break; sleep 60
   done
-  if gh pr merge "$PR" -R "$REPO" --merge --match-head-commit "$HEAD"; then echo "MERGED #$PR"; MERGED+=("$PR")
-  else echo "MERGE FAILED #$PR (network? re-run this script for it)"; fi
+  # A merge call can fail on the network after GitHub already merged the PR, so the result is always read back from
+  # the PR itself (merged + merge sha's parent is the reviewed head), retried a few times before it is called failed.
+  ok=""
+  for try in 1 2 3; do
+    gh pr merge "$PR" -R "$REPO" --merge --match-head-commit "$HEAD" >/dev/null 2>&1
+    state=$(gh api "repos/$REPO/pulls/$PR" --jq '"\(.merged) \(.head.sha)"' 2>/dev/null)
+    if [ "${state%% *}" = "true" ] && [ "${state#* }" = "$HEAD" ]; then ok=1; break; fi
+    [ "${state#* }" != "$HEAD" ] && [ -n "$state" ] && { echo "MERGE REFUSED #$PR: head moved to ${state#* } (not the reviewed head)"; break; }
+    sleep $((try * 15))
+  done
+  if [ -n "$ok" ]; then echo "MERGED #$PR"; MERGED+=("$PR")
+  else echo "MERGE FAILED #$PR (read back after 3 tries: ${state:-no answer})"; fi
 done
 git -C "$REPO_DIR" fetch -q --prune origin
 if [ -n "${LEDGER_LINES:-}" ] && [ "${#MERGED[@]}" -gt 0 ]; then

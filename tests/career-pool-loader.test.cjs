@@ -137,7 +137,7 @@ function freshDb() {
   };
 }
 
-async function stagedApp(db, user) {
+async function stagedApp(db, user, opts = {}) {
   if (!vm.SourceTextModule) throw new Error("run with --experimental-vm-modules");
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), "career-pool-loader-"));
   execFileSync(process.execPath, [path.join(root, "scripts/career/stage-career.cjs"), stage, "--json"]);
@@ -183,12 +183,20 @@ async function stagedApp(db, user) {
   };
   let handle;
   let networkCalls = 0;
+  // WO-134 (b), D-113: only with opts.boardListCheck (BOARD_LIST_CHECK on) are board-list reads recorded apart and refused (the
+  // rows stay unchecked); flag off, every external request counts and the assertion below is the original zero.
+  const BOARD_LIST = /^https:\/\/(?:boards-api\.greenhouse\.io\/v1\/boards\/[^/]+\/jobs|api\.lever\.co\/v0\/postings\/[^/?]+|api\.ashbyhq\.com\/posting-api\/job-board\/[^/?]+)(?:\?mode=json)?$/;
+  const boardReads = [];
   const context = vm.createContext({
     Request, Response, Headers, URL, TextEncoder, TextDecoder, AbortController, crypto: require("node:crypto").webcrypto,
     setTimeout, clearTimeout,
     console: { log() {}, error() {}, warn() {} },
-    fetch() { networkCalls++; throw new Error("external network forbidden in staged handler"); },
-    Deno: { env: { get: (name) => ({ SUPABASE_URL: "https://supabase.example.test", SUPABASE_ANON_KEY: "mock-anon", SUPABASE_SERVICE_ROLE_KEY: "mock-service" })[name] } },
+    fetch(input) {
+      const url = String(input && typeof input === "object" && "url" in input ? input.url : input);
+      if (opts.boardListCheck && BOARD_LIST.test(url)) { boardReads.push(url); throw new Error("board list refused in staged handler"); }
+      networkCalls++; throw new Error("external network forbidden in staged handler");
+    },
+    Deno: { env: { get: (name) => ({ SUPABASE_URL: "https://supabase.example.test", SUPABASE_ANON_KEY: "mock-anon", SUPABASE_SERVICE_ROLE_KEY: "mock-service", ...(opts.boardListCheck ? { BOARD_LIST_CHECK: "on" } : {}) })[name] } },
   });
   const modules = new Map();
   function load(id) {
@@ -212,13 +220,19 @@ async function stagedApp(db, user) {
   await entry.evaluate();
   assert.equal(typeof handle, "function", "the staged entry registered the real handler");
   return {
+    boardReads,
     async chat(message, key) {
+      boardReads.length = 0;
       const res = await handle(new Request("https://upmore.example.test/chat", {
         method: "POST", headers: { Authorization: "Bearer <redacted>", "Content-Type": "application/json" },
         body: JSON.stringify({ thread_id: THREAD, message, turn_key: key }),
       }));
       const body = await res.json();
       assert.equal(networkCalls, 0, "the handler attempted no external network call");
+      if (opts.boardListCheck) {
+        assert.equal(new Set(boardReads).size, boardReads.length, `each board's list is read at most once per turn: ${boardReads.join(", ")}`);
+        assert.ok(boardReads.length <= 25, `at most 25 boards per turn: ${boardReads.length}`);
+      }
       return { status: res.status, body };
     },
     close() { fs.rmSync(stage, { recursive: true, force: true }); },
@@ -243,6 +257,15 @@ if (!vm.SourceTextModule) {
       assert.ok(!turn.body.reply.includes("I won't make any up"), `reply must not be the honest-empty text: ${turn.body.reply}`);
       assert.ok(turn.body.reply.includes("Northwind Ledger"), `reply names a role from the pool: ${turn.body.reply}`);
       assert.ok(turn.body.reply.includes("Software Engineering Intern"), `reply names the ranked role: ${turn.body.reply}`);
+    } finally { app.close(); }
+  });
+  test("handler, BOARD_LIST_CHECK on (WO-134 b, D-113): only board-list reads leave, each board at most once, at most 25", async () => {
+    const db = freshDb();
+    const app = await stagedApp(db, USER, { boardListCheck: true });
+    try {
+      const turn = await app.chat("Find me software engineering intern roles", "pool-ask-board");
+      assert.equal(turn.status, 200);
+      assert.ok(app.boardReads.length >= 1, "the flag on reads the boards' live lists");
     } finally { app.close(); }
   });
 

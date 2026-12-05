@@ -5,7 +5,7 @@
 //   P1  a lane's worth at realistic sizes (a Workday board of 1,000 long ids, a Lever board of 1,500 postings with long
 //       descriptions read as a stream, a Greenhouse board of 300): every request URL under 6 KB, the stored rows compared
 //       through career_postings_known (no description read back), every row written
-//   P2  seen again 7 hours on, unchanged: every posting touched, its search vector as it was, first_seen kept
+//   P2  seen again 7 hours on, unchanged: every posting seen (the narrow seen mark, not a row rewrite: architect amendment #961), its search vector as it was, first_seen kept
 //   P3  changed and removed postings: rewritten (searchable by the new words at once) and closed
 //   P4  statement timeouts: a write or touch over 20 rows times out and goes through in halves; a board whose writes
 //       always time out fails alone, with its reason, and the lane goes on
@@ -85,7 +85,7 @@ function client(pg: Pg, fail: { fn: ((r: Req) => string | null) | null }) {
     const ids = /^in\.\((.*)\)$/.exec(u.searchParams.get("job_id") ?? "")?.[1];
     let rows = ids ? ids.split(",").length : 0;
     if (req.method === "POST" && !u.pathname.includes("/rpc/")) { const b = await req.clone().json().catch(() => null); rows = Array.isArray(b) ? b.length : 1; }
-    if (u.pathname.endsWith("/rpc/career_postings_known")) rows = ((await req.clone().json()).p_ids ?? []).length;
+    if (u.pathname.endsWith("/rpc/career_postings_known") || u.pathname.endsWith("/rpc/career_postings_mark_seen")) rows = ((await req.clone().json()).p_ids ?? []).length; // Architect amendment (#961, 2026-12-05): the seen mark counted too
     const r: Req = { method: req.method, path: u.pathname + u.search, urlLength: req.url.length, rows };
     log.push(r);
     const e = fail.fn?.(r);
@@ -135,11 +135,17 @@ Deno.test({
         log.length = 0;
         const st = await run([WORKDAY, LEVER, clinic(1)], T0 + 7 * H);
         eq([st.new, st.seen, st.closed], [0, 2800, 0], "all seen");
-        eq(await n(pg, `select count(*) from career_postings where last_seen_at = '${new Date(T0 + 7 * H).toISOString()}' and first_seen_at = '${new Date(T0).toISOString()}'`), 2800, "every posting touched, first seen kept");
+        // Architect amendment (owner 2026-12-04 load fix, #961; architect 2026-12-05): "touched" now means seen, recorded as
+        // the narrow seen mark (career_postings_seen), not a rewrite of the wide posting row, whose every touch copied
+        // ~2.5 KB and its indexes (WAL 14.6 MB -> 1.63 MB per run). The posting's seen time is the later of the row and its
+        // mark; the row itself moves only when 3 days stale. Every posting must still be seen at T0+7h, first seen kept.
+        const at = new Date(T0 + 7 * H).toISOString();
+        eq(await n(pg, `select count(*) from career_postings p left join career_postings_seen s using (job_id) where greatest(p.last_seen_at, coalesce(s.seen_at, p.last_seen_at)) = '${at}' and p.first_seen_at = '${new Date(T0).toISOString()}'`), 2800, "every posting seen at T0+7h, first seen kept");
+        eq(await n(pg, `select count(*) from career_postings where last_seen_at = '${at}'`), 0, "no wide row rewritten for an unchanged posting seen within 3 days");
         eq(await searchSum(), before, "search untouched by the touches");
-        assert(!log.some((r) => r.method === "POST" && r.path.startsWith("/rest/v1/career_postings")), "nothing rewritten");
-        const touches = log.filter((r) => r.method === "PATCH");
-        assert(touches.length >= 28 && Math.max(...touches.map((r) => r.rows)) <= 100 && Math.max(...touches.map((r) => r.urlLength)) <= 6000, "touches in bounded lists");
+        assert(!log.some((r) => (r.method === "POST" || r.method === "PATCH") && r.path.startsWith("/rest/v1/career_postings")), "nothing rewritten");
+        const marks = log.filter((r) => r.method === "POST" && r.path.startsWith("/rest/v1/rpc/career_postings_mark_seen"));
+        eq(marks.reduce((a, r) => a + r.rows, 0), 2800, "every posting marked seen"); assert(Math.max(...marks.map((r) => r.rows)) <= 1000, "seen marks in bounded batches of at most 1,000");
       });
 
       await t.step("P3 changed postings are rewritten and searchable at once; removed ones are closed", async () => {

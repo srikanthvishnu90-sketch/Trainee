@@ -23,6 +23,7 @@ import { newFitCache, searchPostings, type SearchHit } from "./career_search.ts"
 import { NO_CLOCK, type TurnClock } from "../agent-chat/turn_clock.ts";
 import { searchWords, wordStem } from "./career_ingest.ts";
 import { correctedAsk, refinedAsk } from "./search_correction.ts";
+import { pendingPlaceAsk } from "./search_ask_min.ts"; // WO-134 (a)
 import { blockerAsk, inMetro, METRO, remoteInUs, widenedAsk, withScope } from "./search_widen.ts";
 import { arrangementOf, checkedAt, nextWidening, placesLine, roleVariants, studentWindowOf, wantOf } from "./search_shortlist.ts";
 import { apiUrlFor, ashbyBoardFor, type LinkCheck, liveOnly, SEARCH_CHECK_MAX, searchCheck } from "./link_check.ts";
@@ -781,6 +782,9 @@ export function searchReplyParts(o: { message: string; said: { append?: boolean;
   return { why, resumeLine };
 }
 export function askFor(message: string, routerOut: { intent?: string; resultStatus?: string } | null, discovery: any): { ask: SearchAsk; append: boolean; explain?: boolean } | null {
+  // WO-134 (a): the answer to the one place question the last turn asked ("chicago", "anywhere") runs the search it was asked for.
+  const answered = pendingPlaceAsk(message, discovery);
+  if (answered) return { ask: answered, append: false };
   // Spec 2.3: a correction ("remote only", "only individual-contributor roles") replaces the constraint of the last search;
   // the router's own reading of it (a search for the role "remote only") is not used.
   const fixed = correctedAsk(message, discovery);

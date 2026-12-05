@@ -303,7 +303,7 @@ const like = (w: string) => `%${String(w).replace(/[%_\\]/g, "")}%`;
 export function supabaseSearchSources(admin: any, o: { window?: any[]; jobs?: any; cpu?: <T>(stage: string, fn: () => T) => T } = {}): SearchSources {
   return {
     async live(words, limit) {
-      const base = () => admin.from("career_postings").select("*").is("closed_at", null);
+      const base = () => admin.from("career_postings").select("*").is("closed_at", null).is("inactive_at", null);
       const lexemes = words.map((w) => w.replace(/[^a-z0-9]/g, "")).filter(Boolean);
       if (!lexemes.length) return [];
       const r = await base().textSearch("search", lexemes.join(" "), { type: "websearch", config: "english" }).order("first_seen_at", { ascending: false }).limit(limit);
@@ -312,7 +312,7 @@ export function supabaseSearchSources(admin: any, o: { window?: any[]; jobs?: an
     },
     async scoped(s) {
       const safe = (w: string) => String(w).replace(/[%_\\,()"*]/g, "");
-      let q: any = admin.from("career_postings").select("*").is("closed_at", null);
+      let q: any = admin.from("career_postings").select("*").is("closed_at", null).is("inactive_at", null);
       for (const w of s.titleWords) q = q.ilike("title", like(w));
       if (s.intern) q = q.ilike("title", "%intern%");
       const at = [...s.places.map((p) => `location.ilike."*${safe(p)}*"`), ...(s.remote ? ["location.ilike.*remote*"] : [])];

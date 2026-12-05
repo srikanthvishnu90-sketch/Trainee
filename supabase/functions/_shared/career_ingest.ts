@@ -71,7 +71,8 @@ export const goneAnswer = (error: string) => /^HTTP (404|410)$/.test(error);
 export const EMPTY_AFTER = 3;
 // A stored posting without its description (2026-10-30): the description's SHA-256 stands in for it, so a run compares
 // a board's postings with what is stored without reading 20 KB of text per posting back.
-export type KnownPosting = Omit<Posting, "description"> & { description_sha: string };
+// inactive_at (2026-12-04): set by career_postings_mark_inactive after 14 days unseen; null for an active posting.
+export type KnownPosting = Omit<Posting, "description"> & { description_sha: string; inactive_at?: string | null };
 export interface Posting extends FeedPosting {
   provider: string; board: string; first_seen_at: string; last_seen_at: string; closed_at: string | null;
 }
@@ -222,7 +223,7 @@ export async function ingestBoards(o: { boards: Board[]; fetchFeed: FetchFeed; d
         fresh.set(p.job_id, p);
       }
       if (!fresh.size) return;
-      const writes: Posting[] = [], touched: string[] = [], needWhole: FeedPosting[] = [], replaced: string[] = [];
+      const writes: Posting[] = [], touched: string[] = [], needWhole: FeedPosting[] = [], replaced: string[] = [], revive: string[] = [];
       // Round 3: a later part of a marked pass touches what it sees not yet seen in this pass; the first part keeps the ids
       // it saw unchanged and left untouched (`quiet`), touched only if the pass goes on past it.
       const due = (old: { last_seen_at: string }) => marked ? Date.parse(old.last_seen_at) < passStartMs : o.now - Date.parse(old.last_seen_at) >= touchAfterMs;
@@ -252,7 +253,9 @@ export async function ingestBoards(o: { boards: Board[]; fetchFeed: FetchFeed; d
           if (!old) { st.new++; writes.push({ ...p, provider: b.provider, board: b.board, first_seen_at: now, last_seen_at: now, closed_at: null }); continue; }
           if (another(old, p)) continue;
           if (old.closed_at) st.reopened++; else st.seen++;
-          if (!old.closed_at && sameKnown(old, p, await sha256Hex(p.description ?? ""))) { if (due(old)) touched.push(p.job_id); else keepQuiet(p.job_id); continue; }
+          // 2026-12-04: an inactive posting seen again is active again (its mark clears inactive_at), changed or not.
+          if (old.inactive_at && !old.closed_at) revive.push(p.job_id);
+          if (!old.closed_at && sameKnown(old, p, await sha256Hex(p.description ?? ""))) { if (due(old) || old.inactive_at) touched.push(p.job_id); else keepQuiet(p.job_id); continue; }
           // A posting the feed gave no description keeps the stored one (as a whole row would): read back for these only.
           if (p.description === undefined) { needWhole.push(p); continue; }
           const { description_sha: _sha, ...rest } = old;
@@ -269,12 +272,15 @@ export async function ingestBoards(o: { boards: Board[]; fetchFeed: FetchFeed; d
           if (!old) { st.new++; writes.push({ ...p, provider: b.provider, board: b.board, first_seen_at: now, last_seen_at: now, closed_at: null }); continue; }
           if (another(old, p)) continue;
           if (old.closed_at) st.reopened++; else st.seen++;
-          if (!old.closed_at && same(old, p)) { if (due(old)) touched.push(p.job_id); else keepQuiet(p.job_id); continue; }
+          const inactive = (old as { inactive_at?: string | null }).inactive_at;
+          if (inactive && !old.closed_at) revive.push(p.job_id);
+          if (!old.closed_at && same(old, p)) { if (due(old) || inactive) touched.push(p.job_id); else keepQuiet(p.job_id); continue; }
           writes.push({ ...old, ...p, provider: b.provider, board: b.board, first_seen_at: old.first_seen_at, last_seen_at: later(now, old.last_seen_at), closed_at: null });
         }
       }
       if (replaced.length) await store(() => o.db.close(replaced, now));
       if (writes.length) await store(() => o.db.putMany(writes));
+      for (const id of revive) if (!touched.includes(id)) touched.push(id);
       if (touched.length) await store(() => o.db.touch(touched, now));
     }
 
@@ -416,21 +422,22 @@ export function memoryPostingsDb(): PostingsDb {
   const rows = new Map<string, Posting>();
   let cursor = 0;
   const open = () => [...rows.values()].filter((p) => !p.closed_at);
+  const listed = () => open().filter((p) => !(p as { inactive_at?: string | null }).inactive_at); // search and alerts: active only
   const newest = (a: Posting, b: Posting) => b.first_seen_at.localeCompare(a.first_seen_at);
   return {
     async all() { return [...rows.values()].map((p) => ({ ...p })); },
-    async open() { return open().sort(newest).map((p) => ({ ...p })); },
+    async open() { return listed().sort(newest).map((p) => ({ ...p })); },
     async get(id) { const p = rows.get(id); return p ? { ...p } : null; },
     async put(p) { rows.set(p.job_id, { ...p }); },
     async getMany(ids) { return ids.map((id) => rows.get(id)).filter((p): p is Posting => !!p).map((p) => ({ ...p })); },
     async putMany(ps) { for (const p of ps) rows.set(p.job_id, { ...p }); },
-    async touch(ids, at) { for (const id of ids) { const p = rows.get(id); if (p) rows.set(id, { ...p, last_seen_at: at }); } },
+    async touch(ids, at) { for (const id of ids) { const p = rows.get(id); if (p) rows.set(id, { ...p, last_seen_at: at, inactive_at: null } as Posting); } },
     async close(ids, at) { for (const id of ids) { const p = rows.get(id); if (p) rows.set(id, { ...p, closed_at: at }); } },
     async openForBoard(b) { return open().filter((p) => p.provider === b.provider && p.board === b.board).map((p) => ({ job_id: p.job_id })); },
     async staleForBoard(b, before) { const t = Date.parse(before); return open().filter((p) => p.provider === b.provider && p.board === b.board && Date.parse(p.last_seen_at) < t).map((p) => p.job_id); },
-    async newSince(t) { return open().filter((p) => p.first_seen_at > t && freshWhenSeen(p)).sort(newest).map((p) => ({ ...p })); },
+    async newSince(t) { return listed().filter((p) => p.first_seen_at > t && freshWhenSeen(p)).sort(newest).map((p) => ({ ...p })); },
     async search(words, limit) {
-      return open().filter((p) => matchesWords(p, words)).sort((a, b) => titleTier(a, words) - titleTier(b, words) || newest(a, b))
+      return listed().filter((p) => matchesWords(p, words)).sort((a, b) => titleTier(a, words) - titleTier(b, words) || newest(a, b))
         .slice(0, limit).map((p) => ({ ...p }));
     },
     async getCursor() { return cursor; },
@@ -449,7 +456,7 @@ const LIST_COLUMNS = COLUMNS.filter((c) => c !== "description").join(",");
 //   a write is at most WRITE_ROWS rows and WRITE_BYTES of JSON per statement (each row rewrites the search index);
 //   a statement that times out is retried as two halves, down to one row, before the board fails (never the lane);
 //   the stored rows a run compares against come back without descriptions (career_postings_known, a POST: no URL limit).
-const PAGE = 1000, ID_CHUNK = 100, URL_MAX = 6000, WRITE_ROWS = 50, WRITE_BYTES = 1_000_000, KNOWN_CHUNK = 200;
+const SEEN_CHUNK = 1000, PAGE = 1000, ID_CHUNK = 100, URL_MAX = 6000, WRITE_ROWS = 50, WRITE_BYTES = 1_000_000, KNOWN_CHUNK = 200;
 const row = (p: Posting) => Object.fromEntries(COLUMNS.map((c) => [c, (p as any)[c] ?? (TEXT_DEFAULTS.has(c) ? "" : null)]));
 const chunks = <T>(xs: T[], n: number) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 function must<T>(r: { data: T | null; error: { message: string } | null }, what: string): T {
@@ -496,6 +503,8 @@ const missingFunction = (m: string) => /could not find the function|PGRST202|no 
 export const RUN_LOG_DAYS = 14;
 export function supabasePostingsDb(admin: any): PostingsDb & { recordRun(stats: IngestStats, at: string): Promise<void>; recordLaneRun(row: IngestRunRow): Promise<void>;
   startLaneRun(row: Pick<IngestRunRow, "at" | "lane" | "lanes" | "window_min">): Promise<number | null>; finishLaneRun(id: number, row: IngestRunRow): Promise<void> } {
+  let knownSeenRpc = true;
+  let seenRpc = true; // false once the database says career_postings_mark_seen is not there (20261204120000 not applied)
   let knownRpc = true; // false once the database says career_postings_known is not there (the migration not yet applied)
   const T = "career_postings", S = "career_ingest_state";
   async function pages(build: (from: number, to: number) => any, what: string): Promise<any[]> {
@@ -508,7 +517,7 @@ export function supabasePostingsDb(admin: any): PostingsDb & { recordRun(stats: 
   }
   return {
     async all() { return pages((a, b) => admin.from(T).select("*").order("job_id").range(a, b), "read postings"); },
-    async open() { return must<Posting[]>(await admin.from(T).select("*").is("closed_at", null).order("first_seen_at", { ascending: false }).limit(3000), "read open postings") || []; },
+    async open() { return must<Posting[]>(await admin.from(T).select("*").is("closed_at", null).is("inactive_at", null).order("first_seen_at", { ascending: false }).limit(3000), "read open postings") || []; },
     async get(id) { return must<Posting | null>(await admin.from(T).select("*").eq("job_id", id).maybeSingle(), "read posting"); },
     async put(p) { must(await admin.from(T).upsert([row(p)], { onConflict: "job_id" }), "write posting"); },
     async getMany(ids) {
@@ -520,7 +529,10 @@ export function supabasePostingsDb(admin: any): PostingsDb & { recordRun(stats: 
       const out: KnownPosting[] = [];
       for (const c of chunks(ids, KNOWN_CHUNK)) {
         if (knownRpc) {
-          const r = await admin.rpc("career_postings_known", { p_ids: c });
+          // 2026-12-04: last_seen_at counts the seen mark, and inactive_at comes back (20261204120000); else the old read.
+          let r = knownSeenRpc ? await admin.rpc("career_postings_known_seen", { p_ids: c }) : null;
+          if (r?.error && missingFunction(r.error.message)) { knownSeenRpc = false; r = null; }
+          if (!r) r = await admin.rpc("career_postings_known", { p_ids: c });
           if (!r.error) { out.push(...((r.data as KnownPosting[]) || [])); continue; }
           if (!missingFunction(r.error.message)) throw new Error(`read postings: ${r.error.message}`);
           knownRpc = false;
@@ -538,13 +550,31 @@ export function supabasePostingsDb(admin: any): PostingsDb & { recordRun(stats: 
     async putMany(ps) {
       for (const c of writeBatches(ps.map(row))) await halving(c, async (part) => { must(await admin.from(T).upsert(part, { onConflict: "job_id" }), "write postings"); });
     },
+    // 2026-12-04 (20261204120000_career_ingest_writes.sql): the seen mark goes to the narrow career_postings_seen (a HOT
+    // update of ~60 bytes) in one statement per 1,000 ids; the ~2.5 KB posting row is rewritten only when its own
+    // last_seen_at is 3 days old or it is inactive. Before the migration: the row itself, 100 ids a statement.
     async touch(ids, at) {
+      if (seenRpc) {
+        try {
+          for (const c of chunks(ids, SEEN_CHUNK)) await halving(c, async (part) => {
+            const r = await admin.rpc("career_postings_mark_seen", { p_ids: part, p_at: at });
+            if (r.error) throw Object.assign(new Error(`touch postings: ${r.error.message}`), { missing: missingFunction(r.error.message) });
+          });
+          return;
+        } catch (e) { if (!(e as { missing?: boolean }).missing) throw e; seenRpc = false; }
+      }
       for (const c of idChunks(ids, { maxUrl: URL_MAX, maxIds: ID_CHUNK })) await halving(c, async (part) => { must(await admin.from(T).update({ last_seen_at: at }).in("job_id", part), "touch postings"); });
     },
     async close(ids, at) {
       for (const c of idChunks(ids, { maxUrl: URL_MAX, maxIds: ID_CHUNK })) await halving(c, async (part) => { must(await admin.from(T).update({ closed_at: at }).in("job_id", part), "close postings"); });
     },
     async staleForBoard(b, before) {
+      if (seenRpc) {
+        const r = await admin.rpc("career_postings_stale_for_board", { p_provider: b.provider, p_board: b.board, p_before: before });
+        if (!r.error) return ((r.data as unknown[]) || []).map((x) => typeof x === "string" ? x : (x as Record<string, string>).career_postings_stale_for_board ?? (x as Record<string, string>).job_id);
+        if (!missingFunction(r.error.message)) throw new Error(`read stale board postings: ${r.error.message}`);
+        seenRpc = false;
+      }
       return (await pages((x, y) => admin.from(T).select("job_id").eq("provider", b.provider).eq("board", b.board).is("closed_at", null).lt("last_seen_at", before).order("job_id").range(x, y), "read stale board postings")).map((p) => p.job_id);
     },
     async openForBoard(b) {
@@ -558,7 +588,7 @@ export function supabasePostingsDb(admin: any): PostingsDb & { recordRun(stats: 
       const out: Posting[] = [];
       const oldest = new Date(Date.parse(t) - BACKLOG_MS).toISOString();
       for (let from = 0; from < 20000; from += PAGE) {
-        const got = must<Posting[]>(await admin.from(T).select(LIST_COLUMNS).is("closed_at", null).gt("first_seen_at", t)
+        const got = must<Posting[]>(await admin.from(T).select(LIST_COLUMNS).is("closed_at", null).is("inactive_at", null).gt("first_seen_at", t)
           .or(`posted_at.is.null,posted_at.gte.${oldest}`).order("first_seen_at", { ascending: false }).order("job_id").range(from, from + PAGE - 1), "read new postings") || [];
         out.push(...got);
         if (got.length < PAGE) break;
@@ -566,7 +596,7 @@ export function supabasePostingsDb(admin: any): PostingsDb & { recordRun(stats: 
       return out.filter(freshWhenSeen);
     },
     async search(words, limit) {
-      const base = () => admin.from(T).select("*").is("closed_at", null);
+      const base = () => admin.from(T).select("*").is("closed_at", null).is("inactive_at", null);
       if (!words.length) return must<Posting[]>(await base().order("first_seen_at", { ascending: false }).limit(limit), "search postings") || [];
       // WO-073: postings whose title carries every word first (the search column weights the title A), then the rest, each
       // once, newest first within each: the limit never cuts the role itself in favour of newer postings that mention it.

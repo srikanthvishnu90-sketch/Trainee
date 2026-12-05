@@ -3,6 +3,7 @@
 
     python3 scripts/evals/score.py collect <mass-apply.json> <slop.json> <out scores.json>
     python3 scripts/evals/score.py compare <scores.json> <baseline.json>      # exit 1 on any regression
+    python3 scripts/evals/score.py flake <ma1> <slop1> <ma2> <slop2>          # exit 1 if any scenario differs between two runs
 
 Metrics (all from deterministic runs: the fake brain plays the model, so the same code gives the same numbers):
   ma_mean            mean 0-10 score over the 15 mass-apply conversation scenarios (MA01-MA15)
@@ -73,9 +74,30 @@ def compare(cur_path, base_path):
     print("OK: no metric below baseline" + (f"; improved: {', '.join(better)}" if better else ""))
     return 0
 
+def flake(ma1, sl1, ma2, sl2):
+    """Two runs of the same commit must agree item by item; any difference is a flaky scenario (MA14 was found this way)."""
+    diffs = []
+    a = {r["id"]: r for r in json.load(open(ma1))["results"]}; b = {r["id"]: r for r in json.load(open(ma2))["results"]}
+    for k in sorted(set(a) | set(b)):
+        x, y = a.get(k, {}), b.get(k, {})
+        if (x.get("score"), str(x.get("must"))) != (y.get("score"), str(y.get("must"))):
+            diffs.append(f"{k}: score {x.get('score')} vs {y.get('score')}, must {x.get('must')} vs {y.get('must')}")
+    c = {r["id"]: r for r in json.load(open(sl1))["results"]}; d = {r["id"]: r for r in json.load(open(sl2))["results"]}
+    for k in sorted(set(c) | set(d)):
+        x, y = c.get(k, {}), d.get(k, {})
+        fx = (x.get("same"), x.get("oneQ"), (x.get("clean") or {}).get("grade"), [v.get("grade") for v in x.get("variants", [])])
+        fy = (y.get("same"), y.get("oneQ"), (y.get("clean") or {}).get("grade"), [v.get("grade") for v in y.get("variants", [])])
+        if json.dumps(fx) != json.dumps(fy):
+            diffs.append(f"slop {k}: {json.dumps(fx)} vs {json.dumps(fy)}")
+    if diffs:
+        print("FLAKY (same commit, different results):\n  " + "\n  ".join(diffs)); return 1
+    print(f"STABLE: {len(a)} scenarios and {len(c)} slop items identical across two runs"); return 0
+
 if __name__ == "__main__":
     if len(sys.argv) == 5 and sys.argv[1] == "collect":
         collect(*sys.argv[2:5])
+    elif len(sys.argv) == 6 and sys.argv[1] == "flake":
+        sys.exit(flake(*sys.argv[2:6]))
     elif len(sys.argv) == 4 and sys.argv[1] == "compare":
         sys.exit(compare(*sys.argv[2:4]))
     else:

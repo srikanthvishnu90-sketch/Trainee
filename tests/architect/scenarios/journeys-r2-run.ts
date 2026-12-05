@@ -583,8 +583,9 @@ export class Runner {
     if (drafter > Math.max(newDrafts, 0) + 1) F("I7", `${drafter} drafter calls for ${newDrafts} new draft(s)`);
     if (brain > 8 * Math.max(1, replies.length)) F("I7", `${brain} brain calls in one step`);
     // D-114: a pause holds only outbound effects; the brain still answers the person's own turns on a paused account
-    // (calls with no person's turn are flagged above). An erased or opted-out (STOPped) account gets no model call.
-    if (made.length && (!before.exists || before.opted)) F("I7", `${made.length} model call(s) while the account is ${!before.exists ? "erased" : "opted out"}`);
+    // (calls with no person's turn are flagged above). STOP opts out one channel, so another channel's turn may still be
+    // answered; an erased account gets no model call.
+    if (made.length && !before.exists) F("I7", `${made.length} model call(s) while the account is erased`);
     // I8 truth: what the reply said agrees with the database.
     const said = told?.reply ?? replies.map((x) => x.text).join("\n");
     const newJobs = after.jobs.filter((x) => !before.jobs.some((y) => y.job_id === x.job_id)).length;

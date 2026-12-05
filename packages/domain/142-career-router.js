@@ -13692,10 +13692,11 @@ const CareerRouter = (() => {
     }
     // What an application form asks: the common core, and the rule that a question the record can't answer is asked.
     if (/\b(?:applications?|forms?|apply|applying)\b/.test(t) && /\b(?:ask|asks|asking|fields?|questions?|information|info|details|fill(?: out| in)?|requires?|required|needs?|need ready)\b/.test(t) && /\b(?:what|which|walk me through|typical|usually)\b/.test(t)) {
-      const reply = compose({ headline: "What application forms usually ask for: contact details, resume, work authorization and sponsorship, education, and links.", facts: [
-        "Some add a why-this-company question; demographic questions are voluntary.",
-        "I show you every answer before anything is sent, and ask what your record can't answer.",
-      ], nextStep: "Name a role and I'll prepare a real one." });
+      const reply = compose({ headline: "What application forms usually ask for.", facts: [
+        "Most forms ask for the same core: your name and contact details, your resume, whether you are authorized to work and need sponsorship, your education, and links such as a portfolio.",
+        "Some add short questions about why the role or the company, and demographic questions are voluntary.",
+        "For a real posting I prepare the application and show you every answer before anything is sent; a question your record can't answer is asked, never guessed.",
+      ], nextStep: "Want to name a role so I can prepare a real one?" });
       return { intent: "career_application_fields", reply, resultStatus: "awaiting_user", sends: 0 };
     }
     { const ob = routeOnboardingNeeds(text, ctx); if (ob) return ob; }
@@ -17701,7 +17702,7 @@ const CareerRouter = (() => {
         const hit = cl.probe ? hay.find((h) => cl.probe.test(lc(h))) : null;
         facts.push(hit
           ? `The fact this turns on: ${cl.name} — and your record does speak to it: "${hit}".`
-          : `The fact this turns on: ${cl.name}, which your record doesn't show yet; tell me if you have it.`);
+          : `The fact this turns on: ${cl.name} — your record does not show it, so if you hold it, state it in your own words and it is recorded in this turn; if you don't, that one requirement by itself decides this posting.`);
       }
     } else {
       facts.push("It turns on the posting's hard requirements, such as a license, a degree, years of experience or work authorization; none is assumed.");

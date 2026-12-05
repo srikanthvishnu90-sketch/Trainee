@@ -48,7 +48,7 @@ import { readApplyFlow } from "../_shared/posting_requirements.ts"; // D-062
 import { careerModelConfig } from "./release_model.ts";
 // LAUNCH READINESS (2026-10-26): the per-turn model wrapper (no per-person cap since D-046), the per-person turn order, the pool read only when used.
 import { spendCap } from "../_shared/career_spend_cap.ts";
-import { dropSaidBlockers, finishReply, spendNoteOnce } from "../_shared/reply_feel.ts";
+import { dropSaidBlockers, finishReply, spendNoteOnce, utcDay } from "../_shared/reply_feel.ts";
 import { enterTurnGate, type TurnGate } from "../_shared/career_turn_gate.ts";
 import { CONFLICT_CODES, CONFLICT_REPLY, countSend, newTurnEffects, refusedSaveReply, trackTurnEffects } from "../_shared/career_save_replies.ts";
 import { poolNeeded } from "./career_pool_need.ts";
@@ -2150,13 +2150,17 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       // message, once a day.
       {
         const thread = (ctx as any).trackStore?._careerThread;
+        const today = utcDay();
         if (!out.parts) {
-          const b = dropSaidBlockers(out.reply, Array.isArray(thread?.saidBlockers) ? thread.saidBlockers : []);
-          if (thread && b.newly.length) thread.saidBlockers = [...(thread.saidBlockers ?? []), ...b.newly].slice(-20);
-          const fin = finishReply(b.reply, typedMessage);
+          // Blockers are keyed by UTC day: a budget that runs out again on a later day is said again, once that day.
+          const b = dropSaidBlockers(out.reply, Array.isArray(thread?.saidBlockers) ? thread.saidBlockers : [], today);
+          if (thread && b.newly.length) thread.saidBlockers = [...(thread.saidBlockers ?? []).filter((k: string) => typeof k === "string" && k.startsWith(`${today}|`)), ...b.newly].slice(-20);
+          // D-024: whether the narration stays is read from this turn's result (intent, status, card or result shape, the
+          // turn's own writes), never from what the person typed.
+          const fin = finishReply(b.reply, { intent: out.intent ?? null, handler: (out as any).handler ?? null, status: (out as any).resultStatus ?? (out as any).status ?? null,
+            result: (out as any).result, card: (out as any).card ?? null, effects: turnEffects });
           out = { ...out, reply: fin.reply, ...(fin.parts ? { parts: fin.parts } : {}) };
         }
-        const today = new Date().toISOString().slice(0, 10);
         const note = spendNoteOnce(spendNote, thread?.spendNoteDay, today);
         if (note) {
           if (thread) thread.spendNoteDay = today;

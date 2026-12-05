@@ -141,6 +141,7 @@ import { accountToken, googleAccounts, ownSendToken } from "../_shared/career_go
 import { CAREER_READ_SCOPE as GMAIL_READONLY } from "../_shared/career_mail_gmail.ts";
 import { documentsOf, materializeArtifacts } from "../_shared/channel_artifacts.ts";
 import { scoredN } from "../_shared/career_search.ts";
+import { placeFor, placeSpread, planSearchAsk } from "../_shared/search_ask_min.ts"; // WO-134 (a)
 import { askFor, isJudgePromptAsk, judgePromptTurn, searchJudgeTurn, searchReplyParts, supabaseJudgeCache, supabaseSearchSources } from "../_shared/career_search_judge.ts"; // FEATURE 5
 import { blockerAsk, METRO, widenedAsk } from "../_shared/search_widen.ts"; // R10 WO-C
 // R10 WO-D: router outcomes that are not an answer to the message (its catch-alls and the company-intel fallback that sent the
@@ -1727,7 +1728,17 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
         // askFor: the router's search plus the parameters the message states (level, pay, season, employer, sponsorship), or a
         // role search the router did not run at all (posting_constraints.ts reads it from the message itself).
         const f5Said = f5Free && !f5Prompt ? askFor(message, out, (ctx as any).discovery) : null;
-        const f5Ask = f5Said?.ask ?? null;
+        // WO-134 (a): ask only what changes the result set: at most one question (where), and only when no place is in the message,
+        // the record or the thread and the matches spread over several places (search_ask_min.ts). Otherwise the place on record is
+        // used and the search runs now.
+        const f5Plan = f5Said?.ask && !f5Said.explain ? await clock.wait("search_ask", async () => planSearchAsk({ message, ask: f5Said.ask, profile: (ctx as any).profile ?? null, prior: (ctx as any).discovery ?? null,
+          spread: placeFor({ message, ask: f5Said.ask, profile: (ctx as any).profile ?? null, prior: (ctx as any).discovery ?? null }) ? null
+            : await placeSpread(supabaseSearchSources(admin, { window: postings }), f5Said.ask).catch(() => null) })) : null;
+        if (f5Plan?.question) {
+          out = { ...out, reply: f5Plan.question, intent: "career_discovery", resultStatus: "needs_input", handler: "search_ask" };
+          (ctx as any).discovery = { ...((ctx as any).discovery ?? {}), pendingAsk: f5Plan.ask, pendingAskAt: Date.now() };
+        }
+        const f5Ask = f5Plan ? (f5Plan.question ? null : f5Plan.ask) : (f5Said?.ask ?? null);
         let f5Offer: { offer: ApplyAllOffer; ask: string; resumeLine: boolean } | null = null; // the yes the results message ends with (apply_all_yes.ts)
         if (f5Ask) {
           const f5Meter = ledger.track(newMeter());
@@ -1762,7 +1773,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
               const f5Prior = (ctx as any).discovery ?? {};
               // Spec 2.3: the ask this list was made for is kept on the thread (a later correction starts from it), and after a
               // correction the router's own record of the search (it read "remote only" as a role) is replaced by the corrected one.
-              (ctx as any).discovery = { ...f5Prior, lastShortlist: found.shortlist, lastSource: found.source, lastAsk: f5Ask, lastAskAt: Date.now(),
+              (ctx as any).discovery = { ...f5Prior, lastShortlist: found.shortlist, lastSource: found.source, lastAsk: f5Ask, lastAskAt: Date.now(), pendingAsk: null,
                 ...(correctedAsk(message, f5Prior) ? { lastParams: { ...(f5Prior.lastParams ?? {}), ask: String(message).slice(0, 200), roleText: f5Ask.role, whereText: f5Ask.place, remote: f5Ask.remote } } : {}) };
               // ROLE RESULTS PAGE (owner, 2026-11-01 and 11-02): a role ask ("I want X roles that pay $Y", "find me 10 SWE intern roles")
               // on EVERY channel gets one or two plain sentences and then the results page's link ALONE as its own message

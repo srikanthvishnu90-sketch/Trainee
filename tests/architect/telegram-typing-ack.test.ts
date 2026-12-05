@@ -9,7 +9,7 @@
 // and on the outbox rows.
 // Fail-first on trunk 5d6857219: no sendChatAction is ever made, no interim is sent, and the budget constants do not exist.
 import * as Voice from "../../supabase/functions/_shared/channel_voice.ts";
-import { ackFor } from "../../supabase/functions/_shared/channel_voice.ts";
+import { reactionFor } from "../../supabase/functions/_shared/reaction_intent.ts";
 import { memoryChannelWorld } from "../../supabase/functions/_shared/channel_memory.ts";
 import { adaptersFromEnv } from "../../supabase/functions/_shared/channel_registry.ts";
 import { deliverDue } from "../../supabase/functions/_shared/channel.ts";
@@ -49,7 +49,7 @@ function fakeTimers() {
   };
 }
 
-type Ev = { what: "typing" | "send" | "chat:start" | "chat:end" | "file:start" | "file:end"; at: number; text?: string };
+type Ev = { what: "typing" | "react" | "send" | "chat:start" | "chat:end" | "file:start" | "file:end"; at: number; text?: string };
 function world(o: { turnMs?: number; reply?: string; typingStatus?: number; chatThrows?: boolean; deliverMs?: number; ackSendMs?: number } = {}) {
   const W = memoryChannelWorld();
   const timers = fakeTimers();
@@ -61,6 +61,11 @@ function world(o: { turnMs?: number; reply?: string; typingStatus?: number; chat
       events.push({ what: "typing", at: timers.now(), text: body.action });
       const status = o.typingStatus ?? 200;
       return new Response(JSON.stringify(status === 200 ? { ok: true, result: true } : { ok: false, error_code: status, description: "Too Many Requests", parameters: { retry_after: 2 } }), { status });
+    }
+    // Architect amendment (D-114, 2026-12-05): the reaction on the person's message is recorded with the emoji it carries.
+    if (url === `${TELEGRAM_API}/bot${TOKEN}/setMessageReaction`) {
+      events.push({ what: "react", at: timers.now(), text: body.reaction?.[0]?.emoji });
+      return new Response(JSON.stringify({ ok: true, result: true }), { status: 200 });
     }
     if (url === `${TELEGRAM_API}/bot${TOKEN}/sendMessage`) {
       // Telegram slow to take the interim: it is recorded when Telegram has it, not when it was asked.
@@ -99,23 +104,28 @@ function world(o: { turnMs?: number; reply?: string; typingStatus?: number; chat
 const typings = (ev: Ev[]) => ev.filter((e) => e.what === "typing");
 const sends = (ev: Ev[]) => ev.filter((e) => e.what === "send").map((e) => e.text);
 const idx = (ev: Ev[], what: Ev["what"]) => ev.findIndex((e) => e.what === what);
+const reacts = (ev: Ev[]) => ev.filter((e) => e.what === "react").map((e) => e.text);
 
-Deno.test("N13: the latency budget is code: typing every 4 s, one interim after 6 s, and Telegram's webhook runs on it", () => {
+Deno.test("N13: the latency budget is code: typing every 4 s, a slow turn marked after 6 s (no interim text: D-114), and Telegram's webhook runs on it", () => {
   eq((Voice as any).TYPING_EVERY_MS, 4000, "TYPING_EVERY_MS");
   eq((Voice as any).FAST_ACK_MS, 6000, "FAST_ACK_MS");
   const h = world();
   const core: any = webhookDeps(h.adapters.telegram!, h.deps as any);
-  eq(core.ackAfterMs, 6000, "the Telegram webhook arms the interim at the budget");
+  eq(core.ackAfterMs, 6000, "the Telegram webhook marks a slow turn at the budget");
+  assert(typeof core.react === "function", "the Telegram webhook sets a reaction (D-114)");
   eq(core.typingEveryMs, 4000, "the Telegram webhook refreshes typing at the budget");
   assert(typeof core.typing === "function", "the Telegram webhook shows typing");
-  // Every interim says what Trainee is doing, never a bare "one sec".
+  // Architect amendment (D-114, 2026-12-05): no interim text on any channel; Telegram gets one reaction on the person's
+  // message (setMessageReaction, chosen by intent from the fixed list), then the answer. Typing is unchanged.
+  // Was: every interim said what Trainee is doing in text. Now: every acknowledgement is one reaction from the fixed list.
+  const fixed = ["👀", "⏰", "😔", "🔥", "🤔", "👍", "❤️"];
   for (const m of ["hello", "hmm ok", "what do you think", "find me jobs in Austin", "apply to Acme", "read my resume", "draft an email", "mock interview me"]) {
-    const a = ackFor(m);
-    assert(/^on it — [a-z ]+ (?:now|ready)$|^on it — checking your applications$/.test(a) && !/one sec/.test(a), `the interim for "${m}" says what Trainee is doing: ${a}`);
+    const a = reactionFor(m).emoji;
+    assert(fixed.includes(a), `the reaction for "${m}" is from the fixed list: ${a}`);
   }
 });
 
-Deno.test("N12: typing goes out before the turn starts and every 4 s while it runs; a slow turn gets ONE honest interim, then the answer", async () => {
+Deno.test("N12: typing goes out before the turn starts and every 4 s while it runs; a slow turn gets ONE reaction and no interim text, then the answer", async () => {
   const msg = "find me data analyst jobs in Chicago";
   const h = world({ turnMs: 9000 });
   const r = await h.post(msg);
@@ -126,13 +136,11 @@ Deno.test("N12: typing goes out before the turn starts and every 4 s while it ru
   eq(ev[0]?.text, "typing", "sendChatAction action is typing");
   // 0 s, 4 s, 8 s while the 9 s turn runs.
   eq(typings(ev).map((e) => e.at), [0, 4000, 8000], "typing at once and every 4 s while the turn runs");
-  const interim = ackFor(msg);
-  eq(sends(ev), [interim, h.reply], "exactly one interim, then the answer");
-  const ackAt = ev.find((e) => e.what === "send" && e.text === interim)!;
-  eq(ackAt.at, 6000, "the interim goes at the 6 s budget");
-  assert(ev.indexOf(ackAt) > idx(ev, "chat:start") && ev.indexOf(ackAt) < idx(ev, "chat:end"), "the interim is sent while the turn runs");
-  assert(!/\b(found|sent|submitted|applied|done|here (?:are|is)|\d)\b/i.test(interim), `the interim claims no result: ${interim}`);
-  assert(/looking for roles/.test(interim), `the interim says what Trainee is doing: ${interim}`);
+  // Architect amendment (D-114, 2026-12-05): no interim text on any channel; Telegram gets one reaction on the person's
+  // message (setMessageReaction, chosen by intent from the fixed list), then the answer. Typing is unchanged.
+  eq(sends(ev), [h.reply], "no interim text: only the answer");
+  eq(reacts(ev), ["👀"], "exactly one reaction: a work request");
+  assert(idx(ev, "react") < idx(ev, "chat:end"), "the reaction goes while the turn runs, before the answer");
   // Outbox: the answer is the one row, delivered; the interim never sat in the outbox (it could not arrive after the answer).
   const rows = h.rowsOf();
   eq(rows.map((x) => [x.key, x.status, x.text]), [[`reply:tg:${r.updateId}`, "delivered", h.reply]], "one outbox row: the answer, delivered");
@@ -140,7 +148,7 @@ Deno.test("N12: typing goes out before the turn starts and every 4 s while it ru
   eq(h.timers.pending(), 0, "no timer left armed after the turn");
   const before = ev.length;
   await h.timers.advance(30000);
-  eq(ev.length, before, "no typing and no interim after the answer");
+  eq(ev.length, before, "no typing, no reaction and no interim after the answer");
 });
 
 Deno.test("N12: a retried update (the same update_id) shows no typing and sends nothing", async () => {
@@ -172,7 +180,10 @@ Deno.test("N12: the interim is disarmed when the turn ends: a fast turn whose an
 Deno.test("N12: a very slow turn (30 s) still gets one interim, never two; typing keeps refreshing until it ends", async () => {
   const h = world({ turnMs: 30000 });
   await h.post("draft an email to the recruiter at Acme");
-  eq(sends(h.events), [ackFor("draft an email to the recruiter at Acme"), h.reply], "one interim, then the answer");
+  // Architect amendment (D-114, 2026-12-05): no interim text on any channel; Telegram gets one reaction on the person's
+  // message (setMessageReaction, chosen by intent from the fixed list), then the answer. Typing is unchanged.
+  eq(sends(h.events), [h.reply], "no interim text, then the answer");
+  eq(reacts(h.events).length, 1, "one reaction, never two");
   eq(typings(h.events).map((e) => e.at), [0, 4000, 8000, 12000, 16000, 20000, 24000, 28000], "typing every 4 s for 30 s");
 });
 
@@ -188,8 +199,12 @@ Deno.test("N12: a resume file read slowly, then a slow chat: ONE interim (readin
   delete (u.message as any).text;
   const res = await handleChannelWebhook(h.req(u), h.adapters.telegram!, core);
   assert((await res.json()).ok === true, "handled");
-  eq(sends(h.events), ["on it — reading that now", h.reply], "one interim (reading the file), then the answer");
-  eq(h.events.find((e) => e.what === "send")!.at, 6000, "the interim at 6 s from the file's start, during the chat");
+  // Architect amendment (D-114, 2026-12-05): no interim text on any channel; Telegram gets one reaction on the person's
+  // message (setMessageReaction, chosen by intent from the fixed list), then the answer. Typing is unchanged.
+  // A document carries no message id the reaction could be set on in this fixture's update only if Telegram sent one; either
+  // way, at most one reaction and never interim text.
+  eq(sends(h.events), [h.reply], "no interim text (reading the file), then the answer");
+  assert(reacts(h.events).length <= 1, "at most one reaction, armed at the file, never a second for the chat");
   eq(typings(h.events)[0]?.at, 0, "typing at once for the file");
   eq(h.timers.pending(), 0, "nothing left armed");
 });
@@ -207,20 +222,25 @@ Deno.test("N12: a failed typing call never touches the turn; a turn that fails a
   // Architect amendment (r-states, 2026-11-10; R4, R9): after the interim, the failure names the blocker, claims nothing, keeps
   // the ask in view and gives one next step (never the bare CHAT_DOWN_REPLY).
   const said = sends(k.events);
-  eq(said.length, 2, JSON.stringify(said));
-  eq(said[0], ackFor("find me jobs in Austin"), "the interim first");
-  assert(said[1] !== CHAT_DOWN_REPLY, "not the bare failure line");
-  assert(/error on its side/.test(said[1]!), `names the blocker: ${said[1]}`);
-  assert(said[1]!.includes('"find me jobs in Austin"'), `keeps the ask: ${said[1]}`);
-  assert(/can't confirm how far it got/.test(said[1]!) && !/\b(?:found|sent|submitted|applied|done)\b/i.test(said[1]!), `no claim about what got done: ${said[1]}`);
-  assert(/Send it again/.test(said[1]!), `one next step: ${said[1]}`);
+  // Architect amendment (D-114, 2026-12-05): no interim text before the failure; the turn was still slow (past 6 s), so the
+  // failure is said as a slow turn's.
+  eq(said.length, 1, JSON.stringify(said));
+  eq(reacts(k.events), ["👀"], "the reaction first");
+  assert(said[0] !== CHAT_DOWN_REPLY, "not the bare failure line");
+  assert(/error on its side/.test(said[0]!), `names the blocker: ${said[0]}`);
+  assert(said[0]!.includes('"find me jobs in Austin"'), `keeps the ask: ${said[0]}`);
+  assert(/can't confirm how far it got/.test(said[0]!) && !/\b(?:found|sent|submitted|applied|done)\b/i.test(said[0]!), `no claim about what got done: ${said[0]}`);
+  assert(/Send it again/.test(said[0]!), `one next step: ${said[0]}`);
 });
 
-Deno.test("N12: an interim still on its way when the turn ends reaches the person BEFORE the answer, never after it", async () => {
+Deno.test("N12: a reaction still on its way when the turn ends never brings interim text before or after the answer", async () => {
   const h = world({ turnMs: 6500, ackSendMs: 80 });
   const msg = "find me data analyst jobs in Chicago";
   await h.post(msg);
-  eq(sends(h.events), [ackFor(msg), h.reply], "the interim Telegram was still taking lands first; nothing interim after the answer");
+  // Architect amendment (D-114, 2026-12-05): no interim text on any channel; Telegram gets one reaction on the person's
+  // message (setMessageReaction, chosen by intent from the fixed list), then the answer. Typing is unchanged.
+  eq(sends(h.events), [h.reply], "only the answer; nothing interim before or after it");
+  eq(reacts(h.events), ["👀"], "one reaction");
   eq(h.timers.pending(), 0, "nothing left armed");
 });
 

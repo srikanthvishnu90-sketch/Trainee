@@ -71,6 +71,8 @@ export interface InboundMessage {
   // the build container), so no id is read there. A card's text yes approves only when this id is the message that
   // carried the card (career_apply_cards.ts).
   replyToMessageId?: string | null;
+  // D-114: the platform's id of the person's own message, where a reaction can be set on it (Telegram's message_id).
+  chatMessageId?: string | null;
   // IDENTITY SCENARIOS (2026-10-30): a WhatsApp message forwarded from somewhere else (messages[].context.forwarded or
   // frequently_forwarded; Cloud API gives no sender name, so not forwardedFrom). Its words are not the person's own: a
   // forwarded "yes" never links a channel (Telegram's forwards carry forwardedFrom).
@@ -155,6 +157,9 @@ export interface ChannelAdapter extends DeliveryAdapter {
   // Absent: the platform (or this integration) has none.
   typing?(address: string, inboundId: string | null): Promise<boolean>;
   typingEveryMs?: number; // how often to show it again while the turn runs
+  // D-114 (2026-12-05): a reaction on the person's own message (Telegram setMessageReaction), in place of any interim text.
+  // Absent: the platform has none, and nothing is sent in its place.
+  react?(address: string, chatMessageId: string, emoji: string): Promise<boolean>;
 }
 
 // One message carries at most `max` characters: paragraphs travel together while they fit, a longer paragraph is split

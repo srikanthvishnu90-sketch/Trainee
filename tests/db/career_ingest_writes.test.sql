@@ -51,19 +51,54 @@ select t.ok((select inactive_at is not null from public.career_postings_known_se
 select public.career_postings_mark_seen(array['greenhouse:iwrites:3'], '2026-12-04T01:00:00Z');
 select t.ok((select inactive_at is null and last_seen_at = '2026-12-04T01:00:00Z' from public.career_postings where job_id = 'greenhouse:iwrites:3'), 'seen again: active again, its row time moved');
 
--- 4. deletion: closed 30+ days and referenced by nothing
-select t.ok((select public.career_postings_purge_closed(5000, '2026-12-04T00:00:00Z') = 1), 'purge deletes one posting');
-select t.ok((select array_agg(job_id order by job_id) = array['greenhouse:iwrites:1','greenhouse:iwrites:2','greenhouse:iwrites:3','greenhouse:iwrites:4','greenhouse:iwrites:6','greenhouse:iwrites:7'] from public.career_postings), 'only the old closed posting nothing references; the applied one and the recent close stay');
+-- 4. deletion: closed 30+ days and referenced by nothing (review of #961, B1: every kind of reference on the reviewed list)
+-- 4a. the list covers the schema: every public column whose name says it holds a posting (job_id, job_ids, posting_*) and
+-- every key column a job alert's key (alert:<job_id>) can sit in is on career_postings_references(), as a reference or
+-- excluded with a reason. A new one fails here until it is reviewed and listed.
+reset role;
+select t.ok((select coalesce(string_agg(c.relname || '.' || a.attname, ', '), '') = '' from pg_attribute a
+  join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = 'public' and c.relkind in ('r', 'p') and a.attnum > 0 and not a.attisdropped
+    and (a.attname ~ '(^|_)job_ids?$' or a.attname ~ '^posting_(key|url|job_id|hash|id|ids)$'
+         or (a.attname = 'key' and exists (select 1 from pg_constraint k where k.conrelid = c.oid and k.contype = 'c' and pg_get_constraintdef(k.oid) ~ 'alert')))
+    and not exists (select 1 from public.career_postings_references() r where r.tbl = c.relname and r.col = a.attname)),
+  'every column that can hold a posting reference is on the reviewed list');
+select t.ok((select count(*) = 0 from public.career_postings_references() r where to_regclass('public.' || r.tbl) is not null
+  and not exists (select 1 from pg_attribute a where a.attrelid = ('public.' || r.tbl)::regclass and a.attname = r.col and not a.attisdropped)),
+  'every listed column exists (no stale entry)');
+select t.ok((select count(*) = 0 from public.career_postings_references() where kind <> 'excluded' and kind not in ('id','ids','kv_job','outbox_key','outbox_url','url','posting_key')), 'every listed kind is one the purge checks');
+-- 4b. probes: a closed posting referenced in each way the review found survives; an unreferenced one goes.
+set session_replication_role = replica; -- the probe rows only: no foreign keys or triggers in the way
+insert into public.career_postings(job_id,provider,board,ats_id,company,title,location,url,description,first_seen_at,last_seen_at,closed_at)
+select 'greenhouse:iwrites:' || g, 'greenhouse', 'iwrites', g::text, 'Acme', 'Probe ' || g, 'New York, NY', 'https://boards.greenhouse.io/iwrites/jobs/' || g, 'x',
+  '2026-09-01T00:00:00Z', '2026-10-01T00:00:00Z', '2026-10-02T00:00:00Z' from generate_series(8, 14) g;
+insert into public.career_apply_prepare_requests(user_id, job_ids, hosts) values ('00000000-0000-4000-8000-0000000000c1', array['greenhouse:iwrites:8'], array['boards.greenhouse.io']);
+insert into public.career_apply_questions(user_id, key, kind, label, type, job_ids) values ('00000000-0000-4000-8000-0000000000c1', 'fact:iwrites_probe', 'fact', 'Probe', 'text', array['greenhouse:iwrites:9']);
+insert into public.career_watch_kv(user_id, key, value) values ('00000000-0000-4000-8000-0000000000c1', 'tg:saved:iwrites10', '{"job":{"job_id":"greenhouse:iwrites:10"}}'),
+  ('00000000-0000-4000-8000-0000000000c1', 'tg:job:iwrites14', '{"job":{"job_id":"greenhouse:iwrites:14"},"shownAs":"text"}');
+insert into public.career_outbox(user_id, key, kind, text, deliver_at) values
+  ('00000000-0000-4000-8000-0000000000c1', 'alert:greenhouse:iwrites:11', 'alert', 'A new role.', '2026-12-01T00:00:00Z'),
+  ('00000000-0000-4000-8000-0000000000c1', 'report:iwrites-probe', 'report', E'Your roles today:\n1. Probe 12\n  https://boards.greenhouse.io/iwrites/jobs/12\n', '2026-12-01T00:00:00Z');
+set session_replication_role = origin;
+set role service_role;
+select t.ok((select public.career_postings_purge_closed(1, '2026-12-04T00:00:00Z') = 1), 'purge: one bounded batch a call');
+select t.ok((select public.career_postings_purge_closed(5000, '2026-12-04T00:00:00Z') = 1), 'purge: the next call takes the rest');
+select t.ok((select public.career_postings_purge_closed(5000, '2026-12-04T00:00:00Z') = 0), 'purge: then nothing is left to delete');
+select t.ok((select array_agg(job_id order by job_id) = array['greenhouse:iwrites:1','greenhouse:iwrites:10','greenhouse:iwrites:11','greenhouse:iwrites:12','greenhouse:iwrites:14','greenhouse:iwrites:2','greenhouse:iwrites:3','greenhouse:iwrites:4','greenhouse:iwrites:6','greenhouse:iwrites:7','greenhouse:iwrites:8','greenhouse:iwrites:9'] from public.career_postings where board = 'iwrites'),
+  'only the old closed postings nothing references are gone (5, 13); applied (6), recent (7), prepare request (8), question (9), saved (10), shown (14), alert (11) and report link (12) stay');
 select t.ok((select count(*) = 0 from public.career_postings where inactive_at is not null and closed_at is not null), 'no open posting is deleted or closed by retention');
 
 -- 5. pg_cron history: a no-op where pg_cron is absent
 select t.ok((select public.career_cron_history_prune() >= 0), 'cron history prune runs (keeps 7 days)');
 
--- 6. service role only
+-- 6. the two indexes (built concurrently by scripts/launch/indexes-career-ingest.sql, not the migration)
+reset role;
+select t.ok((select count(*) = 2 from pg_index i join pg_class c on c.oid = i.indexrelid where c.relname in ('career_postings_open_unseen','career_postings_closed_old') and i.indisvalid), 'both indexes exist and are valid');
+-- 7. service role only
 reset role;
 select t.ok((select bool_and(not has_function_privilege('authenticated', f, 'execute') and not has_function_privilege('anon', f, 'execute'))
   from unnest(array['public.career_postings_mark_seen(text[],timestamptz)','public.career_postings_known_seen(text[])','public.career_postings_stale_for_board(text,text,timestamptz)',
-    'public.career_postings_mark_inactive(integer,timestamptz)','public.career_postings_purge_closed(integer,timestamptz)','public.career_cron_history_prune(interval)']) f),
+    'public.career_postings_mark_inactive(integer,timestamptz)','public.career_postings_purge_closed(integer,timestamptz)','public.career_postings_references()','public.career_cron_history_prune(interval)']) f),
   'no signed-in person or anon can run the ingest and retention functions');
 select t.ok((select not has_table_privilege('authenticated', 'public.career_postings_seen', 'select')), 'the seen marks are not readable by a signed-in person');
 select t.ok((select has_table_privilege('authenticated', 'public.career_postings', 'select')), 'postings stay readable as before (RLS unchanged)');

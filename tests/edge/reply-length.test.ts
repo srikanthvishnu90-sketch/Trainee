@@ -58,9 +58,9 @@ Deno.test("the budget line is its own short part, once a day", () => {
 
 Deno.test("router templates: the owner's long replies are under the cap now", async () => {
   const src = await Deno.readTextFile(new URL("../../packages/domain/142-career-router.js", import.meta.url));
-  // The forms template and the posting-requirement line went back to trunk's words (pinned by career-routing-families and
+  // The forms template, the resume-drafts header and the posting-requirement line went back to trunk's words (pinned by career-routing-families and
   // BUG-271 in career-iteration-named-gaps); they are shortened in a later PR with those tests.
-  for (const old of ["Your resume is on record — as drafts", "Recorded — your career goal is on your record now", "Whether a SPECIFIC posting accepts it is graded"]) assert(!src.includes(old), old);
+  for (const old of ["Recorded — your career goal is on your record now", "Whether a SPECIFIC posting accepts it is graded"]) assert(!src.includes(old), old);
 });
 
 Deno.test("R9 (a): 'Nothing was invented' is said at most once across turns", async () => {

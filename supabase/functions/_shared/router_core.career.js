@@ -15194,7 +15194,7 @@ const CareerRouter = (() => {
     if ((profile.facts || []).some((f) => f && f.source === "resume-ingest" && !f.needs_confirmation)) facts.push("Your confirmed resume stays in use until you confirm this one; then this one replaces it.");
     const header = resumeHeaderOf(raw);
     if (mir && mir.resumeIngest) { if (header) mir.resumeIngest.header = { ...header, sha256: sha256(headerLine(header)) }; else delete mir.resumeIngest.header; }
-    const reply = entriesReply("Your resume is in, as drafts waiting on your yes.", facts, "What I read, word for word:", [...(header ? [`At the top: ${headerLine(header)}`] : []), ...presented.map((f, i) => `${i + 1}. ${f.text}`)],
+    const reply = entriesReply("Your resume is on record — as drafts, awaiting your word.", facts, "Here is what I read from it, word for word:", [...(header ? [`At the top: ${headerLine(header)}`] : []), ...presented.map((f, i) => `${i + 1}. ${f.text}`)],
       target ? `Say "yes, that's my resume" and I confirm them and tailor for ${target.label} in the same turn.` : "Say \"yes, that's my resume\" and I confirm them as your facts — then name a role and the tailoring runs on them.");
     return { intent: "career_resume_ingest", reply, resultStatus: "awaiting_user", sends: 0, resume_ingest: { drafts: total, byKind } };
   }

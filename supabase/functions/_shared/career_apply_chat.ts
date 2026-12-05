@@ -1016,10 +1016,7 @@ export async function applyManyTurn(o: ApplyChatDeps, given?: { list: ShortlistE
   const tail = queued.length || already ? ` ${NOTHING_SENT_MANY(prepareRunsNow(o), brief)}` : "";
   // The length budget (reply_feel.ts FEEL_CAP): over it, a brief reply keeps the count and drops the queued names (the card
   // lists every one).
-  if (brief && parts.length > namesAt && parts[namesAt].startsWith(queuedHead) && `${note}${parts.join(" ")}${tail}`.length > FEEL_CAP) {
-    // A bare "Queued 3." after "3/3 queued" says the count twice (owner priority 1, 2026-12-05): it is dropped.
-    if (queuedHead === `Queued ${queued.length}`) parts.splice(namesAt, 1); else parts[namesAt] = `${queuedHead}.`;
-  }
+  if (brief && parts.length > namesAt && parts[namesAt].startsWith(queuedHead) && `${note}${parts.join(" ")}${tail}`.length > FEEL_CAP) parts[namesAt] = `${queuedHead}.`;
   const linkLines = links.length ? `\n${links.map((r) => String(r.title)).join("\n")}` : "";
   return { reply: `${note}${parts.join(" ")}${tail}`.trim() + linkLines, status, intent, queued, refused, coverage: { queued: queued.length, total }, screen: screened.gate, ...(kick ? { prepare: kick } : {}),
     ...(asking.length ? { ask: asking.map((r) => ({ job_id: r.posting.job_id, url: r.posting.url, company: r.posting.company, title: r.posting.title })) } : {}) };

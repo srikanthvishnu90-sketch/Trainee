@@ -168,3 +168,13 @@ Deno.test("round 3 item 5: a closing line with an X, Y, or Z list fails S-4", ()
   assert.ok(sids("Done. Next: Figma, Notion, or nothing.").includes("S-4"));
   assert.ok(!sids("Done. 3 approved.").includes("S-4"));
 });
+// The gate needs the same words for the same batch: the card answer names the first 3 by item number, whatever order the
+// database returned them in (MA07/MA11 named a different 3 run to run, 44 vs 45 words).
+Deno.test("card answer: the named three are the lowest-numbered, in any result order", async () => {
+  const { answerText } = await import("../../supabase/functions/_shared/career_apply_cards.ts");
+  const rs = [{ n: 1, company: "Acme", result: "queued" }, { n: 2, company: "Brite", result: "queued" }, { n: 3, company: "Cobalt", result: "queued" }, { n: 4, company: "Dune Works", result: "queued" }, { n: 5, company: "Ember Health", result: "queued" }];
+  const routes = new Map(rs.map((r) => [r.n, { via: "cloud" as const }]));
+  const a = answerText(rs, { routes }), b = answerText([rs[3], rs[4], rs[2], rs[0], rs[1]], { routes });
+  assert.equal(a, b);
+  assert.match(a, /All 5 \(Acme, Brite, Cobalt and 2 more\)/);
+});

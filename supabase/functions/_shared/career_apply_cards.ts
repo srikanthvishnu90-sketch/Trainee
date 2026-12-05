@@ -509,6 +509,7 @@ export function answerText(results: CardResult[], o: { declined?: "left_out" | "
     return m.set(w, [...(m.get(w) ?? []), r]);
   }, new Map<string, CardResult[]>())].map(([w, rs]) => {
     if (rs.length === 1) return one(rs[0]);
+    rs = [...rs].sort((a, b) => a.n - b.n);
     if (rs[0].result !== "queued") return `${rs.map((r) => r.n).join(", ")} (${rs.map(nameOf).join(", ")}), each: ${w}`;
     const names = rs.slice(0, 3).map(nameOf).join(", ") + (rs.length > 3 ? ` and ${rs.length - 3} more` : "");
     return `${rs.length === results.length ? `All ${rs.length}` : rs.length} (${names}), each: ${w}`;

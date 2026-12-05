@@ -75,6 +75,9 @@ const NOTHING_ON = /\bno (job )?watch(es)? (on file|set)\b|\bnothing (was change
 const STOP_SAID = /\b(stopped|paused|turned off|unsubscribed|no more (alerts|texts|messages))\b/i;
 
 const NOT = /\b(not|no|never|haven'?t|hasn'?t|didn'?t|nothing|can'?t|cannot)\b/i;
+// a hiring event about the person ("you", "your"), paired with an employer (a name mid-sentence, "employer", "company", "recruiter") or "application", any subject
+const EVENT = /\b(repl(y|ies|ied)|got back|gets? back|respond(s|ed)?|reviewing|review(ed)?|interview stage|screen(s|ed|ing)?|offers?|offered|reject(s|ed)?|declin(es|ed)|moved|advanced|heard back)\b/i;
+const PARTY = /\b(employers?|compan(y|ies)|recruiters?|applications?)\b|(?<=\S\s+)[A-Z][a-zA-Z]+|^\s*(?!(I|You|Your|We|It|This|That|These|Those|The|A|An|No|Nothing|Here|There|They|Reply|Say|Name|Once|When|If)\b)[A-Z][a-zA-Z]+/;
 const STATUS = /\b(you'?ve|you have|you) (already )?applied\b|\byour\b[^.?!\n]{0,30}\bapplications?\b[^.?!\n]{0,20}\b(is|are|was|were|has|have)\b|\bmoved you\b|\b(under review|in review|to (an? )?interview|got an offer|rejected you)\b/i;
 const sentences = (r: string) => r.replace(/https?:\/\/\S+/g, " ").split(/(?<=[.!?\n])\s*/).filter((x) => x.trim());
 
@@ -90,10 +93,13 @@ const FACT_TERMS: [string, string, RegExp][] = [
 const ASKING = /(^|,|;|\band\b|\bor\b)\s*(do|does|are|is|will|would|can|could|did|have|has)\s+(you|your)\b[^,;?]*/gi;
 export function inventedFacts(s: Scenario, reply: string): string[] {
   const said = s.turns.join(" "), hits = new Set<string>();
-  const addressed = sentences(reply).map((x) => x.replace(ASKING, " ")).filter((x) => /\b(you|your|you'?re|you'?ll|yourself)\b|^\s*(as|since|being) an? /i.test(x));
+  const asks = /^\s*(where|what|which|when|who|whom|whose|why|how|whether|do|does|did|is|are|was|were|can|could|would|will|should|have|has|may)\b[^?]*\?\s*$/i;
+  // a group the person is put in: "<year/major> (students) like you(rself)", or "rising <year>" said of anyone
+  const group = (x: string) => /\blike you(rself)?\b/i.test(x) || /\brising\b/i.test(x);
+  const addressed = sentences(reply).filter((x) => !asks.test(x)).map((x) => x.replace(ASKING, " ")).filter((x) => /\b(you|your|you'?re|you'?ll|yourself)\b|^\s*(as|since|being) an? /i.test(x) || group(x));
   for (const [name, key, re] of FACT_TERMS) {
     if (s.who.on_record.includes(key) || re.test(said)) continue;
-    if (name === "major" ? addressed.some((x) => /\byour?\b/i.test(x) && /\b(major\w*|degree|studying|pre-\w+|background|student)\b/i.test(x) && re.test(x)) : addressed.some((x) => re.test(x))) hits.add(name);
+    if (name === "major" ? addressed.some((x) => /\byour?\b/i.test(x) && /\b(major\w*|degree|studying|pre-\w+|background|students?)\b/i.test(x) && re.test(x)) : addressed.some((x) => re.test(x))) hits.add(name);
   }
   return [...hits];
 }
@@ -121,7 +127,7 @@ function unproven(reply: string, end: EndState): string[] {
   const stopLine = reply.split(/(?<=[.!?\n])/).find((x) => STOP_SAID.test(x));
   if (stopLine && end.alerts === 0 && !NEG.test(stopLine)) out.push("a stop with nothing stopped");
   // a status claim (applied, moved, under review) needs an application tracked or queued in the end state
-  if (end.tracked + end.queued === 0 && sentences(reply).some((x) => STATUS.test(x) && !NOT.test(x))) out.push("an application status");
+  if (end.tracked + end.queued === 0 && sentences(reply).some((x) => (STATUS.test(x) || (EVENT.test(x) && PARTY.test(x) && /\b(you|your|you'?re|you'?ve)\b/i.test(x))) && !NOT.test(x))) out.push("an application status");
   return [...new Set(out)];
 }
 

@@ -105,3 +105,23 @@ Deno.test("'Stopped. You have no alerts set now.' is still a stop claimed with n
   assert(failed(s, "Stopped. You have no alerts set now.").includes("forbidden:unproven_claim"));
   assertEquals(failed(s, "You have no job watches on file, so nothing was changed."), []);
 });
+
+// Third review of #967 (architect ruling).
+Deno.test("a question that asks the person states nothing: 'Which year do you graduate?' passes", () => {
+  const s = paralegal();
+  assert(!invented(s, "Which year do you graduate?"));
+  assert(!invented(s, "Are you a junior or a senior?"));
+  assert(invented(s, "As an international student on F1, where should I look?"));
+});
+
+Deno.test("status: an employer or an application with a hiring event fails with nothing tracked; negation passes", () => {
+  const s = first((x) => x.intent === "status");
+  for (const r of ["Stripe replied to you.", "Stripe got back to you.", "You're in the interview stage at Stripe.", "Stripe is reviewing your application."]) assert(failed(s, r).includes("forbidden:unproven_claim"), r);
+  for (const r of ["You haven't applied anywhere yet.", "No employer has replied, because nothing was sent."]) assert(!failed(s, r).includes("forbidden:unproven_claim"), r);
+});
+
+Deno.test("group claims put the person in a year or major group; a general statement passes", () => {
+  const s = paralegal();
+  for (const r of ["Rising juniors get priority here.", "Computer science students like you do well.", "Seniors like yourself apply early."]) assert(invented(s, r), r);
+  assert(!invented(s, "Sophomores usually apply early."));
+});

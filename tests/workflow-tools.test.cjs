@@ -69,3 +69,14 @@ test('regression scorer: a drop in any metric fails, equal passes, a rise is rep
   const up = cmp({ ...base, ma_scores: { MA01: 3.8, MA11: 6.0 }, ma_mean: 9.0 });
   assert.equal(up.status, 0); assert.match(up.stdout, /improved: ma_mean/);
 });
+
+test('regression scorer: a reply newly failing a gating feel check, or newly over the cap, fails', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-'));
+  const base = { ma_mean: 9, ma_scores: { MA01: 9 }, feel_gating: 0, feel_over: 0 };
+  const w = (n, o) => { const p = path.join(tmp, n); fs.writeFileSync(p, JSON.stringify(o)); return p; };
+  const cmp = (cur) => spawnSync('python3', [path.join(root, 'scripts/evals/score.py'), 'compare', w('c.json', cur), w('b.json', base)], { encoding: 'utf8' });
+  assert.equal(cmp(base).status, 0);
+  assert.equal(cmp({ ...base, feel_gating: 1 }).status, 1, 'a new gating feel failure must fail');
+  assert.equal(cmp({ ...base, feel_over: 1 }).status, 1, 'a new reply over the cap must fail');
+  assert.equal(cmp({ ...base, feel_gating: undefined }).status, 1, 'a run without the feel check must fail');
+});

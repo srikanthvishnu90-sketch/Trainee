@@ -1,5 +1,7 @@
 {
  "commit": "ad87ec3a97bfd7ebdb3cb9bb9339de0c3375d94f",
+ "feel_gating": 1,
+ "feel_over": 1,
  "ma_mean": 8.79,
  "ma_must_passed": 105,
  "ma_must_total": 117,

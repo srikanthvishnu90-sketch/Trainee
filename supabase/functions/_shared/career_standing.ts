@@ -148,7 +148,7 @@ function statusText(message: string, s: Standing, company: string | null, now: n
     const recent = [...s.mail].filter((e) => Date.parse(e.at) >= now - 30 * 86_400_000).sort((x, y) => y.at.localeCompare(x.at));
     if (recent.length) lines.push(`Employer email on record (last 30 days): ${recent.slice(0, 8).map(mailLine).join("; ")}.`);
     // FEATURE 14: which applications have a receipt, one ask away.
-    if (s.receipts.length) lines.push(`Receipts on record for: ${s.receipts.slice(0, 8).join(", ")}. Ask "show me the receipt for ${s.receipts[0]}" to see exactly what was sent.`);
+    if (s.receipts.length) lines.push(`Receipts on record for: ${s.receipts.slice(0, 8).join(", ")}. Ask "show me the receipt for ${s.receipts[0]}" for what was sent.`);
   }
   lines.push(...missing(s, ["tracker", "mail"]));
   // Item 12: one next action, last, from the queue's record (career_apply_status.ts nextAction); none when it was unread.

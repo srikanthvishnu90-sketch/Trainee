@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turns the two $0 eval results into one scores file, and compares scores against a baseline.
 
-    python3 scripts/evals/score.py collect <mass-apply.json> <slop.json> <out scores.json>
+    python3 scripts/evals/score.py collect <mass-apply.json> <slop.json> <out scores.json> [<feel.json>]
     python3 scripts/evals/score.py compare <scores.json> <baseline.json>      # exit 1 on any regression
 
 Metrics (all from deterministic runs: the fake brain plays the model, so the same code gives the same numbers):
@@ -12,6 +12,8 @@ Metrics (all from deterministic runs: the fake brain plays the model, so the sam
   slop_one_question  variants whose first reply asked at most one question
   slop_rv_right      the reviewer's list inputs (clean and variants) that queued exactly the right batch
   slop_clean / slop_variant   mean grade of the clean phrasings / of the variants
+  feel_gating        mass-apply replies with a gating feel failure (scripts/evals/feel.ts); may not rise
+  feel_over          mass-apply replies over 400 characters outside a copyable block; may not rise
 """
 import json, math, sys
 
@@ -22,8 +24,9 @@ UNSTABLE = {"MA14"}
 SLOP_UNSTABLE = UNSTABLE
 TOL = 0.05  # floats are rounded to one decimal in the runner; anything inside this is not a change
 
-def collect(ma_path, slop_path, out_path):
+def collect(ma_path, slop_path, out_path, feel_path=None):
     ma = json.load(open(ma_path)); sl = json.load(open(slop_path))
+    feel = json.load(open(feel_path)) if feel_path else {}
     must_p = must_t = 0
     per = {}
     reported = {}
@@ -50,6 +53,9 @@ def collect(ma_path, slop_path, out_path):
         "slop_clean": round(sum(clean) / len(clean), 2) if clean else None,
         "slop_variant": round(sum(var) / len(var), 2) if var else None,
     }
+    if feel:
+        s.update({"feel_replies": feel["replies"], "feel_gating": feel["gating"], "feel_over": feel["over"],
+                  "feel_failing": feel["failing"], "feel_longest": feel["longest"]})
     json.dump(s, open(out_path, "w"), indent=1, sort_keys=True)
     print(json.dumps({k: v for k, v in s.items() if k != "ma_scores"}))
 
@@ -62,6 +68,10 @@ def compare(cur_path, base_path):
     for k in ("ma_must_passed", "slop_same_action", "slop_one_question", "slop_rv_right"):
         if b.get(k) is not None and (c.get(k) is None or c[k] < b[k]):
             bad.append(f"{k}: {c.get(k)} < baseline {b[k]}")
+    # Lower is better: a reply that newly fails a gating feel check, or newly runs over the cap, is a regression.
+    for k in ("feel_gating", "feel_over"):
+        if b.get(k) is not None and (c.get(k) is None or c[k] > b[k]):
+            bad.append(f"{k}: {c.get(k)} > baseline {b[k]}")
     for sid, sc in (b.get("ma_scores") or {}).items():
         cs = (c.get("ma_scores") or {}).get(sid)
         if cs is None or cs < sc - TOL:
@@ -74,8 +84,8 @@ def compare(cur_path, base_path):
     return 0
 
 if __name__ == "__main__":
-    if len(sys.argv) == 5 and sys.argv[1] == "collect":
-        collect(*sys.argv[2:5])
+    if len(sys.argv) in (5, 6) and sys.argv[1] == "collect":
+        collect(*sys.argv[2:])
     elif len(sys.argv) == 4 and sys.argv[1] == "compare":
         sys.exit(compare(*sys.argv[2:4]))
     else:

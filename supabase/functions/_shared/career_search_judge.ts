@@ -27,6 +27,7 @@ import { blockerAsk, inMetro, METRO, remoteInUs, widenedAsk, withScope } from ".
 import { arrangementOf, checkedAt, nextWidening, placesLine, roleVariants, studentWindowOf, wantOf } from "./search_shortlist.ts";
 import { apiUrlFor, ashbyBoardFor, type LinkCheck, liveOnly, SEARCH_CHECK_MAX, searchCheck } from "./link_check.ts";
 import { workdayUrl } from "./workday_posting.ts"; // D-062
+import { type BoardReader, type BoardRead, type BoardState, mergeSources, verifyOnBoards } from "./board_verify.ts"; // WO-134 (b)
 import { type CanSubmit, capabilitiesOf, rankBySubmit, submitLabel } from "./submit_capability.ts";
 import { hasLimits, type Limits, limitsLine, outsideLimits, REASON_WORDS, type Reason, searchTextOf, statedBand, statedPay } from "./posting_constraints.ts";
 import { CareerPool } from "./career_pool.js";
@@ -384,7 +385,10 @@ export interface SearchJudgeResult {
   shortlist: ShortlistEntry[]; accounting: Accounting | null; modelCalled: boolean;
   // Every row the reply would rank (judged-in or not judged), in its order, with the posting it came from: the results page's
   // list (role_results.ts), which holds more than the reply shows.
-  picked?: { hit: SearchHit; posting: SourcePosting | null; checked?: { state: "live" | "unknown" | "unchecked"; at: number } }[];
+  picked?: { hit: SearchHit; posting: SourcePosting | null; checked?: { state: "live" | "unknown" | "unchecked"; at: number }; board_state?: BoardState }[];
+  // WO-134 (b): every match re-checked on its live board this turn: how many its board lists (open), no longer lists (gone, left
+  // out) or could not be read for (unchecked), and each board read.
+  verified?: { open: number; gone: number; unchecked: number; boards: BoardRead[] };
   // R10 WO-C: the counts line ("I verified N open matches ..."), from the listed rows' own states.
   summary?: string;
   // F.1: what kept the search from listing roles, from this run's own evidence ("none": roles are listed).
@@ -518,6 +522,9 @@ export async function searchJudgeTurn(o: {
   openCheck?: LinkCheck | null; tz?: string | null; want?: number | null;
   // R10 owner ruling: whether Trainee can submit each posting itself (submit_capability.ts; WO-M fills it in).
   canSubmit?: CanSubmit | null;
+  // WO-134 (b): every match is re-checked on its live board's API (Greenhouse, Lever, Ashby: each board's list read once) before
+  // any is called open; the snapshot's matches are merged in, one row per opening (board_verify.ts). Unset: as before.
+  boardCheck?: BoardReader | null;
 }): Promise<SearchJudgeResult | null> {
   const clock = o.clock ?? NO_CLOCK;
   const ask = o.ask, roleWords = roleWordsOf(ask.role), placeWords = ask.place ? searchWords(ask.place) : [];
@@ -563,9 +570,26 @@ export async function searchJudgeTurn(o: {
     } catch (e) { snapshotFailed = true; console.error("career search: snapshot", (e as Error)?.message ?? e); }
   }
   if (!liveNote && source !== "live") liveNote = liveRows ? "the live board has no match for it" : "the live board has no postings yet";
+  // WO-134 (b): all of them. The live board's matches and the snapshot's are merged (one row per opening), not one or the other.
+  if (o.boardCheck && source === "live") {
+    try {
+      const snap = (await merged((r) => o.sources.snapshot(roleWordsOf(r).map(wordStem), ask.area || ask.remote ? null : ask.place, 300))).filter((p) => inPlace(p, ask));
+      pool = mergeSources(pool, holdToLimits(snap, ask.limits).kept);
+    } catch (e) { console.error("career search: snapshot merge", (e as Error)?.message ?? e); }
+  }
   // R10 WO-C: an internship search lists internships: a posting that does not say it is one is left out (counted), never padded in.
   let notIntern = 0;
   if (internOnly) pool = pool.filter((p) => statedBand(p.title, p.description ?? "") === "intern" || (notIntern++, false));
+  // WO-134 (b): open right now, verified. Every match (inactive_at or closed_at set: gone) on its live board; gone ones leave the pool.
+  pool = pool.filter((p) => !p.closed_at && !(p as any).inactive_at);
+  let verified: SearchJudgeResult["verified"] | undefined;
+  const boardStateOf = new Map<string, BoardState>();
+  if (o.boardCheck) {
+    const v = await verifyOnBoards(pool, o.boardCheck);
+    verified = { open: v.open, gone: v.gone, unchecked: v.unchecked, boards: v.boards };
+    for (const r of v.rows) boardStateOf.set(r.job_id, r.board_state);
+    pool = v.rows;
+  }
   // 2. The pre-filter: role first, then goal and fit to confirmed facts, then newest; for each role title, merged.
   const found = clock.sync("sj_rank", () => {
     const one = variants.map((r) => searchPostings(pool, roleWordsOf(r).join(" "), o.profile, 50, newFitCache()));
@@ -588,12 +612,15 @@ export async function searchJudgeTurn(o: {
   } : null;
   // Architect ruling E.21: only the postings to be shown are checked (searchCheck): at most the count asked (or shown), never
   // more than 10; a closed one is left out and the next one down takes its place, at most 10 pages read in all.
-  const checked = check ? await searchCheck(hits, check, o.want ? Math.min(show, o.want) : show) : await liveOnly(hits, null, Math.max(1, Math.min(JUDGE_MAX_N, o.want ?? show)));
+  const checked = o.boardCheck && verified
+    ? { shown: hits.map((h) => ({ ...h, link: (boardStateOf.get(h.job_id) === "open" ? "live" : "unknown") as "live" | "unknown" })), dead: verified.gone, checked: verified.boards.length }
+    : check ? await searchCheck(hits, check, o.want ? Math.min(show, o.want) : show) : await liveOnly(hits, null, Math.max(1, Math.min(JUDGE_MAX_N, o.want ?? show)));
   const linkOf = new Map(checked.shown.map((h) => [h.job_id, h.link]));
-  if (o.openCheck) hits = checked.shown;
+  if (o.openCheck || o.boardCheck) hits = checked.shown;
+  if (o.boardCheck) for (const h of hits) if (!boardStateOf.has(h.job_id) || boardStateOf.get(h.job_id) === "unchecked") { if (!/^(?:greenhouse|lever|ashby):/.test(h.job_id)) offBoard.add(h.job_id); }
   const at = checkedAt(o.now, o.tz);
   // E.21 ruling 1: the 10-page cap was reached with closed roles to replace: fewer are shown, and the reply says how many were read.
-  const capLine = o.openCheck && checked.dead && checked.checked >= SEARCH_CHECK_MAX ? ` I checked ${checked.checked} application pages, the most I read for one search.` : "";
+  const capLine = o.openCheck && !o.boardCheck && checked.dead && checked.checked >= SEARCH_CHECK_MAX ? ` I checked ${checked.checked} application pages, the most I read for one search.` : "";
   if (!hits.length) {
     // A source that could not be read is not evidence of no postings: the router's own reply stands.
     if (snapshotFailed || (source === "none" && liveRows === null)) return null;
@@ -702,7 +729,7 @@ export async function searchJudgeTurn(o: {
     const counts = ask.place && ask.remote ? ` ${local} ${local === 1 ? "is" : "are"} in ${placesLine({ ...ask, remote: false }).replace(/ \(.*\)$/, "")} and ${listed.length - local} ${listed.length - local === 1 ? "is" : "are"} ${ask.remoteRegion === "us" ? "remote in the US" : "remote"}.` : "";
     const short = o.want && listed.length < o.want ? ` I did not find ${o.want} within the scope checked.` : "";
     const closed = checked.dead ? ` ${plural(checked.dead, "role was", "roles were")} left out: closed when checked.${capLine}` : "";
-    const zone = o.openCheck && live && !at.zoneKnown ? " Times are UTC: I don't know your time zone." : "";
+    const zone = (o.openCheck || o.boardCheck) && live && !at.zoneKnown ? " Times are UTC: I don't know your time zone." : "";
     // Spec B.2: "I verified [count] open matches. [count] are in Chicago and [count] are remote US; I did not find five within the scope checked."
     // E.21: none verified reads as before ("N listed, not re-checked."; each row says it). Beside verified ones, the rest are
     // said with their reason (the page did not answer, or the posting is on no public board, where no check runs at all).
@@ -711,7 +738,7 @@ export async function searchJudgeTurn(o: {
     const because = off === unchecked.length ? (one ? "it is not on a public job board I can check" : "they are not on a public job board I can check")
       : off ? "their application pages did not answer or are not on a public job board I can check"
       : one ? "its application page did not answer" : "their application pages did not answer";
-    if (listed.length) summary = `${!o.openCheck ? `${listed.length} listed, not re-checked.`
+    if (listed.length) summary = `${!o.openCheck && !o.boardCheck ? `${listed.length} listed, not re-checked.`
       : !live ? `${listed.length} listed, not re-checked.`
       : `I verified ${plural(live, "open match", "open matches")}${unchecked.length ? `, and listed ${unchecked.length} more I could not re-check because ${because}` : ""}.`}${counts}${short}${closed}${zone}${notIntern ? ` ${plural(notIntern, "posting")} left out: not stated as an internship.` : ""} Nothing was applied for.`;
     if (summary) lines.push(summary);
@@ -731,8 +758,9 @@ export async function searchJudgeTurn(o: {
   if (!(listed.length && noApply)) lines.push(listed.length ? `Say "apply to these" to queue the ${listed.length === 1 ? "one" : listed.length} listed, or name one to tailor your resume for.` : "Widen the role or the place and I'll search again.");
   const shortlist = listed.map((r) => ({ id: r.h.job_id, title: r.h.title, company: r.h.company || null, location: where(r.h) || null, url: r.h.url || null,
     pay: (typeof r.h.pay === "string" && r.h.pay.trim()) || null, details: detailsOf(byId.get(r.h.job_id)?.description) }));
-  const picked = rows.slice(0, 25).map((r) => ({ hit: r.h, posting: byId.get(r.h.job_id) ?? null, checked: { state: (linkOf.get(r.h.job_id) ?? "unchecked") as "live" | "unknown" | "unchecked", at: o.now }, submit: caps.get(r.h.job_id) ?? null }));
-  return { reply: lines.join("\n"), status: account ? "judged" : "ranked", source, shortlist, accounting: account, modelCalled, picked, summary, blocker: "none",
+  const picked = rows.slice(0, 25).map((r) => ({ hit: r.h, posting: byId.get(r.h.job_id) ?? null, checked: { state: (linkOf.get(r.h.job_id) ?? "unchecked") as "live" | "unknown" | "unchecked", at: o.now }, submit: caps.get(r.h.job_id) ?? null,
+    ...(boardStateOf.has(r.h.job_id) ? { board_state: boardStateOf.get(r.h.job_id) } : {}) }));
+  return { reply: lines.join("\n"), status: account ? "judged" : "ranked", source, shortlist, accounting: account, modelCalled, picked, summary, blocker: "none", ...(verified ? { verified } : {}),
     proof: { checked: lines[0], refreshed_at: null, result: summary, invented: "Every row is a posting read this turn.", applied: "Nothing was applied for.", freshness: liveFresh } };
 }
 

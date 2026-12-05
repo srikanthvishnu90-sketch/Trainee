@@ -165,6 +165,7 @@ edge_tests=(
   tests/edge/career-conversations-eval.test.ts
   tests/edge/career-compare.test.ts
   tests/edge/career-ask-once.test.ts
+  tests/edge/career-wo134-live.test.ts
   tests/edge/control-state.test.ts
   tests/edge/fact-quarantine.test.ts
   tests/edge/reply-rubric.test.ts

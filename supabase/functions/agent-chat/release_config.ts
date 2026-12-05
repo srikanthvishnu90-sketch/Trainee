@@ -176,6 +176,8 @@ export const RELEASE_NEVER_ON: readonly string[] = Object.freeze([
   "CAREER_PEOPLE_SWEEP", "CAREER_PDL", "CAREER_VOICE", "CAREER_PREPARE_AHEAD", "CAREER_PREPARE_AHEAD_COVER",
   "TRAINEE_LOGO_GUESS", "CHANNEL_UNKNOWN_REPLY", "TRAINEE_SIGNUP",
   "WHATSAPP_TEMPLATE_UPDATES", "UPMORE_LEGACY_GMAIL_CONNECT",
+  // WO-134 (b), D-113: the live board-list re-check (board_verify.ts). Off until the architect's D-113 handler-test amendments land.
+  "BOARD_LIST_CHECK",
 ]);
 
 export const FLAG_ROLLBACK_VALUE = "off";

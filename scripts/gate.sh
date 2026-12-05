@@ -133,6 +133,7 @@ edge_tests=(
   tests/edge/slop-fix-1b.test.ts
   tests/edge/slop-skill-ruling.test.ts
   tests/edge/slop-fix-1c.test.ts
+  tests/edge/reply-feel.test.ts
   tests/edge/slop-research-world.test.ts
   tests/edge/s3-r12-fixes.test.ts
   tests/edge/s3-r12c-h022.test.ts
@@ -165,6 +166,8 @@ edge_tests=(
   tests/edge/career-conversations-eval.test.ts
   tests/edge/career-compare.test.ts
   tests/edge/career-ask-once.test.ts
+  tests/edge/career-wo134-live.test.ts
+  tests/edge/career-wo134-ask.test.ts
   tests/edge/control-state.test.ts
   tests/edge/fact-quarantine.test.ts
   tests/edge/reply-rubric.test.ts

@@ -10,7 +10,6 @@ import { pgBinDir, startPg } from "../flow/pg.ts";
 import { virtualClock } from "../flow/virtual-clock.ts";
 import { careerHandler, SUPABASE_URL, SERVICE_KEY, supabaseParity } from "../flow/handler.ts";
 import { fakeBot } from "./scenarios/telegram-bot-api.ts";
-import { ackFor } from "../../supabase/functions/_shared/channel_voice.ts";
 
 function assert(v: unknown, m = "assertion failed"): asserts v { if (!v) throw new Error(m); }
 function eq(a: unknown, b: unknown, m = "") { const x = JSON.stringify(a), y = JSON.stringify(b); if (x !== y) throw new Error(`${m}\n  got:  ${x}\n  want: ${y}`); }
@@ -92,33 +91,28 @@ Deno.test({ name: "R10: a slow turn's interim is recorded in career_outbox (kind
     await post("hello");
     eq(await rows(), [], "a fast turn records no interim");
 
-    // A slow search: one interim, sent while the turn runs, recorded with the same text.
+    // Architect amendment (D-114, 2026-12-05): no interim text on any channel, so a slow turn sends only its answer and
+    // records no interim row (Telegram gets a reaction on the person's message, which is not a message and not an outbox row).
+    // Was: one interim sent while the turn runs, recorded as a delivered kind 'interim' row, never delivered again.
     turnMs = 9000;
     const ask = "find me data analyst internships in Chicago";
     const before = sentTo().length;
     const slow = await post(ask);
-    const out = sentTo().slice(before);
-    const interim = ackFor(ask);
-    eq(out, [interim, `Answer to: ${ask}`], "one interim, then the answer");
-    const got = await rows();
-    eq(got.map((r: any) => [r.key, r.kind, r.status, r.delivered, r.text]), [[`interim:tg:${slow.update_id}`, "interim", "delivered", true, out[0]]], "one interim row: delivered, the exact text sent");
+    eq(sentTo().slice(before), [`Answer to: ${ask}`], "a slow turn: no interim text, only the answer");
+    eq(await rows(), [], "no interim row");
 
     // The same update again (Telegram's retry): nothing sent, nothing recorded.
     const n0 = sentTo().length;
     await post("", slow);
     eq(sentTo().length, n0, "a retried update sends nothing");
-    eq((await rows()).length, 1, "a retried update records nothing");
+    eq((await rows()).length, 0, "a retried update records nothing");
 
-    // A second slow turn: its own row. A delivery run after it never sends an interim again.
+    // A second slow turn: still only its answer, and still no interim row.
     const ask2 = "draft an email to the recruiter at Acme";
     const b2 = sentTo().length;
-    const second = await post(ask2);
-    const out2 = sentTo().slice(b2);
-    eq(out2, [ackFor(ask2), `Answer to: ${ask2}`], "one interim, then the answer");
-    eq((await rows()).map((r: any) => [r.key, r.text]), [[`interim:tg:${slow.update_id}`, out[0]], [`interim:tg:${second.update_id}`, out2[0]]], "one interim row per slow turn");
-    const n1 = sentTo().length;
-    await deliverer(admin, Deno.env, pace)({ userId: (await pg.sql(`select user_id from public.channel_contacts where contact = 'tg:${CHAT}'`)).trim(), key: `interim:tg:${slow.update_id}`, now: Date.now() } as any).catch(() => null);
-    eq(sentTo().length, n1, "a recorded interim is never delivered again");
+    await post(ask2);
+    eq(sentTo().slice(b2), [`Answer to: ${ask2}`], "only the answer");
+    eq(await rows(), [], "no interim row per slow turn");
     eq(timers.pending(), 0, "nothing left armed");
   } finally {
     globalThis.fetch = realFetch;

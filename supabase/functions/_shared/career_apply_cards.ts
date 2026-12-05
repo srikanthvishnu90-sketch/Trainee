@@ -497,11 +497,23 @@ export function answerText(results: CardResult[], o: { declined?: "left_out" | "
   const notSent = results.length - queued;
   // WHOLE JOURNEYS R2: an item whose prepared application is gone (a newer resume or a corrected entry discarded it after the
   // card was shown) has no company in the database's result; it read "1. null: not sent: ...". Said plainly instead.
-  const lines = results.map((r) =>
-    `${r.n}. ${(r.company === null || r.company === undefined ? "" : String(r.company)).replace(/\s+/g, " ").trim().slice(0, 80) || "An application no longer on file"}: ${
-      r.said ?? (r.result === "declined" && o.declined ? RESULT[o.declined] : r.result === "queued" && o.routes ? routeLine(o.routes.get(r.n)) : RESULT[r.result] ?? RESULT.refused)
-    }`
-  );
+  const nameOf = (r: CardResult) => (r.company === null || r.company === undefined ? "" : String(r.company)).replace(/\s+/g, " ").trim().slice(0, 80) || "An application no longer on file";
+  const whyOf = (r: CardResult) => r.said ?? (r.result === "declined" && o.declined ? RESULT[o.declined] : r.result === "queued" && o.routes ? routeLine(o.routes.get(r.n)) : RESULT[r.result] ?? RESULT.refused);
+  // Feel (the owner's bar, 2026-12-04: at most 3 points). The answer with each item's route (the chat's yes, o.routes) is one
+  // line per outcome once a card has 3 or more items: every item in exactly one line, each not-sent one by name and number;
+  // the approved ones that share a route are counted, the first 3 named ("All 122 (A, B, C and 119 more), each: ..."), so a
+  // batch of 122 is a few lines, not 122. Without routes (a tap, the Telegram jobs path) it stays one line per item.
+  const one = (r: CardResult) => `${r.n}. ${nameOf(r)}: ${whyOf(r)}`;
+  const lines = !o.routes || results.length < 3 ? results.map(one) : [...results.reduce((m, r) => {
+    const w = whyOf(r);
+    return m.set(w, [...(m.get(w) ?? []), r]);
+  }, new Map<string, CardResult[]>())].map(([w, rs]) => {
+    if (rs.length === 1) return one(rs[0]);
+    rs = [...rs].sort((a, b) => a.n - b.n);
+    if (rs[0].result !== "queued") return `${rs.map((r) => r.n).join(", ")} (${rs.map(nameOf).join(", ")}), each: ${w}`;
+    const names = rs.slice(0, 3).map(nameOf).join(", ") + (rs.length > 3 ? ` and ${rs.length - 3} more` : "");
+    return `${rs.length === results.length ? `All ${rs.length}` : rs.length} (${names}), each: ${w}`;
+  });
   const changed = results.filter((r) => r.result === "changed").length;
   const head = queued
     ? `${queued} approved exactly as shown${notSent ? `; ${notSent} of the ${results.length} not sent, each below with why` : ""}. Nothing has gone to an employer yet.`

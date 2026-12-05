@@ -43,10 +43,12 @@ export function webhookDeps(adapter: ChannelAdapter, d: ProviderWebhookDeps): Co
   return {
     env: d.env, now: d.now, store: d.store(), render: adapter.render, chat: d.chat, deliver: d.deliver,
     reply: async (contact, bubbles, opts) => await adapter.send(addressOf(contact), bubbles, opts),
-    // N12/N13: typing at once and every typingEveryMs while a message is handled; one interim when a turn runs past the budget.
+    // N12/N13: typing at once and every typingEveryMs while a message is handled; a reaction (D-114) where the platform has one; no interim text.
     // D-066 (P11): with the id of the message it answers (WhatsApp shows its indicator only against the person's own message).
     ...(adapter.typing ? { typing: async (address: string, inboundId?: string | null) => await adapter.typing!(address, inboundId ?? null), typingEveryMs: adapter.typingEveryMs ?? LATENCY_BUDGET.typingEveryMs } : {}),
     ackAfterMs: LATENCY_BUDGET.ackAfterMs,
+    // D-114: a reaction on the person's message in place of any interim text, where the platform has reactions.
+    ...(adapter.react ? { react: async (address: string, id: string, emoji: string) => await adapter.react!(address, id, emoji) } : {}),
     ...(d.timers ? { timers: d.timers } : {}),
     ...(admin && adapter.fetchFile ? {
       resumeFile: async (a: Parameters<NonNullable<CoreDeps["resumeFile"]>>[0]) =>

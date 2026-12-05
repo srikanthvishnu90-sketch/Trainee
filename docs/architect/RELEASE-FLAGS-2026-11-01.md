@@ -107,6 +107,7 @@ Nothing sends from Trainee's own identity and there is no switch that could. `ve
 | `CAREER_BRAIN=agent` | the full agent brain | not measured; pinned off in code (`AGENT_BRAIN_RELEASED = false`) | owner, after it passes D-030 |
 | `CAREER_REPLY_WRITER` | the model rewrites every final reply | D-037 (3): on only after `evals/career/rewriters/run.ts` shows no lower pass rate and no added invented-fact failure; not run yet (brain-eval suite=rewriters, $5 cap, inside the owner's $20 eval budget) | the measurement |
 | `CAREER_JUDGE` | model-judged search ranking | D-037 (3): same rule; not measured yet | the measurement |
+| `BOARD_LIST_CHECK` | WO-134 (b): every search match re-checked on its board's live list (Greenhouse, Lever, Ashby posting API; one read per board, at most 25 boards, 6 s; board_verify.ts) | D-113: off until the architect's D-113 amendments to the handler tests land (they assert no board-list read) | those amendments, then the owner |
 | `CAREER_MAIL_MODEL` | the model reads ambiguous mail | sends mail bodies to the model; the Google verification data-use statement (#196) must name it first | owner |
 | `CAREER_PEOPLE_SWEEP` | scheduled Gmail people sweeps | the chat never arms a sweep (handler passes no `sweepPush`): half-wired | after the chat side is wired |
 | `CAREER_PDL` | hired-candidate aggregates from People Data Labs | licensed people source (D-018a); needs `PDL_API_KEY` (paid) | owner |

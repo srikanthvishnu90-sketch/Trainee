@@ -29,6 +29,7 @@ type Host = { runTurn(text: string, ctx: any): { intent: string | null; handler:
 
 import { correctedAsk, refinedAsk } from "../_shared/search_correction.ts";
 import { askFor } from "../_shared/career_search_judge.ts";
+import { pendingPlaceAsk } from "../_shared/search_ask_min.ts"; // WO-134 (a)
 import { namedDraftAsk, outreachAsk } from "../_shared/outreach_ask.ts";
 import { researchReplyOn } from "../_shared/research_reply.ts"; // D-047
 import { familyAskOf, fileNamedIn } from "../_shared/file_family_ask.ts"; // D-072 (files reachable)
@@ -447,7 +448,8 @@ export function stagedDecision(o: { env: Env; message: string; ctx: Record<strin
   if (o.restoreAsk?.fact_id && plainAnswer(o.message) && ((o.ctx as any)?.profile?.facts ?? []).some((f: any) => f?.id === o.restoreAsk!.fact_id && f.withdrawn_by_owner)) return { brain: true, mode, intent: null, reason: "restore_answer" };
   // Spec 2.3: a correction to the last search ("remote only", "only individual-contributor roles") changes its constraints in
   // code (search_correction.ts) and the next results use them; it is not a question for the brain.
-  if (correctedAsk(o.message, o.ctx.discovery) || refinedAsk(o.message, o.ctx.discovery)) return { brain: false, mode, intent: null, reason: "search_correction" };
+  // WO-134 (a): the answer to code's one place question ("chicago", "anywhere") completes that search: code's, not the brain's.
+  if (correctedAsk(o.message, o.ctx.discovery) || refinedAsk(o.message, o.ctx.discovery) || pendingPlaceAsk(o.message, o.ctx.discovery)) return { brain: false, mode, intent: null, reason: "search_correction" };
   let probe, records: any[] = [];
   try { const copy = clock.sync("staged_probe_copy", () => probeCtx(o.ctx)); probe = clock.sync("staged_probe_router", () => o.host.runTurn(o.message, copy)); records = Array.isArray(copy.containmentRecords) ? copy.containmentRecords as any[] : []; }
   catch { return { brain: false, mode, intent: null, reason: "probe_failed" }; }
@@ -749,6 +751,27 @@ export function recordPrepAsked(ctx: Record<string, any> | null | undefined, int
   const th = store._careerThread;
   if (!th.prep || typeof th.prep !== "object" || Array.isArray(th.prep)) th.prep = {};
   th.prep.asked = [...(Array.isArray(th.prep.asked) ? th.prep.asked : []), ...asked].slice(-12);
+}
+
+// Feel (2026-12-04): a turn code served before the router (an apply ask, a card's yes, a status read) or the brain served is
+// kept as the thread's last code turn, so a later bare "yes" names it instead of saying nothing was discussed. It is a field
+// of its own (lastCodeTurn), read only by the router's bare-reply resolver: lastDiscussion, which decides routing and open
+// confirmations, is untouched.
+const CODE_DISCUSSION: [RegExp, string][] = [[/^career_apply_(?:status|receipt|submission)/, "your applications"], [/^career_apply_questions/, "the form questions I asked"],
+  [/^career_apply_/, "your apply request"],
+  [/^career_linkedin/, "the LinkedIn link"], [/^agent$/, "your last message"]];
+export function recordCodeDiscussion(ctx: Record<string, any> | null | undefined, intent: string | null | undefined, ask: string, now: number): void {
+  const label = CODE_DISCUSSION.find(([re]) => re.test(String(intent ?? "")))?.[1];
+  if (!label || !ctx || typeof ctx !== "object") return;
+  const p = ctx.profile && typeof ctx.profile === "object" ? ctx.profile : null;
+  if (!ctx.trackStore || typeof ctx.trackStore !== "object") {
+    const store = p && p._careerTrackStore && typeof p._careerTrackStore === "object" ? p._careerTrackStore : { rows: (Array.isArray(ctx.applications) ? ctx.applications : []).map((r: unknown) => JSON.parse(JSON.stringify(r))) };
+    if (p && !p._careerTrackStore) p._careerTrackStore = store;
+    ctx.trackStore = store;
+  }
+  const store = ctx.trackStore;
+  if (!store._careerThread || typeof store._careerThread !== "object" || Array.isArray(store._careerThread)) store._careerThread = {};
+  store._careerThread.lastCodeTurn = { label, ask: String(ask ?? "").slice(0, 120), at: new Date(now).toISOString() };
 }
 
 // Tool policy for the staged brain, at the boundary. No tool has an external effect (the loop never runs one). Withheld:

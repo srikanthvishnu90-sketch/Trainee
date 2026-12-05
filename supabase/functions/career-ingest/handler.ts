@@ -2,7 +2,7 @@
 // pg_cron calls it every 5 minutes (scripts/launch/schedule-career-ingest.sql, run by the owner) with the shared secret.
 // Each run reads the next INGEST_MAX_BOARDS boards of the directory (default 100, so each of ~2,200 boards is read about every
 // 2 hours), INGEST_CONCURRENCY at a time (default 8), starts no board after 100 s so the run ends inside the function's
-// time limit, rewrites an unchanged posting's last_seen_at at most every 6 hours, and records its stats in
+// time limit, marks an unchanged posting seen at most every 6 hours (its narrow seen mark; the row itself every 3 days, 20261204120000), and records its stats in
 // career_ingest_state so a silent stop is visible.
 // WO-037, sharded (when `state` is given, as the deployed function does): each run reads the boards of its lane
 // (?lane=k of INGEST_LANES, one scheduled call per lane per tick) that have waited longest, never-read first, up to the

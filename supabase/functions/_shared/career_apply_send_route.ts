@@ -59,8 +59,8 @@ export function routeLine(r: ItemRoute | null | undefined): string {
   if (!r || r.via === "unknown") return "approved; how it is sent is unconfirmed right now (from your computer, or the cloud if you turned it on)";
   // A forecast, not proof (D-024): the cloud's claim checks more at send time than this reads (the resume in the cloud, a
   // stale application, a closed posting, pauses, the daily pace, the 24-hour approval window), so it is said as not yet
-  // confirmed; the receipt is the proof.
-  if (r.via === "cloud") return "approved; Trainee's cloud should send it, on its own, but that is not confirmed yet (it checks the application again before it sends); ask \"did they go through?\" for its receipt";
+  // confirmed; the receipt is the proof. (Feel, 2026-12-04: the checks it makes are not listed in the reply.)
+  if (r.via === "cloud") return "approved; Trainee's cloud should send it, on its own, but that is not confirmed yet; ask \"did they go through?\" for its receipt";
   if (r.via === "computer") return `approved; ${FROM_COMPUTER} (the cloud is off for you)`;
   return `approved; the cloud can't send it because ${r.why}, so ${FROM_COMPUTER}`;
 }

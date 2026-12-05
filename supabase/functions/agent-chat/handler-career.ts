@@ -52,6 +52,7 @@ import { enterTurnGate, type TurnGate } from "../_shared/career_turn_gate.ts";
 import { CONFLICT_CODES, CONFLICT_REPLY, countSend, newTurnEffects, refusedSaveReply, trackTurnEffects } from "../_shared/career_save_replies.ts";
 import { poolNeeded } from "./career_pool_need.ts";
 import { linkChecker } from "../_shared/link_check.ts";
+import { liveBoardReader } from "../_shared/board_verify.ts"; // WO-134 (b)
 import { asAsked, fetchAsAsked } from "../_shared/posting_fetch.ts"; // the posting readers' transport: the platform fetch, a redirect it followed kept checkable
 import { knowledgeOn } from "../_shared/agent/knowledge/index.ts";
 import { fileKindPublisher } from "../_shared/agent/research/file_publisher.ts";
@@ -68,7 +69,7 @@ const peopleSearchCache = new Map<string, { at: number; out: AlumniResult }>(); 
 // when it cannot, the research reader reads nothing (fails closed) instead of fetching without the resolved-address check.
 if (researchReplyOn(Deno.env)) void dnsProbe();
 import { AGENT_BRAIN_RELEASED, chooseBrain, agentTurn, HISTORY_WINDOW, historyWindow, nonEmptyReply, summaryFor } from "./career_brain.ts";
-import { brainMode, draftContinuation, FOLLOWUP_INTENT, questionShaped, researchOverAction, stagedRoute, stagedToolPolicy } from "./career_staged.ts";
+import { brainMode, draftContinuation, FOLLOWUP_INTENT, questionShaped, recordCodeDiscussion, researchOverAction, stagedRoute, stagedToolPolicy } from "./career_staged.ts";
 import { BOUNDARY_LINE, BOUNDARY_SAID, boundaryOf, correctionOf, hypotheticalOf, plainAnswer } from "../_shared/agent/turn_notes.ts"; // D-061 G1, G6, G8, G9
 import { severalAsks } from "../_shared/ask_language.ts"; // D-061 G13
 // D-061 G6: a write that moves toward an external effect (a queued or prepared application, a receipt, an email on the rail).
@@ -141,6 +142,7 @@ import { accountToken, googleAccounts, ownSendToken } from "../_shared/career_go
 import { CAREER_READ_SCOPE as GMAIL_READONLY } from "../_shared/career_mail_gmail.ts";
 import { documentsOf, materializeArtifacts } from "../_shared/channel_artifacts.ts";
 import { scoredN } from "../_shared/career_search.ts";
+import { placeFor, placeSpread, planSearchAsk } from "../_shared/search_ask_min.ts"; // WO-134 (a)
 import { askFor, isJudgePromptAsk, judgePromptTurn, searchJudgeTurn, searchReplyParts, supabaseJudgeCache, supabaseSearchSources } from "../_shared/career_search_judge.ts"; // FEATURE 5
 import { blockerAsk, METRO, widenedAsk } from "../_shared/search_widen.ts"; // R10 WO-C
 // R10 WO-D: router outcomes that are not an answer to the message (its catch-alls and the company-intel fallback that sent the
@@ -1727,7 +1729,17 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
         // askFor: the router's search plus the parameters the message states (level, pay, season, employer, sponsorship), or a
         // role search the router did not run at all (posting_constraints.ts reads it from the message itself).
         const f5Said = f5Free && !f5Prompt ? askFor(message, out, (ctx as any).discovery) : null;
-        const f5Ask = f5Said?.ask ?? null;
+        // WO-134 (a): ask only what changes the result set: at most one question (where), and only when no place is in the message,
+        // the record or the thread and the matches spread over several places (search_ask_min.ts). Otherwise the place on record is
+        // used and the search runs now.
+        const f5Plan = f5Said?.ask && !f5Said.explain ? await clock.wait("search_ask", async () => planSearchAsk({ message, ask: f5Said.ask, profile: (ctx as any).profile ?? null, prior: (ctx as any).discovery ?? null,
+          spread: placeFor({ message, ask: f5Said.ask, profile: (ctx as any).profile ?? null, prior: (ctx as any).discovery ?? null }) ? null
+            : await placeSpread(supabaseSearchSources(admin, { window: postings }), f5Said.ask).catch(() => null) })) : null;
+        if (f5Plan?.question) {
+          out = { ...out, reply: f5Plan.question, intent: "career_discovery", resultStatus: "needs_input", handler: "search_ask" };
+          (ctx as any).discovery = { ...((ctx as any).discovery ?? {}), pendingAsk: f5Plan.ask, pendingAskAt: Date.now() };
+        }
+        const f5Ask = f5Plan ? (f5Plan.question ? null : f5Plan.ask) : (f5Said?.ask ?? null);
         let f5Offer: { offer: ApplyAllOffer; ask: string; resumeLine: boolean } | null = null; // the yes the results message ends with (apply_all_yes.ts)
         if (f5Ask) {
           const f5Meter = ledger.track(newMeter());
@@ -1746,6 +1758,8 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
               // called open unless its check passed.
               canSubmit: canSubmitByHost, // R10 owner ruling (apply by message and yes): the posting's own host decides the label
               openCheck: linkChecker(fetchAsAsked() as typeof fetch, { ashby: "posting", userAgent: `Trainee job link check (contact: ${Deno.env.get("INGEST_CONTACT_EMAIL") || "unset"})` }),
+              // WO-134 (b), D-113, behind BOARD_LIST_CHECK (off by default; release_config.ts): every match re-checked on its board's live list (one read per board, at most 25 boards, 6 s); gone left out, the rest unchecked.
+              boardCheck: releaseFlagOn(Deno.env, "BOARD_LIST_CHECK") ? liveBoardReader(fetchAsAsked() as typeof fetch, { userAgent: `Trainee job link check (contact: ${Deno.env.get("INGEST_CONTACT_EMAIL") || "unset"})` }) : null,
               tz: f5Zone?.tz ?? null, want: f5Ask.want ?? wantOf(message) }));
             // F.1: the blocker question gets the evidenced blocker: a source that could not be read is a connection problem.
             if (!found && f5Said?.explain) out = { ...out, intent: "career_discovery", resultStatus: "blocked", handler: "search_judge",
@@ -1762,7 +1776,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
               const f5Prior = (ctx as any).discovery ?? {};
               // Spec 2.3: the ask this list was made for is kept on the thread (a later correction starts from it), and after a
               // correction the router's own record of the search (it read "remote only" as a role) is replaced by the corrected one.
-              (ctx as any).discovery = { ...f5Prior, lastShortlist: found.shortlist, lastSource: found.source, lastAsk: f5Ask, lastAskAt: Date.now(),
+              (ctx as any).discovery = { ...f5Prior, lastShortlist: found.shortlist, lastSource: found.source, lastAsk: f5Ask, lastAskAt: Date.now(), pendingAsk: null,
                 ...(correctedAsk(message, f5Prior) ? { lastParams: { ...(f5Prior.lastParams ?? {}), ask: String(message).slice(0, 200), roleText: f5Ask.role, whereText: f5Ask.place, remote: f5Ask.remote } } : {}) };
               // ROLE RESULTS PAGE (owner, 2026-11-01 and 11-02): a role ask ("I want X roles that pay $Y", "find me 10 SWE intern roles")
               // on EVERY channel gets one or two plain sentences and then the results page's link ALONE as its own message
@@ -2132,6 +2146,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
         out = { ...out, reply: `${out.reply}\n${spendNote}`, ...(out.parts ? { parts: [...out.parts, spendNote] } : {}) };
         agentMeta = { ...(agentMeta || {}), model_limit: spend.refused() };
       }
+      recordCodeDiscussion(ctx as Record<string, any>, out.intent ?? null, typedMessage, Date.now());
       const reminders = Array.isArray(loaded.reminders) ? loaded.reminders : [];
       const reminderLines = reminders.map((r:any) => typeof r.speak_line === "string" ? r.speak_line.slice(0,2000) : "").filter(Boolean);
       const respond = () => {

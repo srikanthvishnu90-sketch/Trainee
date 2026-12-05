@@ -42,12 +42,19 @@ Depends on: WO-134 (the ask rule and the answer shape it grades). Spend: none. N
    - **Intent:** find (WO-134), apply, alert, research, prep, follow-up, status, stop and schoolwork.
    - What is "on record" is said in earlier turns of the same thread. WO-134: never ask what the record holds,
      confirmed facts or earlier turns.
-3. **Labels by rules, never by a model.**
+   - No resume is ever on record. The harness cannot hold a confirmed resume, and no label may depend on state the
+     product cannot see (review of #964).
+3. **Labels by rules, never by a model.** Labels follow the final styled text the person sent. A constraint that a style
+   destroyed is not in the ask: "remote" misheard as "remove", or "Los" dropped from "Los Angeles". Each scenario
+   records what was heard (`heard`).
    - `questions`: 0 or 1, and which one.
-     - For find, ask `role` when there is no role family in the ask or on record.
-     - Else ask `where` when there is no place in the ask or on record.
+     - For find, ask `role` when no role family was heard in the ask. A major is not a role family. It neither fills
+       the family nor suppresses the role question (ruling on #964).
+     - Else ask `where` when no place was heard in the ask and none is on record.
      - Else ask nothing.
-   - `filters`: family, program, season, place or remote, pay floor, sponsorship, companies.
+   - `filters`: family, program, season, place or remote, pay floor, sponsorship, companies, each only as heard.
+     - A home city on record narrows only a placement ask (find, alert).
+     - Apply, research, prep and the other intents carry no place filter unless a place was said.
    - `action`: one of the following.
      - `search`: the list is shown.
      - `ask`: the one question.
@@ -94,8 +101,12 @@ Depends on: WO-134 (the ask rule and the answer shape it grades). Spend: none. N
 ## Acceptance (written before code)
 - `deno run -A evals/scenarios/gen.ts --check` exits 0, and the hash matches the constant in the file.
 - `deno run -A evals/scenarios/gen.ts --count 1000000 > /dev/null` finishes, and `--space` prints the cell count.
-- A rule test: no find scenario that has a place on record or in the ask is labelled with a question. No scenario is
-  labelled with 2 questions.
+- A rule test (`evals/scenarios/gen.test.ts`):
+  - no find scenario that has a place on record or heard in the ask is labelled with the `where` question;
+  - no scenario is labelled with 2 questions;
+  - a major on record does not suppress the role question;
+  - every plain apply is labelled refuse, with the resume question;
+  - labels follow what survived the style: SC0000044, "around Angeles like the", "anywhere in the sorry i meant states".
 - `deno run -A evals/scenarios/run.ts --count 100000 --workers 4` finishes on a 4-core machine and writes a summary
   with per-cell rates and the worst 10 cells. The run time is printed.
 - `deno run -A evals/scenarios/coverage.ts` prints the family × program × season table and the gaps.

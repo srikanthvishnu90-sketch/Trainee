@@ -3477,7 +3477,7 @@ const CareerRouter = (() => {
       const status = (frames.workauth && frames.workauth.status) || (sponsorFact && sponsorFact.value) || "That status";
       return { intent: "eligibility_check", resultStatus: "awaiting_user", reply: compose({
         headline: `${status} runs out on the end date printed on your EAD — and that date is not on your record yet.`,
-        facts: ["The end date on the Employment Authorization Document is the only source for it; I will not guess it or borrow one.", "Say the date and it goes on your record, and from then on your timeline — applications, start dates — is counted from the real date."],
+        facts: ["Only the card has it; I won't guess it.", "Say the date and your timeline counts from it."],
         nextStep: "State the EAD end date whenever you have the card in hand.",
       }) };
     }
@@ -3488,7 +3488,7 @@ const CareerRouter = (() => {
       markFrame(ctx, "workauth", { status });
       return { intent: "eligibility_check", resultStatus: "awaiting_user", reply: compose({
         headline: `${status} is on your record now — as your statement, exactly as you gave it.`,
-        facts: ["That answers the sponsorship half of your question: on a current work authorization you can start a role without the employer sponsoring you; sponsorship only enters when the authorization window ends.", "Whether a SPECIFIC posting accepts it is graded against the posting itself — bring the posting and it is checked line by line."],
+        facts: ["On it you can start without employer sponsorship; sponsorship matters when it ends.", "Send a posting and I check it line by line."],
         nextStep: "Tell me the end date on your EAD and your timeline is counted from the real date.",
       }) };
     }
@@ -17086,7 +17086,9 @@ const CareerRouter = (() => {
     if (!/\bmy\s+(?:career\s+)?goal\s+is\s+\S/.test(t) && !statedCareerTargetOf(text)) return null;
     if (!goal) return null;
     const all = statedFactsOf(ctx);
-    const reply = compose({ headline: `Recorded — your career goal is on your record now: ${goal.value}.`, facts: [`On record so far: ${all.map(factLine).join("; ")}.`, "These facts are what your searches, drafts, and prep are built from — nothing about you is assumed beyond what you state, and you can correct any of it the same way you stated it."], nextStep: "Tell me the next fact, or say what you want to do first and it runs on these." });
+    // Owner priority 1 (2026-12-05): the goal is said once; the other facts on record follow only if there are any.
+    const others = all.map(factLine).filter((l) => !lc(l).includes(lc(goal.value)));
+    const reply = compose({ headline: `Recorded: your career goal is ${goal.value}.`, facts: others.length ? [`Also on record: ${others.join("; ")}.`] : [], nextStep: "Tell me the next fact, or what to do first." });
     return { intent: "career_goal_record", reply, resultStatus: "completed", sends: 0, stated_facts: all };
   }
   const SECRET_MARKER = /\[(?:password|code|security answer) removed\]/i;

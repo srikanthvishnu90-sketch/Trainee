@@ -138,7 +138,7 @@ export const REPLY_LENGTH: Record<ReplyKind, { max: number; upper: number; aim: 
   question: { max: 360, upper: 300, aim: "the question and one line on how to answer it, about 200 to 300 characters" },
   recall: { max: 280, upper: 200, aim: "one or two sentences, about 100 to 200 characters: the answer and where it came from, with its link alone on the next line if there is one" },
   everything: { max: 1400, upper: 1200, aim: "about 900 to 1,200 characters; for research, the answer first and then each source link alone on its own line" },
-  answer: { max: 600, upper: 500, aim: "one short paragraph of plain sentences, about 300 to 500 characters" },
+  answer: { max: 600, upper: 500, aim: "the result in the first sentence, then 2 to 3 short points at most; under 400 characters where it fits (300 to 500 characters at most)" },
   ack: { max: 260, upper: 180, aim: "one brief acknowledgement, or one short offer of a next step, about 30 to 180 characters" },
 };
 export function replyLength(message: string, history?: Msg[], open?: { restoreAnswer?: string | null }): { kind: ReplyKind; max: number; upper: number; aim: string } {

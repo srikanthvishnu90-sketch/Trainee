@@ -170,3 +170,122 @@ export function scenarioSimplicity(replies: string[]): { turns: number; question
   });
   return { turns: replies.length, questions, firstWords: wordsOf(splitCopyable(replies[0] ?? "").prose), closeWords, failures, score: zero ? 0 : Math.max(0, 10 - 2 * failures) };
 }
+
+// ------------------------------------------------------------------ the length budget (owner priority 1, 2026-12-05)
+// No reply over FEEL_CAP characters unless the person asked for length; the result in the first line; anything copyable in
+// its own bubble. finishReply is the last step before a reply is sent. It never truncates and never drops a fact, a link, a
+// number or an approval line: it only (1) drops safety narration on a turn where no outbound action was asked or offered,
+// (2) drops a sentence that repeats an earlier one word for word, and (3) over the cap, sets copyable blocks apart as their
+// own parts.
+const NARRATION: RegExp[] = [
+  // "Nothing was applied for." is never dropped: a search turn's own line (WO-C replay S2 pins it).
+  /(?:^|\s)Nothing was (?:sent|submitted|sent or submitted|sent or done)(?: (?:anywhere|to anyone))?\./g,
+  /(?:^|\s)Nothing was invented to fill the list\./g,
+  /(?:^|\s)These facts are what your searches[^.]*\./g,
+  /\s*[—-]\s*nothing (?:about you )?is assumed beyond what you state[^.]*(?=\.)/g,
+];
+// D-024 (review of #975): the "nothing was sent/submitted" line stays whenever the turn's RESULT touches an outbound record
+// (an application prepared, queued or submitted; a draft; a send; a queue; an approval card), whatever the person typed.
+// Decided from the handler's result (intent, status, the kind or shape of a card, job or result, the turn's own writes),
+// never from a word list on the person's text. An approval the reply itself puts to the person also keeps it.
+export interface TurnOutcome {
+  boundary?: boolean; intent?: string | null; handler?: string | null; status?: string | null; result?: unknown; card?: unknown;
+  effects?: { sent?: number; queued?: number; sendUnknown?: number; writes?: Iterable<string> } | null;
+}
+const OUTBOUND_INTENT = /apply|applic|submit|send|sent|draft|outreach|outbox|queue|approv|card|intro|follow_?up|mail|batch|prepar|employer|negotiation_draft/i;
+const OUTBOUND_STATUS = /^(?:queued|already|prepared|preparing|submitted|sent|drafted|draft|approved|awaiting_approval|needs_reply|pending|asking_employer|which)$/i;
+const OUTBOUND_KIND = /applic|submi|draft|send|sent|queue|approv|card|outreach|outbox|intro|apply_job/i;
+const OUTBOUND_KEYS = /^(?:card|cards|apply_job|apply_jobs|application|applications|draft|drafts|send|sends|queued|approval|approval_card|batch|prepare|outreach)$/i;
+const OUTBOUND_WRITE = /apply_jobs|apply_receipts|apply_prepared|apply_prepare|apply_wanted|send_queue|outbox|contact_sends|outlook_sends|card_answer|batch_approv|outreach|drafts?/;
+const OUTBOUND_REPLY = /\b(?:approve|approval|say "?yes|reply yes|tap (?:apply|send)|ready to send|will (?:send|submit))\b/i;
+function shapeOutbound(v: unknown, depth = 0): boolean {
+  if (!v || typeof v !== "object" || depth > 2) return false;
+  if (Array.isArray(v)) return v.slice(0, 20).some((x) => shapeOutbound(x, depth + 1));
+  for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+    if ((k === "kind" || k === "type") && typeof x === "string" && OUTBOUND_KIND.test(x)) return true;
+    if (OUTBOUND_KEYS.test(k) && x != null && x !== false && !(Array.isArray(x) && !x.length) && x !== 0) return true;
+    if (x && typeof x === "object" && shapeOutbound(x, depth + 1)) return true;
+  }
+  return false;
+}
+export function outboundResult(o: TurnOutcome | null | undefined): boolean {
+  if (!o) return false;
+  if (o.boundary) return true; // the handler read a boundary ("don't apply"): its G6 line is said (D-061)
+  if (o.intent && OUTBOUND_INTENT.test(o.intent)) return true;
+  if (o.handler && OUTBOUND_INTENT.test(o.handler)) return true;
+  if (o.status && OUTBOUND_STATUS.test(o.status)) return true;
+  const e = o.effects;
+  if (e && ((e.sent ?? 0) > 0 || (e.queued ?? 0) > 0 || (e.sendUnknown ?? 0) > 0 || [...(e.writes ?? [])].some((w) => OUTBOUND_WRITE.test(w)))) return true;
+  return o.card != null || shapeOutbound(o.result);
+}
+export const outboundTurn = (reply: string, outcome?: TurnOutcome | null) => outboundResult(outcome) || OUTBOUND_REPLY.test(reply);
+
+export function dropNarration(reply: string): string {
+  let out = String(reply ?? "");
+  for (const re of NARRATION) out = out.replace(re, (m) => (/^\n/.test(m) ? "\n" : ""));
+  return out.split("\n").map((l) => l.replace(/[ \t]+$/, "")).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+// A sentence said twice (the goal echo: "Recorded — your career goal is X." then "On record so far: your career goal is X.")
+// is said once: a later sentence whose words are all inside an earlier sentence is dropped.
+const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9$%@./:]+/g, " ").trim();
+export function dropRepeats(reply: string): string {
+  const seen: string[] = [];
+  return String(reply ?? "").split("\n").map((line) => {
+    // A list item, an indented detail line ("   Checked: open on the board, Dec 5, 2:42 PM") or a code block is structure,
+    // never a repeat: only flush-left prose is deduplicated (review of #975: the Checked lines of two postings were eaten).
+    if (/^\s*```/.test(line) || /^\s/.test(line) || /^\s*(?:[-*•]|\d{1,3}[.)])\s/.test(line)) return line;
+    const kept = line.split(/(?<=[.!?])\s+/).filter((sen) => {
+      const n = norm(sen.replace(/^(?:on record so far|so far|recorded)\s*[:—-]?\s*/i, ""));
+      if (n.length < 20 || /\d|https?:/.test(sen)) { seen.push(norm(sen)); return true; } // a number or link is never dropped
+      const words = n.split(" ");
+      const dup = seen.some((p) => { const w = new Set(p.split(" ")); return words.every((x) => w.has(x)); });
+      seen.push(norm(sen));
+      return !dup;
+    });
+    return kept.join(" ");
+  }).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+export interface Finished { reply: string; parts: string[] | null }
+// outcome: the handler's result for this turn. A reply within the cap after (1) and (2) stays one message (parts null).
+export function finishReply(reply: string, outcome?: TurnOutcome | null): Finished {
+  const raw = String(reply ?? "");
+  if (!raw.trim()) return { reply: raw, parts: null };
+  let text = outboundTurn(raw, outcome) ? raw : dropNarration(raw);
+  text = dropRepeats(text);
+  if (!text) text = raw;
+  const { prose, blocks } = splitCopyable(text);
+  if (!blocks.length || text.length <= FEEL_CAP) return { reply: text, parts: null };
+  return { reply: text, parts: [prose, ...blocks].filter((p) => p.trim()) };
+}
+
+// A budget or limit line is said once a day, as its own short part, never inside the reply body.
+export function spendNoteOnce(note: string | null, lastDay: string | null | undefined, today: string): string | null {
+  if (!note) return null;
+  return lastDay === today ? null : note;
+}
+
+// R9 (owner, 2026-12-05): a blocker (the AI budget, a pause, "Nothing was invented to fill the list") is said once, in one
+// line, and never repeated on later turns. said: the blocker keys already said in this thread; returns the reply without
+// them and the keys said now. A reply that is only a repeated blocker keeps it (never an empty reply).
+const BLOCKERS: RegExp[] = [
+  /^Trainee(?:'s| has used up its) AI[^\n]*$/, /^I didn't use the AI for this reply[^\n]*$/,
+  /^Nothing was invented to fill the list\.?/, /^Your account is (?:still )?paused[^.\n]*\./,
+];
+export const blockerKey = (line: string) => norm(line).slice(0, 80);
+// Review of #975: the keys are per UTC day ("2026-12-05|<key>"), so a budget that runs out again on a later day is said
+// again, once that day. Keys from earlier days are ignored (and dropped by the caller).
+export const utcDay = (now = new Date()) => now.toISOString().slice(0, 10);
+export function dropSaidBlockers(reply: string, said: readonly string[], day: string = utcDay()): { reply: string; newly: string[] } {
+  const seen = new Set(said.filter((k) => k.startsWith(`${day}|`)).map((k) => k.slice(day.length + 1))), newly: string[] = [];
+  const kept = String(reply ?? "").split("\n").filter((l) => {
+    const t = l.trim();
+    if (!BLOCKERS.some((re) => re.test(t))) return true;
+    const k = blockerKey(t);
+    if (seen.has(k)) return false;
+    seen.add(k); newly.push(`${day}|${k}`);
+    return true;
+  }).join("\n").trim();
+  return { reply: kept || String(reply ?? ""), newly };
+}

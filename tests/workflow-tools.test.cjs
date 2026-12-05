@@ -90,4 +90,13 @@ test('regression scorer (feel): per reply by scenario and intent, per scenario t
   assert.equal(cmp(cur({ [K]: [5, 0], [K2]: [0, 0], [K3]: [10, 2] }, { MA01: [15, 2] }, { [K3]: 20 })).status, 1, 'a new reply with two questions fails');
   assert.equal(cmp({ ...base, feel_s_failing: 6, feel_reply_wq: base.feel_reply_wq, feel_scenario_wq: base.feel_scenario_wq }).status, 1, 'a new S-cap failure fails');
   assert.equal(cmp({ ...base, feel_over: 1 }).status, 1, 'a new reply over 400 characters fails');
+  // Round 3: a reply may not gain an S-id it lacked, and no scenario's simplicity score may drop.
+  const sb = { ...base, feel_reply_wq: base.feel_reply_wq, feel_scenario_wq: base.feel_scenario_wq, feel_reply_sids: { [K]: ['S-3'], [K2]: [] }, feel_simplicity: { MA01: 6 } };
+  const cmp2 = (cur) => spawnSync('python3', [path.join(root, 'scripts/evals/score.py'), 'compare', w('c2.json', cur), w('b2.json', sb)], { encoding: 'utf8' });
+  assert.equal(cmp2(sb).status, 0);
+  assert.equal(cmp2({ ...sb, feel_reply_sids: { [K]: [], [K2]: [] } }).status, 0, 'losing an S-id is fine');
+  assert.equal(cmp2({ ...sb, feel_reply_sids: { [K]: ['S-3'], [K2]: ['S-4'] } }).status, 1, 'a reply gaining an S-id fails');
+  assert.equal(cmp2({ ...sb, feel_reply_sids: { [K]: ['S-2'], [K2]: [] } }).status, 1, 'swapping one S-id for another fails');
+  assert.equal(cmp2({ ...sb, feel_simplicity: { MA01: 4 } }).status, 1, 'a scenario simplicity drop fails');
+  assert.equal(cmp2({ ...sb, feel_simplicity: {} }).status, 1, 'a scenario missing from simplicity fails');
 });

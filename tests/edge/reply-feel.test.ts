@@ -15,7 +15,7 @@ Deno.test("feel length: over the cap gates; a copyable block is not counted", ()
   const long = "Word ".repeat(100).trim() + ".";
   assert.ok(long.length > FEEL_CAP);
   assert.deepEqual(gating(long), ["length"]);
-  const draft = "Here's the note to send Dana, ready to copy:\n```\n" + long + "\n```";
+  const draft = "Here's the note to send Dana, ready to copy:\n```\nHi Dana,\n" + long + "\nBest,\nJordan\n```";
   assert.deepEqual(gating(draft), []);
   const file = "Your File is ready.\nhttps://example.test/file/" + "a".repeat(420);
   assert.deepEqual(gating(file), []);
@@ -106,7 +106,7 @@ Deno.test("review 1: a fenced block is copyable only for a draft or message to s
   const long = Array.from({ length: 40 }, (_, i) => `word${i}`).join(" ");
   assert.equal(splitCopyable("Done.\n```\n" + long + "\n```").blocks.length, 0, "plain prose in a fence is prose");
   assert.ok(sids("Done.\n```\n" + long + "\n```").includes("S-3"));
-  assert.equal(splitCopyable("Here's the message to send Dana:\n```\n" + long + "\n```").blocks.length, 1);
+  assert.equal(splitCopyable("Here's the message to send Dana:\n```\nHi Dana,\n" + long + "\nThanks,\nJordan\n```").blocks.length, 1);
   assert.equal(splitCopyable("Run this:\n```\ndeno test -A tests/edge/reply-feel.test.ts\n```").blocks.length, 1);
   assert.equal(splitCopyable("Saved to:\n```\n/home/me/resume.pdf\n```").blocks.length, 1);
   assert.equal(splitCopyable("```\nhttps://example.test/a\n```").blocks.length, 1);
@@ -125,6 +125,44 @@ Deno.test("review 5: a draft introduced as one is not counted against S-2; a rhe
   const d = "Here is the draft:\nHi Sam, are you free Tuesday? Would 3pm work?\nThanks, Jordan";
   assert.equal(questionsOf(splitCopyable(d).prose), 0);
   assert.ok(!sids(d).includes("S-2"));
-  assert.equal(questionsOf(splitCopyable("Draft:\nCan we talk? Is Friday ok?").prose), 0);
+  assert.equal(questionsOf(splitCopyable("Draft:\nHi Sam, can we talk? Is Friday ok?\nThanks, Jordan").prose), 0);
   assert.ok(sids("Why wait? Why not now? Draft:\nHi Sam.").includes("S-2"));
+});
+
+// Review of #966, round 3 (architect ruling, 2026-12-05): exempt only what reads as a sendable message.
+Deno.test("round 3 item 1: a fence is exempt only when its content reads as a message to send", () => {
+  const a = "Here's a message to send:\n```\nI looked at 40 roles and picked the best five for you ... Should I apply to all five? Or would you rather review each one first?\n```";
+  assert.equal(splitCopyable(a).blocks.length, 0);
+  assert.ok(sids(a).includes("S-2"));
+  const b = "Quick text:\n```\nShould I apply to Ramp? Should I also email Sam? Or wait?\n```";
+  assert.equal(splitCopyable(b).blocks.length, 0);
+  assert.ok(sids(b).includes("S-2"));
+  // A greeting does not save a block that asks the person something.
+  assert.equal(splitCopyable("Note:\n```\nHi Sam,\nShould I apply to Ramp?\nThanks, Jordan\n```").blocks.length, 0);
+  // A recipient line counts as a message.
+  assert.equal(splitCopyable("```\nTo: dana@example.test\nSubject: Intro\nLooking forward to it.\n```").blocks.length, 1);
+});
+Deno.test("round 3 must-pass: a real drafted email with a greeting and a sign-off stays exempt", () => {
+  const email = "Here's the email to Dana:\n```\nSubject: Following up on the platform role\nHi Dana,\nThanks for the chat on Tuesday. I enjoyed hearing how the platform team ships, and I have since read the design doc you shared. Would you be open to a short call next week? Are Tuesday or Wednesday afternoons good for you?\nBest,\nJordan\n```";
+  assert.equal(splitCopyable(email).blocks.length, 1);
+  assert.deepEqual(sids(email), []);
+  const drafted = "Draft:\nHi Dana,\nThanks for your time today. Could we find 20 minutes next week? Does Thursday work?\nBest,\nJordan";
+  assert.deepEqual(sids(drafted), []);
+});
+Deno.test("round 3 item 2: text after Draft: gets the same content test", () => {
+  const d = "Draft:\nI looked at forty roles and ranked them. Should I apply now? Do you want me to also message Sam?";
+  assert.equal(splitCopyable(d).blocks.length, 0);
+  assert.ok(sids(d).includes("S-2"));
+});
+Deno.test("round 3 item 3: quoted questions count outside an exempt block", () => {
+  assert.equal(questionsOf('Should I apply to Ramp? "Want me to email Sam too?"'), 2);
+  assert.ok(sids('Should I apply to Ramp? "Want me to email Sam too?"').includes("S-2"));
+});
+Deno.test("round 3 item 4: each clause joined by ; in a question counts", () => {
+  assert.equal(questionsOf("Apply to Ramp now; email Sam too?"), 2);
+  assert.equal(questionsOf("Send all 5?"), 1);
+});
+Deno.test("round 3 item 5: a closing line with an X, Y, or Z list fails S-4", () => {
+  assert.ok(sids("Done. Next: Figma, Notion, or nothing.").includes("S-4"));
+  assert.ok(!sids("Done. 3 approved.").includes("S-4"));
 });

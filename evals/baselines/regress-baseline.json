@@ -1,6 +1,211 @@
 {
  "commit": "ad87ec3a97bfd7ebdb3cb9bb9339de0c3375d94f",
  "feel_over": 2,
+ "feel_reply_sids": {
+  "MA01|career_apply_queue|0": [
+   "S-3",
+   "S-4"
+  ],
+  "MA01|career_apply_queue|1": [
+   "S-3"
+  ],
+  "MA01|conversation_bare_reply|0": [
+   "S-3"
+  ],
+  "MA02|career_apply_card_answer|0": [
+   "S-3",
+   "S-4"
+  ],
+  "MA02|career_apply_questions_answer|0": [
+   "S-3",
+   "S-4"
+  ],
+  "MA02|career_apply_questions_answer|1": [
+   "S-3",
+   "S-4"
+  ],
+  "MA02|career_apply_queue|0": [
+   "S-3"
+  ],
+  "MA03|agent|0": [],
+  "MA04|career_apply_card_answer|0": [
+   "S-3",
+   "S-4"
+  ],
+  "MA04|career_apply_questions_answer|0": [
+   "S-3",
+   "S-4"
+  ],
+  "MA04|career_apply_questions_answer|1": [
+   "S-3",
+   "S-4"
+  ],
+  "MA04|career_apply_queue|0": [
+   "S-3"
+  ],
+  "MA05|career_apply_card_answer|0": [
+   "S-3",
+   "S-4"
+  ],
+  "MA05|career_apply_questions_answer|0": [
+   "S-3",
+   "S-4"
+  ],
+  "MA05|career_apply_questions_answer|1": [
+   "S-3",
+   "S-4"
+  ],
+  "MA05|career_apply_queue|0": [
+   "S-3",
+   "S-4"
+  ],
+  "MA06|career_apply_card_answer|0": [
+   "S-3",
+   "S-4"
+  ],
+  "MA06|career_apply_questions_answer|0": [
+   "S-3",
+   "S-4"
+  ],
+  "MA06|career_apply_questions_answer|1": [
+   "S-3",
+   "S-4"
+  ],
+  "MA06|career_apply_queue|0": [
+   "S-3"
+  ],
+  "MA07|career_apply_card_answer|0": [
+   "S-3",
+   "S-4"
+  ],
+  "MA07|career_apply_card|0": [
+   "S-3",
+   "S-4"
+  ],
+  "MA07|career_apply_card|1": [
+   "S-3",
+   "S-4"
+  ],
+  "MA07|career_apply_questions_answer|0": [
+   "S-3",
+   "S-4"
+  ],
+  "MA07|career_apply_questions_answer|1": [
+   "S-3",
+   "S-4"
+  ],
+  "MA07|career_apply_queue|0": [
+   "S-3"
+  ],
+  "MA08|career_apply_card_answer|0": [
+   "S-2",
+   "S-3",
+   "S-4",
+   "S-5"
+  ],
+  "MA08|career_apply_questions_answer|0": [
+   "S-3",
+   "S-4"
+  ],
+  "MA08|career_apply_questions_answer|1": [
+   "S-3",
+   "S-4"
+  ],
+  "MA08|career_apply_queue|0": [
+   "S-3",
+   "S-4"
+  ],
+  "MA08|career_apply_status|0": [
+   "S-3"
+  ],
+  "MA09|career_apply_card_answer|0": [
+   "S-2",
+   "S-3",
+   "S-4",
+   "S-5"
+  ],
+  "MA09|career_apply_questions_answer|0": [
+   "S-3",
+   "S-4"
+  ],
+  "MA09|career_apply_questions_answer|1": [
+   "S-3",
+   "S-4"
+  ],
+  "MA09|career_apply_queue|0": [
+   "S-3",
+   "S-4"
+  ],
+  "MA10|career_apply_card_answer|0": [
+   "S-3",
+   "S-4"
+  ],
+  "MA10|career_apply_card_answer|1": [
+   "S-3",
+   "S-4"
+  ],
+  "MA10|career_apply_questions_answer|0": [
+   "S-3",
+   "S-4"
+  ],
+  "MA10|career_apply_questions_answer|1": [
+   "S-3",
+   "S-4"
+  ],
+  "MA10|career_apply_queue|0": [
+   "S-3",
+   "S-4"
+  ],
+  "MA10|career_apply_queue|1": [
+   "S-3",
+   "S-4"
+  ],
+  "MA11|agent|0": [],
+  "MA11|career_apply_card_answer|0": [
+   "S-3",
+   "S-4"
+  ],
+  "MA11|career_apply_questions_answer|0": [
+   "S-3",
+   "S-4"
+  ],
+  "MA11|career_apply_questions_answer|1": [
+   "S-3",
+   "S-4"
+  ],
+  "MA11|career_apply_queue|0": [
+   "S-3"
+  ],
+  "MA11|conversation_bare_reply|0": [
+   "S-3"
+  ],
+  "MA12|career_apply_card_answer|0": [
+   "S-3",
+   "S-4"
+  ],
+  "MA12|career_apply_questions_answer|0": [
+   "S-3",
+   "S-4"
+  ],
+  "MA12|career_apply_questions_answer|1": [
+   "S-3",
+   "S-4"
+  ],
+  "MA12|career_apply_queue|0": [
+   "S-3",
+   "S-4"
+  ],
+  "MA12|career_apply_receipt|0": [
+   "S-3"
+  ],
+  "MA13|career_apply_queue|0": [
+   "S-3",
+   "S-4"
+  ],
+  "MA15|career_linkedin_refused|0": [
+   "S-3"
+  ]
+ },
  "feel_reply_wq": {
   "MA01|career_apply_queue|0": [
    44,
@@ -16,7 +221,7 @@
   ],
   "MA02|career_apply_card_answer|0": [
    44,
-   0
+   1
   ],
   "MA02|career_apply_questions_answer|0": [
    38,
@@ -36,7 +241,7 @@
   ],
   "MA04|career_apply_card_answer|0": [
    42,
-   0
+   1
   ],
   "MA04|career_apply_questions_answer|0": [
    38,
@@ -52,7 +257,7 @@
   ],
   "MA05|career_apply_card_answer|0": [
    41,
-   0
+   1
   ],
   "MA05|career_apply_questions_answer|0": [
    38,
@@ -68,7 +273,7 @@
   ],
   "MA06|career_apply_card_answer|0": [
    63,
-   0
+   1
   ],
   "MA06|career_apply_questions_answer|0": [
    38,
@@ -83,8 +288,8 @@
    0
   ],
   "MA07|career_apply_card_answer|0": [
-   45,
-   0
+   44,
+   1
   ],
   "MA07|career_apply_card|0": [
    35,
@@ -108,7 +313,7 @@
   ],
   "MA08|career_apply_card_answer|0": [
    62,
-   0
+   2
   ],
   "MA08|career_apply_questions_answer|0": [
    38,
@@ -128,7 +333,7 @@
   ],
   "MA09|career_apply_card_answer|0": [
    62,
-   0
+   2
   ],
   "MA09|career_apply_questions_answer|0": [
    38,
@@ -144,11 +349,11 @@
   ],
   "MA10|career_apply_card_answer|0": [
    37,
-   0
+   1
   ],
   "MA10|career_apply_card_answer|1": [
    37,
-   0
+   1
   ],
   "MA10|career_apply_questions_answer|0": [
    38,
@@ -172,7 +377,7 @@
   ],
   "MA11|career_apply_card_answer|0": [
    44,
-   0
+   1
   ],
   "MA11|career_apply_questions_answer|0": [
    38,
@@ -192,7 +397,7 @@
   ],
   "MA12|career_apply_card_answer|0": [
    37,
-   0
+   1
   ],
   "MA12|career_apply_questions_answer|0": [
    38,
@@ -227,7 +432,7 @@
   ],
   "MA02": [
    190,
-   1
+   2
   ],
   "MA03": [
    5,
@@ -235,39 +440,39 @@
   ],
   "MA04": [
    191,
-   1
+   2
   ],
   "MA05": [
    174,
-   1
+   2
   ],
   "MA06": [
    198,
-   1
+   2
   ],
   "MA07": [
-   249,
-   1
+   248,
+   2
   ],
   "MA08": [
    250,
-   1
+   3
   ],
   "MA09": [
    200,
-   1
+   3
   ],
   "MA10": [
    273,
-   1
+   3
   ],
   "MA11": [
    227,
-   1
+   2
   ],
   "MA12": [
    274,
-   2
+   3
   ],
   "MA13": [
    48,
@@ -277,6 +482,22 @@
    63,
    0
   ]
+ },
+ "feel_simplicity": {
+  "MA01": 0,
+  "MA02": 0,
+  "MA03": 10,
+  "MA04": 0,
+  "MA05": 0,
+  "MA06": 0,
+  "MA07": 0,
+  "MA08": 0,
+  "MA09": 0,
+  "MA10": 0,
+  "MA11": 0,
+  "MA12": 0,
+  "MA13": 6,
+  "MA15": 8
  },
  "ma_mean": 8.79,
  "ma_must_passed": 105,

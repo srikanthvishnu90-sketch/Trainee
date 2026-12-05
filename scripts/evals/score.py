@@ -15,6 +15,8 @@ Metrics (all from deterministic runs: the fake brain plays the model, so the sam
   feel_reply_wq      per reply, keyed scenario|turn intent|occurrence (MA02|career_apply_queue|0): [words, questions]
                      outside copyable blocks; no reply may gain either; a reply with no baseline key is held to its
                      S-cap (feel_reply_cap: 25 words for a first reply, 20 after) and at most one question
+  feel_reply_sids    per reply, the S-ids it fails; a reply may not gain one (a new reply may fail none)
+  feel_simplicity    per scenario simplicity score (0-10); may not drop
   feel_scenario_wq   per scenario: total [words, questions] over its replies; may not rise (no trading between replies
                      hides a rise: each reply and each total is gated)
   feel_s_failing     mass-apply replies failing one of the owner's S-caps (scripts/evals/feel.ts); may not rise
@@ -60,7 +62,7 @@ def collect(ma_path, slop_path, out_path, feel_path=None):
     }
     if feel:
         s.update({"feel_replies": feel["replies"], "feel_s_failing": feel["s_failing"], "feel_over": feel["over"],
-                  "feel_failing": feel["failing"], "feel_longest": feel["longest"], "feel_reply_wq": feel["wq"], "feel_reply_cap": feel["caps"], "feel_scenario_wq": feel["scenario_wq"],
+                  "feel_failing": feel["failing"], "feel_longest": feel["longest"], "feel_reply_wq": feel["wq"], "feel_reply_cap": feel["caps"], "feel_scenario_wq": feel["scenario_wq"], "feel_reply_sids": feel.get("sids", {}),
                   "feel_simplicity": {k: v["score"] for k, v in feel["simplicity"].items()}})
     json.dump(s, open(out_path, "w"), indent=1, sort_keys=True)
     print(json.dumps({k: v for k, v in s.items() if k != "ma_scores"}))
@@ -95,6 +97,18 @@ def compare(cur_path, base_path):
                 bad.append(f"feel {sid}: scenario missing"); continue
             if cs[sid][0] > w: bad.append(f"feel {sid}: {cs[sid][0]} words in total > baseline {w}")
             if cs[sid][1] > q: bad.append(f"feel {sid}: {cs[sid][1]} questions in total > baseline {q}")
+    # Round 3: a reply may not gain an S-id it lacked in the baseline; a scenario's simplicity score may not drop.
+    csid = c.get("feel_reply_sids") or {}
+    for key, ids in (b.get("feel_reply_sids") or {}).items():
+        gained = sorted(set(csid.get(key, [])) - set(ids))
+        if gained: bad.append(f"feel {key}: gained {', '.join(gained)}")
+    for key, ids in csid.items():
+        if b.get("feel_reply_sids") is not None and key not in b["feel_reply_sids"] and ids:
+            bad.append(f"feel {key} (new): fails {', '.join(ids)}")
+    csim = c.get("feel_simplicity") or {}
+    for sid, sc in (b.get("feel_simplicity") or {}).items():
+        if sid not in csim: bad.append(f"feel {sid}: simplicity missing")
+        elif csim[sid] < sc: bad.append(f"feel {sid}: simplicity {csim[sid]} < baseline {sc}")
     for sid, sc in (b.get("ma_scores") or {}).items():
         cs = (c.get("ma_scores") or {}).get(sid)
         if cs is None or cs < sc - TOL:

@@ -29,7 +29,9 @@ Deno.test("feel points: more than 3 list points gates; 3 do not; points inside a
   assert.deepEqual(gating(three), []);
   const four = "Approved:\n- Lumen\n- Orbit\n- Plaid\n- Kite";
   assert.deepEqual(gating(four), ["points"]);
-  assert.deepEqual(gating("Copy this:\n```\n- a\n- b\n- c\n- d\n```"), []);
+  assert.deepEqual(gating("Copy this:\n```\nHi Sam,\n- a\n- b\n- c\n- d\nThanks, Jordan\n```"), []);
+  // Round 3: an intro alone no longer exempts a block.
+  assert.deepEqual(gating("Copy this:\n```\n- a\n- b\n- c\n- d\n```"), ["points"]);
 });
 
 Deno.test("feel yes-to-what: the bare-reply family gates in any of its forms", () => {
@@ -69,10 +71,10 @@ Deno.test("feel on the card's yes with routes: 122 approved is a few lines under
 });
 
 const sids = (r: string, first = false) => simplicityOf(r, { first }).map((f) => f.id);
-Deno.test("S-2: two questions fail; one yes/no passes; a quoted reply to send is not a question", () => {
+Deno.test("S-2: two questions fail; one yes/no passes; a quoted question counts (round 3)", () => {
   assert.ok(sids("Which city? And which year?").includes("S-2"));
   assert.ok(!sids("Send all 5?").includes("S-2"));
-  assert.equal(questionsOf('Reply "yes?" to send.'), 0);
+  assert.equal(questionsOf('Reply "yes?" to send.'), 1);
 });
 Deno.test("S-3: 25 words for a first reply, 20 later; links and blocks don't count; no preamble or 'I would'", () => {
   const w21 = Array.from({ length: 21 }, (_, i) => `w${i}`).join(" ") + ".";

@@ -226,6 +226,69 @@ async function checkFilePage({ url, fetchFn }) {
   return r('FAIL', name, `HTTP ${x.status || 'none'}: ${said(x) || 'expected a refusal'}`);
 }
 
+// Owner decision 2026-12-05: the File link page (the page a reply's File link opens) is certified from a real File. The test
+// account (UPMORE_TEST_JWT, the smoke's designated test identity) asks agent-chat for a File through its normal API path; the
+// link is taken from the reply (shape.links, then the reply text) and fetched as a signed-out browser. Nothing is texted: the
+// sign-in page is opened, no phone number is posted, so no code is sent. One model turn for the test account.
+const FILE_ASK = 'Put my application tracker in a File and send me the link.';
+const URL_RE = /https?:\/\/[^\s<>"')\]]+/g;
+// Every link in an agent-chat answer: the code-minted ones the channel sends after the answer, then any in the reply text.
+function linksOf(body) {
+  const shape = body && body.shape && Array.isArray(body.shape.links) ? body.shape.links.filter((l) => typeof l === 'string') : [];
+  const text = body && typeof body.reply === 'string' ? body.reply.match(URL_RE) || [] : [];
+  return [...new Set([...shape, ...text.map((l) => l.replace(/[.,;:!?]+$/, ''))])];
+}
+// The File link among them: a /file page carrying a link token. ok only when it is https on the expected host (TRAINEE_FILE_BASE_URL).
+function pickFileLink(links, fileBase) {
+  let want; try { want = new URL(fileBase); } catch { return { ok: false, why: 'TRAINEE_FILE_BASE_URL is not a URL' }; }
+  const files = links.map((l) => { try { return new URL(l); } catch { return null; } }).filter((u) => u && /^\/file\/?$/.test(u.pathname) && u.searchParams.get('t'));
+  if (!files.length) return { ok: false, why: `the reply carried no File link (${links.length} link(s))` };
+  const good = files.find((u) => u.protocol === 'https:' && u.host === want.host);
+  if (!good) return { ok: false, why: `the File link is not https on ${want.host} (${files.map((u) => `${u.protocol}//${u.host}`).join(', ')})` };
+  return { ok: true, url: good.toString() };
+}
+// One GET that keeps the status, type, location and cookies (a redirect is not followed: the page's own 303s are checked).
+async function getPage(fetchFn, url, cookie) {
+  try {
+    const headers = { 'user-agent': 'Mozilla/5.0 (TraineeSmoke; post-deploy check)', accept: 'text/html' };
+    if (cookie) headers.cookie = cookie;
+    const res = await fetchFn(url, { method: 'GET', headers, redirect: 'manual', signal: AbortSignal.timeout(20000) });
+    const cookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [res.headers.get('set-cookie')].filter(Boolean);
+    return { status: res.status, type: res.headers.get('content-type') || '', location: res.headers.get('location') || '', cookies, text: await res.text() };
+  } catch (e) { return { status: 0, type: '', location: '', cookies: [], text: '', error: e && e.message || String(e) }; }
+}
+const renders = (p) => p.status === 200 && /text\/html/.test(p.type) && /<h1[\s>]/i.test(p.text) && /<main[\s>]/i.test(p.text);
+// Inbound texting with SMOKE_CONTACT: not built. The only inbound path that answers today (HELP) texts the reply to the contact
+// through LoopMessage, a real text to the owner on every deploy; a dry smoke ping the product recognises and does not text needs a
+// product change (proposed in the PR that added this). Reported, never counted.
+function smokeInbound(env) {
+  return env.SMOKE_CONTACT ? r('NOT RUN', 'inbound texting (SMOKE_CONTACT)', 'not built: a dry smoke ping needs a product change; the HELP check texts the owner and stays behind --allow-send')
+    : r('NOT RUN', 'inbound texting (SMOKE_CONTACT)', 'skipped: secret not set (SMOKE_CONTACT)');
+}
+async function checkFileLink({ base, jwt, fileBase, fetchFn }) {
+  const out = [], P = 'file link page';
+  const x = await call(fetchFn, `${base}/functions/v1/agent-chat`, { method: 'POST', headers: { 'content-type': 'application/json', Authorization: `Bearer ${jwt}` }, body: JSON.stringify({ message: FILE_ASK }) }, 180000);
+  if (x.status !== 200) return [r('FAIL', `${P}: agent-chat makes a File for the test account`, `HTTP ${x.status || 'none'}: ${said(x)}`)];
+  const pick = pickFileLink(linksOf(x.body), fileBase);
+  if (!pick.ok) return [r('FAIL', `${P}: the reply carries an https File link on the expected host`, pick.why)];
+  const link = new URL(pick.url);
+  out.push(r('PASS', `${P}: the reply carries an https File link on the expected host`, link.host));
+  // Signed out, the link opens its sign-in: a 303 back to /file with the pending-link cookie, then the sign-in page itself.
+  const open = await getPage(fetchFn, link.toString());
+  const pending = open.cookies.map((c) => c.split(';')[0]).find((c) => /^tf_l=./.test(c));
+  if (open.status !== 303 || !pending) { out.push(r('FAIL', `${P}: the link opens a sign-in`, `HTTP ${open.status || 'none'}${open.error ? `: ${clip(open.error)}` : ''}${open.status === 303 ? ' without the sign-in cookie' : ''}`)); return out; }
+  const page = await getPage(fetchFn, new URL(open.location || '/file', link).toString(), pending);
+  out.push(renders(page) ? r('PASS', `${P}: returns 200 and renders`, `HTTP 200, ${page.text.length} bytes of HTML (the sign-in step)`)
+    : r('FAIL', `${P}: returns 200 and renders`, `HTTP ${page.status || 'none'} ${clip(page.type, 40)}`));
+  // Access control: no session and no pending link is refused; a link not signed for this account is refused.
+  const bare = await getPage(fetchFn, new URL('/file', link).toString());
+  out.push([401, 403].includes(bare.status) ? r('PASS', `${P}: refuses a request with no sign-in`, `HTTP ${bare.status}`) : r('FAIL', `${P}: refuses a request with no sign-in`, `HTTP ${bare.status || 'none'}`));
+  const forged = new URL(link); const t = forged.searchParams.get('t'); forged.searchParams.set('t', t.slice(0, -1) + (t.slice(-1) === 'A' ? 'B' : 'A'));
+  const wrong = await getPage(fetchFn, forged.toString());
+  out.push(wrong.status === 403 ? r('PASS', `${P}: refuses a link not signed for this person`, 'HTTP 403') : r('FAIL', `${P}: refuses a link not signed for this person`, `HTTP ${wrong.status || 'none'}`));
+  return out;
+}
+
 // Per feature, certified or not, from what THIS run actually saw. NOT RUN, WARN and FAIL never certify anything.
 // "Real Apply" is never certified by a smoke: it needs a real application that the employer confirmed.
 function certify(results) {
@@ -238,6 +301,8 @@ function certify(results) {
   const out = [];
   out.push(cert('file endpoint', file === 'PASS', file === 'PASS' ? 'a made-up link was refused by the live page' : why(/^file page/, 'NOT RUN: TRAINEE_FILE_BASE_URL not given to the smoke')));
   out.push(cert('inbound', gate === 'PASS' && send === 'PASS', gate === 'PASS' && send === 'PASS' ? 'webhook gate and a real LoopMessage send (HELP) both answered' : why(/^trainee-inbound/, 'NOT RUN: no trainee-inbound check ran') + (send !== 'PASS' ? '; needs LOOPMESSAGE_API_KEY on the project and --allow-send with TRAINEE_SMOKE_CONTACT' : '')));
+  const link = state(/^file link page/);
+  out.push(cert('file link page', link === 'PASS', link === 'PASS' ? "a real File's link opened its sign-in page, and a request with no sign-in or a link not signed for the person was refused" : why(/^file link page/, 'NOT RUN: needs SMOKE_CONTACT, UPMORE_TEST_JWT and TRAINEE_FILE_BASE_URL')));
   out.push(cert('phone login', file === 'PASS' && send === 'PASS', file === 'PASS' && send === 'PASS' ? 'page reachable and LoopMessage sends (the code arriving on a real phone is not probed)' : `needs the file endpoint and the LoopMessage send: file ${file}, send ${send}`));
   const applyReady = file === 'PASS' && runs === 'PASS' && prep === 'PASS';
   out.push(cert('real Apply', false, `never certified by a smoke: it needs one real application confirmed by the employer. Prerequisites seen: file page ${file}, schedules ${runs}, preparation host ${prep}${applyReady ? '' : ' (not all PASS)'}`));
@@ -270,7 +335,7 @@ async function main(argv, env, deps = {}) {
   const fetchFn = deps.fetch || fetch, sleep = deps.sleep || ((ms) => new Promise((res) => setTimeout(res, ms)));
   const now = deps.now || Date.now;
   // Never print a value that was handed in; an error message from a provider or psql could carry one back.
-  const hidden = ['SUPABASE_DB_URL', 'UPMORE_TEST_JWT', 'TRAINEE_SMOKE_CONTACT', 'CAREER_PREPARE_AHEAD_URL', 'CAREER_PREPARE_AHEAD_TOKEN', 'TRAINEE_FILE_BASE_URL', ...GATED.map((g) => g.env), ...CHANNEL_SECRETS].map((k) => env[k]).filter((v) => v && v.length >= 4);
+  const hidden = ['SUPABASE_DB_URL', 'UPMORE_TEST_JWT', 'TRAINEE_SMOKE_CONTACT', 'SMOKE_CONTACT', 'CAREER_PREPARE_AHEAD_URL', 'CAREER_PREPARE_AHEAD_TOKEN', 'TRAINEE_FILE_BASE_URL', ...GATED.map((g) => g.env), ...CHANNEL_SECRETS].map((k) => env[k]).filter((v) => v && v.length >= 4);
   const scrub = (s) => hidden.reduce((t, v) => t.split(v).join('***').split(encodeURIComponent(v)).join('***'), String(s));
   const line = (x) => log(scrub(`${x.status.padEnd(7)} ${x.check}${x.detail ? `: ${x.detail}` : ''}`));
   let opts;
@@ -285,16 +350,22 @@ async function main(argv, env, deps = {}) {
 
   const results = [];
   const add = (x) => { for (const y of [].concat(x)) { results.push(y); line(y); } };
+  // A channel not given is reported, not counted: it is NOT_WIRED by choice, and the core launch does not wait on it.
+  const optional = (x) => line(x);
   add(await checkChatNoJwt({ base, fetchFn }));
   for (const g of GATED) {
     if (!env[g.env] && opts.kept.includes(g.env)) add(r('NOT RUN', `${g.fn} gate`, `${g.env} is kept on the project and was not given to this run`));
     else add(await checkGate(g, { base, secret: env[g.env], fetchFn }));
   }
+  // The owner's SMOKE_CONTACT secret (2026-12-05) turns on the File link page check; unset, it and the inbound texting check are
+  // reported as skipped and never fail a deploy. Inbound texting with it is not built: it needs a product change (see smokeInbound).
+  if (!env.SMOKE_CONTACT) optional(r('NOT RUN', 'file link page', 'skipped: secret not set (SMOKE_CONTACT)'));
+  else if (!env.UPMORE_TEST_JWT || !env.TRAINEE_FILE_BASE_URL) optional(r('NOT RUN', 'file link page', `skipped: ${!env.UPMORE_TEST_JWT ? 'UPMORE_TEST_JWT' : 'TRAINEE_FILE_BASE_URL'} not set`));
+  else add(await checkFileLink({ base, jwt: env.UPMORE_TEST_JWT, fileBase: env.TRAINEE_FILE_BASE_URL, fetchFn }));
+  optional(smokeInbound(env));
   if (!opts.allowSend) add(r('NOT RUN', 'trainee-inbound answers HELP', 'skipped: it texts the help reply through LoopMessage; pass --allow-send with TRAINEE_SMOKE_CONTACT (your own number)'));
   else if (!env.TRAINEE_SMOKE_CONTACT) add(r('NOT RUN', 'trainee-inbound answers HELP', 'missing TRAINEE_SMOKE_CONTACT'));
   else add(await checkInboundHelp({ base, secret: env.TRAINEE_INBOUND_SECRET, contact: env.TRAINEE_SMOKE_CONTACT, fetchFn, now: now() }));
-  // A channel not given is reported, not counted: it is NOT_WIRED by choice, and the core launch does not wait on it.
-  const optional = (x) => line(x);
   if (env.TELEGRAM_WEBHOOK_SECRET) add(await checkTelegram({ base, secret: env.TELEGRAM_WEBHOOK_SECRET, fetchFn }));
   else optional(r('NOT RUN', 'trainee-telegram', 'Telegram NOT_WIRED: no TELEGRAM_WEBHOOK_SECRET given'));
   if (env.TELEGRAM_BOT_TOKEN) add(await checkTelegramWebhook({ base, token: env.TELEGRAM_BOT_TOKEN, fetchFn }));
@@ -334,5 +405,5 @@ async function main(argv, env, deps = {}) {
   return n('FAIL') ? 1 : 0;
 }
 
-module.exports = { certify, recordSql, checkFilePage, GATED, RUNS, CHANNEL_SECRETS, checkPrepareHost, checkGate, checkInboundHelp, checkTelegram, checkTelegramWebhook, checkWhatsApp, checkChatNoJwt, checkChatHi, checkRuns, helpBody, main };
+module.exports = { smokeInbound, linksOf, pickFileLink, checkFileLink, FILE_ASK, certify, recordSql, checkFilePage, GATED, RUNS, CHANNEL_SECRETS, checkPrepareHost, checkGate, checkInboundHelp, checkTelegram, checkTelegramWebhook, checkWhatsApp, checkChatNoJwt, checkChatHi, checkRuns, helpBody, main };
 if (require.main === module) main(process.argv.slice(2), process.env).then((code) => { process.exitCode = code; }, (e) => { console.log(`FAIL    trainee smoke crashed: ${e && e.message}`); process.exitCode = 1; });

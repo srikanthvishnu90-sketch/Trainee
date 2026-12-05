@@ -221,6 +221,12 @@ jobs:
           # FAIL rolls back like the smoke's. Runs only when the repository variable R10_DEPLOY_SMOKE is "on": until the R10 fixes
           # are deployed its PDF check fails on production, and every deploy would roll back.
           R10_DEPLOY_SMOKE: ${{ vars.R10_DEPLOY_SMOKE }}
+          # Owner decision 2026-12-05: the File link page check (trainee-smoke.cjs checkFileLink: the test account's File, its
+          # link https on the /file host, 200 and rendered, refused with no sign-in or a link not signed for the person). It runs
+          # only with the secret SMOKE_CONTACT (the owner's number, never printed: the smoke and go-live mask it) and the public
+          # /file address in the repository variable TRAINEE_FILE_BASE_URL; either unset, it reports "skipped" and does not fail.
+          SMOKE_CONTACT: ${{ secrets.SMOKE_CONTACT }}
+          TRAINEE_FILE_BASE_URL: ${{ vars.TRAINEE_FILE_BASE_URL }}
         run: |
           set -o pipefail
           bash scripts/launch/trainee-go-live.sh --sha "$GITHUB_SHA" --only-smoke --no-wait --non-interactive --label "github-actions run ${{ github.run_id }} smoke"
@@ -288,6 +294,7 @@ jobs:
           MASK_20: ${{ secrets.CAREER_PREPARE_AHEAD_TOKEN }}
           MASK_21: ${{ secrets.VERCEL_TOKEN }}
           MASK_22: ${{ secrets.CAREER_PREPARE_AHEAD_URL }}
+          MASK_23: ${{ secrets.SMOKE_CONTACT }}
         run: |
           out="$RUNNER_TEMP/deploy-artifacts"; mkdir -p "$out"
           cp "$RUNNER_TEMP/go-live/go-live.log" "$out/" 2>/dev/null || echo "no log was written"

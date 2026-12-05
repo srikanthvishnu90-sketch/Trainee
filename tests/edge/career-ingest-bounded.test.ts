@@ -139,7 +139,7 @@ const BASE = "https://mrwngntwmnaqrqhupvlt.supabase.co/rest/v1/career_postings?s
 const LONG_ID = (i: number) => `workday:usc.wd5/externalkeckusccareers:Patient-Accounts-Rep---Patient-Financial-Services---Full-Time-8-hours_REQ${20000 + i}`;
 // A fake supabase-js admin: records the URL of every in() list and the rows of every write; `fail` answers an error.
 export function fakeAdmin(o: { fail?: (op: string, n: number) => string | null; known?: boolean } = {}) {
-  const urls: number[] = [], writes: { op: string; n: number }[] = [], rpcs: number[] = [];
+  const urls: number[] = [], writes: { op: string; n: number }[] = [], rpcs: number[] = [], calls: { name: string; n: number }[] = [];
   const result = (op: string, n: number) => { const e = o.fail?.(op, n); if (!e) writes.push({ op, n }); return Promise.resolve({ data: op === "select" ? [] : null, error: e ? { message: e } : null }); };
   const chain = (op: string, n = 0): any => {
     const c: any = {
@@ -151,9 +151,17 @@ export function fakeAdmin(o: { fail?: (op: string, n: number) => string | null; 
     return c;
   };
   const admin = {
-    urls, writes, rpcs,
+    urls, writes, rpcs, calls,
     from: () => ({ select: () => chain("select"), update: () => chain("update"), upsert: (rows: unknown[]) => result("upsert", rows.length), insert: () => result("insert", 1), delete: () => chain("delete") }),
-    rpc: (_n: string, a: { p_ids: string[] }) => { rpcs.push(a.p_ids.length); return Promise.resolve(o.known === false ? { data: null, error: { message: "Could not find the function public.career_postings_known(p_ids) in the schema cache" } } : { data: [], error: null }); },
+    // known: false is the database before 20261030030000 (and so before 20261204120000): no ingest function at all.
+    // 2026-12-04: rpcs counts the known reads (career_postings_known_seen, or the older career_postings_known); calls has every
+    // call by name; `fail` answers "rpc:<name>" calls too (the seen mark, career_postings_mark_seen).
+    rpc: (name: string, a: { p_ids?: string[] }) => {
+      if (o.known === false) return Promise.resolve({ data: null, error: { message: `Could not find the function public.${name}(p_ids) in the schema cache` } });
+      const n = a.p_ids?.length ?? 0, e = o.fail?.(`rpc:${name}`, n);
+      if (!e) { calls.push({ name, n }); if (name.startsWith("career_postings_known")) rpcs.push(n); }
+      return Promise.resolve(e ? { data: null, error: { message: e } } : { data: [], error: null });
+    },
   };
   return admin;
 }
@@ -171,7 +179,9 @@ Deno.test("B2 id lists stay under 6 KB of URL (production's 100 long Workday ids
     const db = supabasePostingsDb(admin);
     await db.getMany(ids); await db.touch(ids, new Date(T0).toISOString()); await db.close(ids, new Date(T0).toISOString()); await db.known!(ids);
     assert(admin.urls.length > 0 && maxOf(admin.urls) <= 6000, `the longest URL: ${maxOf(admin.urls)}`);
-    if (known) assert(admin.rpcs.length === 15 && maxOf(admin.rpcs) === 200, "known goes by POST (career_postings_known), 200 ids a call");
+    if (known) assert(admin.rpcs.length === 15 && maxOf(admin.rpcs) === 200 && admin.calls.filter((c) => c.name.startsWith("career_postings_known")).every((c) => c.name === "career_postings_known_seen"), "known goes by POST (career_postings_known_seen), 200 ids a call");
+    // 2026-12-04: the seen mark goes by POST too (career_postings_mark_seen), 1,000 ids a statement, no URL at all.
+    if (known) eq(admin.calls.filter((c) => c.name === "career_postings_mark_seen").map((c) => c.n), [1000, 1000, 1000], "touch: 3,000 ids in three statements");
   }
 });
 
@@ -181,7 +191,7 @@ Deno.test("B3 a statement that times out is retried in halves; one that keeps ti
   assert(transientStorageError(new Error(`touch postings: ${TIMEOUT}`)) && transientStorageError(new Error("read postings: TypeError: error sending request for url (https://x)")), "a timeout and an unsent request are transient");
   assert(!transientStorageError(new Error("read postings: relation does not exist")) && !transientStorageError(new Error("violates check constraint")), "a schema or data error is not");
   // The store: a write or touch over 10 rows times out; the halves go through.
-  const admin = fakeAdmin({ fail: (op, n) => (op === "upsert" || op === "update") && n > 10 ? TIMEOUT : null });
+  const admin = fakeAdmin({ fail: (op, n) => (op === "upsert" || op === "update" || op === "rpc:career_postings_mark_seen") && n > 10 ? TIMEOUT : null });
   const db = supabasePostingsDb(admin);
   const at = new Date(T0).toISOString();
   const rows = Array.from({ length: 120 }, (_, i) => ({ job_id: `lever:acme:${i}`, provider: "lever", board: "acme", company: "Acme", title: "Clerk", url: `https://jobs.lever.co/acme/${i}`, description: words(i, 3000), first_seen_at: at, last_seen_at: at, closed_at: null }));
@@ -189,7 +199,10 @@ Deno.test("B3 a statement that times out is retried in halves; one that keeps ti
   eq(admin.writes.filter((w) => w.op === "upsert").reduce((a, w) => a + w.n, 0), 120, "every row written");
   assert(maxOf(admin.writes.filter((w) => w.op === "upsert").map((w) => w.n)) <= 10, "in parts no larger than went through");
   await db.touch(rows.map((r) => r.job_id), at);
-  eq(admin.writes.filter((w) => w.op === "update").reduce((a, w) => a + w.n, 0), 120, "every row touched");
+  // 2026-12-04: the touch is the seen mark (career_postings_mark_seen), retried in halves the same way.
+  const marks = admin.calls.filter((c) => c.name === "career_postings_mark_seen");
+  eq(marks.reduce((a, c) => a + c.n, 0), 120, "every row touched");
+  assert(maxOf(marks.map((c) => c.n)) <= 10, "in parts no larger than went through");
   // A single row that still times out fails.
   let threw = "";
   try { await halving([1, 2, 3], async () => { throw new Error(TIMEOUT); }); } catch (e) { threw = (e as Error).message; }
@@ -400,3 +413,24 @@ Deno.test({ name: "B8 the working set, measured: live memory after gc while a 4,
   assert(r.whole.growthMB < 32 && r.whole.samples > 100, `reading the whole board grew live memory ${r.whole.growthMB} MB over ${r.whole.samples} samples`);
   assert(r.budget.growthMB < 16, `a run at its budget grew ${r.budget.growthMB} MB`);
 } });
+
+// ------------------------------------------------------------------------------------------------ W1
+// 2026-12-04 (20261204120000_career_ingest_writes.sql): a board read again with nothing changed writes no posting row:
+// not an upsert, not an update; only the seen mark (career_postings_mark_seen), one statement for the board's batch.
+Deno.test("W1 an unchanged read writes no posting rows beyond the seen mark; a changed posting is the only row written", async () => {
+  const at0 = new Date(T0 - 7 * H).toISOString();
+  const feed: FeedPosting[] = Array.from({ length: 60 }, (_, i) => ({ job_id: `greenhouse:acme:${i}`, ats_id: String(i), company: "Acme", title: `Analyst ${i}`, location: "New York, NY",
+    url: `https://boards.greenhouse.io/acme/jobs/${i}`, description: words(i, 400), department: "Data", posted_at: null } as FeedPosting));
+  const stored = await Promise.all(feed.map(async (p) => { const { description, ...rest } = p; return { ...rest, provider: "greenhouse", board: "acme", remote: null, role_family: null, seniority_band: null, apply_email: null, pay: null, pay_zones: null, first_seen_at: at0, last_seen_at: at0, closed_at: null, inactive_at: null, description_sha: await sha256Hex(description ?? "") }; }));
+  for (const changed of [0, 1]) {
+    const admin = fakeAdmin();
+    const rpc0 = admin.rpc;
+    admin.rpc = (name: string, a: { p_ids?: string[] }) => name === "career_postings_known_seen" ? (rpc0(name, a), Promise.resolve({ data: stored.filter((s) => a.p_ids!.includes(s.job_id)), error: null })) : rpc0(name, a);
+    const list = feed.map((p, i) => i < changed ? { ...p, description: p.description + " (edited)" } : p);
+    const st = await ingestBoards({ boards: [{ company: "Acme", provider: "greenhouse", board: "acme" }], db: supabasePostingsDb(admin), now: T0, useCursor: false, touchAfterMs: 6 * H, fetchFeed: async () => list });
+    eq([st.boards_ok, st.seen, st.new, st.closed], [1, 60, 0, 0], "the board read, every posting seen, none new or closed");
+    eq(admin.writes.filter((w) => w.op === "upsert").reduce((a, w) => a + w.n, 0), changed, changed ? "the edited posting is the only row written" : "no posting row upserted");
+    eq(admin.writes.filter((w) => w.op === "update").length, 0, "no posting row updated (no touch, no close)");
+    eq(admin.calls.filter((c) => c.name === "career_postings_mark_seen").map((c) => c.n), [60 - changed], "the unchanged ones: one seen-mark statement");
+  }
+});

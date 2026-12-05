@@ -18,7 +18,7 @@
 //                      which outlives both forgets, is refused before anything is saved or queued); at most 2 follow-ups,
 //                      4 to 7 days apart, which the rail stops on a reply, a bounce or an opt-out (career_send_claim reads
 //                      the thread first).
-import { emailHash as hashOf, messageOf, OPT_OUT_LINE, type OutreachDraft, type OutreachStore, payloadHash, type Recipient } from "./career_outreach.ts";
+import { emailHash as hashOf, messageOf, OPT_OUT_LINE, type OutreachDraft, type OutreachStore, PAUSED_APPROVE_REPLY, payloadHash, type Recipient } from "./career_outreach.ts";
 import { type AddressType, type QueueDeps, queueApproved, type QueueResult } from "./career_send_rail.ts";
 import { type ContactDraft, type ContactIn, CLAIMED_TIE, SPAM_PHRASES } from "./career_contact_draft.ts";
 
@@ -146,12 +146,14 @@ export const capDay = (now: number) => new Date(now).toISOString().slice(0, 10);
 // A date as the person sees it (their own time zone), for display only; the cap never reads it.
 export const dayIn = (now: number, tz?: string | null) => new Intl.DateTimeFormat("en-CA", { timeZone: tz || "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 
-export type Approved = { ok: true; queued: QueueResult[]; send_at: string[] } | { ok: false; why: "off" | "changed" | "suppressed" | "daily_limit" | "already_contacted" | "refused"; reply: string; queued?: QueueResult[] };
+export type Approved = { ok: true; queued: QueueResult[]; send_at: string[] } | { ok: false; why: "paused" | "off" | "changed" | "suppressed" | "daily_limit" | "already_contacted" | "refused"; reply: string; queued?: QueueResult[] };
 export async function approveContactCard(o: {
   userId: string; card: Extract<ContactCard, { ok: true }>; yesHash: string; contact: ContactIn; now: number; config: SendConfig;
   store: Pick<OutreachStore, "saveBatch" | "update">; rail: QueueDeps; limits: SendLimits; suppressed: (emails: string[]) => Promise<Set<string>>;
+  paused?: boolean; // D-114: career work is paused: nothing is approved or queued; the card stays to approve later.
 }): Promise<Approved> {
   const { card, config: c } = o;
+  if (o.paused) return { ok: false, why: "paused", reply: PAUSED_APPROVE_REPLY };
   // The switch is read again at the yes: a card shown before outreach was switched off is never sent.
   if (!c.on) return { ok: false, why: "off", reply: "Contact outreach is switched off, so nothing was sent." };
   // The yes must be this card's hash, and the hash must be the one its mails make (a card is never trusted to say its own).

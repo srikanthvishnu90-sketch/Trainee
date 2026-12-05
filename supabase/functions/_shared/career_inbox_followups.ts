@@ -21,7 +21,7 @@ import { type ConfirmStore } from "./career_apply_confirm.ts";
 import { assessmentDeadline, type Deadline, type Draft, dueText as dueTextOf, sameCompany } from "./career_mail.ts";
 import { careerTokenFor, CAREER_READ_SCOPE, type ReadResult, readMailSince, type TokenDeps } from "./career_mail_gmail.ts";
 import type { MailStore } from "./career_mail_store.ts";
-import { type Admit, dayStartOf, isMailReply, type Message, messageOf, type OutreachDraft, type OutreachStore, payloadHash, recordOutreach, type SendResult } from "./career_outreach.ts";
+import { type Admit, dayStartOf, isMailReply, type Message, messageOf, type OutreachDraft, type OutreachStore, PAUSED_APPROVE_REPLY, payloadHash, recordOutreach, type SendResult } from "./career_outreach.ts";
 import { ONE_ADDRESS, type Threading } from "./career_outreach_gmail.ts";
 import { runMail } from "./career_proactive_run.ts";
 import { type DraftRow, type ReadStanding, standingFrom } from "./career_standing.ts";
@@ -155,6 +155,7 @@ export async function mailNow(o: {
 // ------------------------------------------------------------------------------------------------ the card
 export interface Card { key: string; ref: string; kind: "followup" | "thank_you"; company: string; role?: string | null; text: string; basis: string; to?: string | null; via?: string | null }
 export interface FollowupDeps {
+  paused?: boolean; // D-114: career work is paused: a yes approves nothing and queues nothing; the card stays
   read: ReadStanding;
   outreach: OutreachStore;
   events?: EventStore | null;
@@ -329,6 +330,7 @@ async function cardAnswer(o: { userId: string; threadId: string; now: number; de
   if (ans.kind === "to") return await show(o, { ...c, to: ans.to, via: "typed" });
   if (ans.kind === "body") return await show(o, { ...c, text: ans.text.slice(0, 1500) }, "New version, in your words. Nothing is approved for it yet.\n\n");
   if (ans.kind !== "yes") return null;
+  if (o.deps.paused) return done(PAUSED_APPROVE_REPLY, "paused");
   // The yes: exactly the message on the card, by its hash, here and again in the database's claim.
   const m = messageOf(d), h = await payloadHash(m);
   if (h !== d.hash) return done("Not sent: the email changed after you saw it, so your yes was not for this version.", "changed");

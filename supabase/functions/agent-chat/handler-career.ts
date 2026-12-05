@@ -122,7 +122,7 @@ import { CONFIRM_INTENT, confirmWhichTurn, supabaseConfirmStore } from "../_shar
 import { EMAIL_INTENT, emailTurn, supabaseEmailStore, supabaseResumes } from "../_shared/career_apply_email.ts";
 import { CAREER_SEND_SCOPE, careerTokenFor, sendMail } from "../_shared/career_mail_gmail.ts";
 import { supabaseDigestStore, supabaseInterviewStore } from "../_shared/career_brief_store.ts";
-import { draftFor, outreachTurn, supabaseOutreachStore } from "../_shared/career_outreach.ts";
+import { draftFor, outreachTurn, PAUSED_APPROVE_REPLY, pausedOutreachStore, supabaseOutreachStore } from "../_shared/career_outreach.ts";
 import { queueApprovedOutreach, sendRailOn } from "../_shared/career_send_rail.ts"; // MASS NETWORKING M1
 import { contactsByName, contactTurn, lastReplyRow, outreachSignature } from "../_shared/career_contact_turn.ts"; // R10 contact outreach wiring
 import { supabaseContactStore } from "../_shared/career_contact_pipeline.ts";
@@ -753,7 +753,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       // it): nothing is queued and nothing is left waiting for a later "yes" (career_networking.ts siteRefusedTurn).
       const siteNo = !codeFirst && !tapIn && !connAns && !careerTask && !careerBatch && !host.isHostControlled(message, ctx)
         ? await siteRefusedTurn({ message, userId: user.id, threadId: tid, now: Date.now(), state: ctx as unknown as Record<string, unknown>,
-            store: supabaseOutreachStore(admin), events, model: null })
+            store: pausedOutreachStore(supabaseOutreachStore(admin), (ctx as any).globalPause?.set === true), events, model: null })
           .catch((e) => { console.error("site refusal turn:", e?.message ?? e); return null; })
         : null;
       const outlookAns = !codeFirst && !tapIn && !connAns && !siteNo && !careerTask && !careerBatch && outlookAsk(message)
@@ -882,7 +882,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
         const pMeter = ledger.track(newMeter()), pCfg = careerModelConfig(Deno.env);
         const pModel = (payload: any) => callModel(pCfg, payload, { meter: pMeter, role: "chat" });
         try {
-          const pPostings = supabasePostingsDb(admin), pOutreach = supabaseOutreachStore(admin);
+          const pPostings = supabasePostingsDb(admin), pOutreach = pausedOutreachStore(supabaseOutreachStore(admin), (ctx as any).globalPause?.set === true);
           const pF1 = feature1Deps({ admin, userId: user.id, env: Deno.env, fetch: (i, init) => fetch(i, init), posting: (id) => pPostings.get(id) });
           const pAsk = supabaseEmployerAskStore(admin);
           const p = await plannerTurn({
@@ -974,7 +974,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       // WO-033: the outreach batch and the one text that answers it ("send all", "send 1-7,9", "redo 3", "skip 4", "edit 3:
       // ..."), code's like the card, only while the batch is this thread's last word. The approval binds each exact
       // message; sending is the scheduled run's. A store that cannot be read sends the text on to the brain, never a guess.
-      const outreachStore = supabaseOutreachStore(admin), outreachMeter = ledger.track(newMeter());
+      const outreachStore = pausedOutreachStore(supabaseOutreachStore(admin), (ctx as any).globalPause?.set === true), outreachMeter = ledger.track(newMeter());
       const outreachModel = (payload: any) => callModel(careerModelConfig(Deno.env), payload, { meter: outreachMeter, role: "chat" });
       // R10 CONTACT OUTREACH (career_contact_turn.ts): "email <a contact you resolved>" puts that exact email (and its follow-ups)
       // on a card; a yes while the card is the thread's last word queues exactly it on the send rail, from the person's own
@@ -982,7 +982,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       // needs CAREER_PEOPLE_SEARCH, one the person typed and confirmed does not (D-048 option a). Off, it claims only a yes to a
       // card shown while on, and refuses it. It takes the outreach slot (every later turn stands down).
       const contactAns = !tapIn && !card && !mock && !asked && !which && !emailed && !siteNo && !planned && !careerTask && !careerBatch && !host.isHostControlled(message, ctx)
-        ? await (async (now: number) => contactTurn({ message, userId: user.id, now, deps: {
+        ? await (async (now: number) => contactTurn({ message, userId: user.id, now, deps: { paused: (ctx as any).globalPause?.set === true,
             env: (k) => Deno.env.get(k), contacts: { ...supabaseContactStore(admin), byName: contactsByName(admin) }, mx: dohMx(fetch),
             model: outreachModel, senderFacts: () => ((ctx as any).profile?.facts ?? []), signature: outreachSignature(admin),
             mailboxes: async (u) => (await sendProviders(admin, u)).map((x) => ({ id: x.id })), lastCard: () => lastReplyRow(admin, tid),
@@ -990,7 +990,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
           .catch((e) => { console.error("contact turn:", e?.message ?? e); return null; })
         : null;
       const outreachAns = contactAns ? { ...contactAns, parts: undefined } : !tapIn && !card && !mock && !asked && !which && !emailed && !siteNo && !planned && !careerTask && !careerBatch && !host.isHostControlled(message, ctx)
-        ? await outreachTurn({ message, userId: user.id, threadId: tid, now: Date.now(), store: outreachStore, events, tz: undefined,
+        ? await outreachTurn({ message, userId: user.id, threadId: tid, now: Date.now(), store: outreachStore, events, tz: undefined, paused: (ctx as any).globalPause?.set === true,
             redraft: (d) => draftFor({ model: outreachModel, facts: ((ctx as any).profile?.facts ?? []), r: d.recipient, previous: d.body }),
             gmailConnected: () => careerGrantHas(admin, user.id, GMAIL_SEND_SCOPE), connectAsk: missingIntegration("gmail"),
             // MASS NETWORKING M1: with the sending rail on, exactly the drafts this answer approved are queued, each bound to its
@@ -1263,7 +1263,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       // last word sends exactly it once from their Gmail, only with CAREER_EMAIL_SEND=on and gmail.send.
       const f08Stores = supabaseFollowupStores(admin), f08Grant = careerGrant(admin, Deno.env, fetch);
       const f08 = !billing && !card && !mock && !asked && !which && !emailed && !outreachAns && !repliesAns && !cloud && !cardYes && !paced && !employerAns && !queued && !receiptAns && !siteNo && !planned && !careerTask && !careerBatch && !host.isHostControlled(message, ctx)
-        ? await followupTurn({ message, userId: user.id, threadId: tid, now: Date.now(), deps: {
+        ? await followupTurn({ message, userId: user.id, threadId: tid, now: Date.now(), deps: { paused: (ctx as any).globalPause?.set === true,
             read: supabaseStanding(admin), outreach: outreachStore, events, lastAssistant: f08Stores.lastAssistant, addressOnRecord: f08Stores.addressOnRecord,
             name: () => ((ctx as any).profile?.basics?.name ?? null), markSent: f08Stores.markSent,
             mailOn: chatSwitches(Deno.env).mailTracking,

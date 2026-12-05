@@ -129,3 +129,46 @@ Deno.test("D-114: a paused account's apply ask queues nothing on the apply path,
   // The brain path: queue_applications is withheld while paused.
   assert(pausedToolPolicy(null, true)!.withhold.includes("queue_applications"), "brain offered queue_applications while paused");
 });
+
+// D-114 (journeys-r2 I2 drafts_answer): approving a draft queues a send, an outbound effect. While career work is paused
+// a text yes, a File page approve or a contact card yes approves nothing and queues nothing; the draft stays as shown.
+import { footerOf, memoryOutreachStore, messageOf, OUTREACH_INTENT, outreachTurn, PAUSED_APPROVE_REPLY, pausedOutreachStore, payloadHash } from "../../supabase/functions/_shared/career_outreach.ts";
+import { approveSendPost } from "../../supabase/functions/_shared/file_family_message.ts";
+import { approveContactCard } from "../../supabase/functions/_shared/career_contact_send.ts";
+async function shownDraft(store: ReturnType<typeof memoryOutreachStore>) {
+  const d: any = { n: 1, recipient: { name: "Dana Reyes", firm: "Acme", title: "VP", school: "", email: "dana@acme.example", source: "list" },
+    subject: "Hello", body: "Hi there.", footer: footerOf("Sam"), hash: "", status: "shown", approved_hash: null, approved_at: null, sent_at: null,
+    gmail_id: null, gmail_thread: null, result: null, created_at: new Date(NOW).toISOString() };
+  d.hash = await payloadHash(messageOf(d));
+  const [saved] = await store.saveBatch("u1", "t1", [d], NOW);
+  store.setIntent("t1", OUTREACH_INTENT);
+  return saved;
+}
+Deno.test("D-114: a paused account's draft approval approves nothing and queues nothing, on every entry point; the draft stays", async () => {
+  for (const yes of ["send 1", "send all", "yes"]) {
+    const s = memoryOutreachStore(); const d = await shownDraft(s); const handed: unknown[] = [];
+    const r = await outreachTurn({ message: yes, userId: "u1", threadId: "t1", now: NOW, store: pausedOutreachStore(s, true), paused: true, onApproved: async (_u, items) => { handed.push(...items); } });
+    if (r === null) continue; // not an approval shape for this store: nothing to approve
+    assert(r.reply === PAUSED_APPROVE_REPLY, `${yes}: ${r.reply}`);
+    const after = s.dump().drafts.find((x) => x.id === d.id)!;
+    assert(after.status === "shown" && after.approved_hash === null && handed.length === 0, `${yes}: ${after.status}, ${handed.length} handed to the rail`);
+  }
+  // Not paused, the same yes approves (the gate is the pause, nothing else).
+  { const s = memoryOutreachStore(); const d = await shownDraft(s);
+    const r = await outreachTurn({ message: "send 1", userId: "u1", threadId: "t1", now: NOW, store: pausedOutreachStore(s, false), paused: false });
+    assert(r && /Approved 1/.test(r.reply) && s.dump().drafts.find((x) => x.id === d.id)!.status === "approved", r?.reply); }
+  // The backstop: the paused store never moves a draft to approved, whatever path asks.
+  { const s = memoryOutreachStore(); const d = await shownDraft(s);
+    assert(await pausedOutreachStore(s, true).update("u1", { ...d, status: "approved", approved_hash: d.hash }, { status: "shown" }) === false, "paused store approved");
+    assert(s.dump().drafts[0].status === "shown", "draft changed"); }
+  // The File page approve.
+  { const s = memoryOutreachStore(); const d = await shownDraft(s); let rail = 0;
+    const r = await approveSendPost({ store: s as any, rail: { rpc: async () => { rail++; return { data: null, error: null }; }, drafts: (u, ids) => s.drafts!(u, ids) } as any, paused: async () => true }, "u1", d.id, d.hash, NOW);
+    assert(!r.ok && r.lines.join(" ") === PAUSED_APPROVE_REPLY && rail === 0 && s.dump().drafts[0].status === "shown", JSON.stringify(r)); }
+  // The contact card yes.
+  { let touched = 0;
+    const r = await approveContactCard({ paused: true, userId: "u1", card: { ok: true } as any, yesHash: "x", contact: {} as any, now: NOW, config: { on: true } as any,
+      store: { saveBatch: async () => { touched++; return []; }, update: async () => { touched++; return true; } } as any, rail: {} as any, limits: {} as any, suppressed: async () => { touched++; return new Set(); } });
+    assert(!r.ok && r.why === "paused" && r.reply === PAUSED_APPROVE_REPLY && touched === 0, JSON.stringify(r)); }
+  assert(/approved or sent/.test(PAUSED_APPROVE_REPLY) && /resume career work/.test(PAUSED_APPROVE_REPLY), PAUSED_APPROVE_REPLY);
+});

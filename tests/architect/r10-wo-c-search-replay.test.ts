@@ -25,7 +25,7 @@ import { arrangementOf, checkedAt, studentWindowOf, wantOf } from "../../supabas
 import { linkChecker } from "../../supabase/functions/_shared/link_check.ts";
 import { personZone } from "../../supabase/functions/_shared/person_zone.ts";
 import { renderFeed } from "../../supabase/functions/_shared/file_page.ts";
-import { ackFor } from "../../supabase/functions/_shared/channel_voice.ts";
+import { reactionFor } from "../../supabase/functions/_shared/reaction_intent.ts";
 import { isBlockerAsk, withScope } from "../../supabase/functions/_shared/search_widen.ts";
 
 const CI = Deno.env.get("CI") === "true";
@@ -90,11 +90,13 @@ Deno.test("WO-C units: the S1 role is the asked role; S2 widens the last search;
   const f1 = withScope({ role: "data analyst business analyst analytics", place: null, remote: true }, F1);
   assertNode.deepEqual([f1.roles, f1.place, f1.area, f1.remoteRegion], [["data analyst", "business analyst", "analytics"], "chicago", true, "us"]);
   assertNode.ok(isBlockerAsk(F2) && !isBlockerAsk(S1) && !isBlockerAsk(RESEARCH));
-  // F.1/F.2: the ack names the turn's real intent (production said "looking for roles now" to company research).
-  assertNode.equal(ackFor(RESEARCH), "on it — researching that now");
-  assertNode.equal(ackFor(F2), "on it — checking that now");
-  assertNode.equal(ackFor(F1), "on it — looking for roles now");
-  assertNode.equal(ackFor("I'm not asking for an application batch. I only want company research about Stripe. If you can't research it, name the specific blocker instead of explaining how to apply."), "on it — researching that now");
+  // Architect amendment (D-114, 2026-12-05): no interim text on any channel; the acknowledgement is a reaction from the fixed
+  // list, and it claims no result. Each of these is a work request (👀), never a text that could misname the turn.
+  // Was: ackFor named the turn's intent in text ("on it — researching that now" / "checking" / "looking for roles").
+  for (const m of [RESEARCH, F2, F1, "I'm not asking for an application batch. I only want company research about Stripe. If you can't research it, name the specific blocker instead of explaining how to apply."]) {
+    assertNode.equal(reactionFor(m).emoji, "👀", m);
+    assertNode.equal(reactionFor(m).textless, false, m);
+  }
   assertNode.equal(checkedAt(Date.parse("2026-11-08T23:16:00Z"), "America/Chicago").text, "Nov 8, 5:16 PM CST");
   assertNode.deepEqual(checkedAt(Date.parse("2026-11-08T23:16:00Z"), null), { text: "Nov 8, 11:16 PM UTC", zoneKnown: false });
   assertNode.deepEqual(personZone({ alertTz: null, location: "Chicago, IL" }), { tz: "America/Chicago", city: "Chicago" });

@@ -118,11 +118,21 @@ export async function searchStep(o: { message: string; out: { reply: string; int
     // The snapshot (career_kb_postings) is not part of this harness: the item's world is the live board.
     async snapshot() { return []; },
   };
-  const found = await J.searchJudgeTurn({ message, ask: said.ask, userId: o.userId, now: o.now, profile: ctx.profile ?? null, sources: sources as any, judge: { on: false }, want: said.ask.want ?? null });
+  // WO-134 (a), as the handler: at most one question (where), only when nothing says where and the matches spread wide.
+  const AM = await import("../../supabase/functions/_shared/search_ask_min.ts");
+  const placed = AM.placeFor({ message, ask: said.ask, profile: ctx.profile ?? null, prior: ctx.discovery ?? null });
+  const plan = said.explain ? null : AM.planSearchAsk({ message, ask: said.ask, profile: ctx.profile ?? null, prior: ctx.discovery ?? null,
+    spread: placed ? null : await AM.placeSpread(sources as any, said.ask).catch(() => null) });
+  if (plan?.question) {
+    ctx.discovery = { ...(ctx.discovery ?? {}), pendingAsk: plan.ask, pendingAskAt: Date.now() };
+    return { reply: plan.question, searched: false };
+  }
+  const ask = plan?.ask ?? said.ask;
+  const found = await J.searchJudgeTurn({ message, ask, userId: o.userId, now: o.now, profile: ctx.profile ?? null, sources: sources as any, judge: { on: false }, want: ask.want ?? null });
   if (!found) return { reply: o.out.reply, searched: false };
   const { why, resumeLine } = J.searchReplyParts({ message, said, found, profile: ctx.profile ?? null, prior: o.before });
   const prior = ctx.discovery ?? {};
-  ctx.discovery = { ...prior, lastShortlist: found.shortlist, lastSource: found.source, lastAsk: said.ask, lastAskAt: Date.now(),
+  ctx.discovery = { ...prior, lastShortlist: found.shortlist, lastSource: found.source, lastAsk: ask, lastAskAt: Date.now(), pendingAsk: null,
     ...(correctedAsk(message, prior) ? { lastParams: { ...(prior.lastParams ?? {}), ask: String(message).slice(0, 200), roleText: said.ask.role, whereText: said.ask.place, remote: said.ask.remote } } : {}) };
   return { reply: why + (said.append ? `${o.out.reply}\n\n${found.reply}` : found.reply) + resumeLine, searched: true };
 }

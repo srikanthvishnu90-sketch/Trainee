@@ -29,6 +29,7 @@ type Host = { runTurn(text: string, ctx: any): { intent: string | null; handler:
 
 import { correctedAsk, refinedAsk } from "../_shared/search_correction.ts";
 import { askFor } from "../_shared/career_search_judge.ts";
+import { pendingPlaceAsk } from "../_shared/search_ask_min.ts"; // WO-134 (a)
 import { namedDraftAsk, outreachAsk } from "../_shared/outreach_ask.ts";
 import { researchReplyOn } from "../_shared/research_reply.ts"; // D-047
 import { familyAskOf, fileNamedIn } from "../_shared/file_family_ask.ts"; // D-072 (files reachable)
@@ -447,7 +448,8 @@ export function stagedDecision(o: { env: Env; message: string; ctx: Record<strin
   if (o.restoreAsk?.fact_id && plainAnswer(o.message) && ((o.ctx as any)?.profile?.facts ?? []).some((f: any) => f?.id === o.restoreAsk!.fact_id && f.withdrawn_by_owner)) return { brain: true, mode, intent: null, reason: "restore_answer" };
   // Spec 2.3: a correction to the last search ("remote only", "only individual-contributor roles") changes its constraints in
   // code (search_correction.ts) and the next results use them; it is not a question for the brain.
-  if (correctedAsk(o.message, o.ctx.discovery) || refinedAsk(o.message, o.ctx.discovery)) return { brain: false, mode, intent: null, reason: "search_correction" };
+  // WO-134 (a): the answer to code's one place question ("chicago", "anywhere") completes that search: code's, not the brain's.
+  if (correctedAsk(o.message, o.ctx.discovery) || refinedAsk(o.message, o.ctx.discovery) || pendingPlaceAsk(o.message, o.ctx.discovery)) return { brain: false, mode, intent: null, reason: "search_correction" };
   let probe, records: any[] = [];
   try { const copy = clock.sync("staged_probe_copy", () => probeCtx(o.ctx)); probe = clock.sync("staged_probe_router", () => o.host.runTurn(o.message, copy)); records = Array.isArray(copy.containmentRecords) ? copy.containmentRecords as any[] : []; }
   catch { return { brain: false, mode, intent: null, reason: "probe_failed" }; }

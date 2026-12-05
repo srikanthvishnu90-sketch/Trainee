@@ -1758,8 +1758,8 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
               // called open unless its check passed.
               canSubmit: canSubmitByHost, // R10 owner ruling (apply by message and yes): the posting's own host decides the label
               openCheck: linkChecker(fetchAsAsked() as typeof fetch, { ashby: "posting", userAgent: `Trainee job link check (contact: ${Deno.env.get("INGEST_CONTACT_EMAIL") || "unset"})` }),
-              // WO-134 (b), D-113: every match re-checked on its board's live list (one read per board, at most 25 boards, 6 s); gone left out, the rest unchecked.
-              boardCheck: liveBoardReader(fetchAsAsked() as typeof fetch, { userAgent: `Trainee job link check (contact: ${Deno.env.get("INGEST_CONTACT_EMAIL") || "unset"})` }),
+              // WO-134 (b), D-113, behind BOARD_LIST_CHECK (off by default; release_config.ts): every match re-checked on its board's live list (one read per board, at most 25 boards, 6 s); gone left out, the rest unchecked.
+              boardCheck: releaseFlagOn(Deno.env, "BOARD_LIST_CHECK") ? liveBoardReader(fetchAsAsked() as typeof fetch, { userAgent: `Trainee job link check (contact: ${Deno.env.get("INGEST_CONTACT_EMAIL") || "unset"})` }) : null,
               tz: f5Zone?.tz ?? null, want: f5Ask.want ?? wantOf(message) }));
             // F.1: the blocker question gets the evidenced blocker: a source that could not be read is a connection problem.
             if (!found && f5Said?.explain) out = { ...out, intent: "career_discovery", resultStatus: "blocked", handler: "search_judge",

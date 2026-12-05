@@ -126,7 +126,7 @@ Deno.test("WO-134 b: the reply leaves the gone posting out and counts the unchec
 });
 Deno.test("WO-134 b: the handler passes boardCheck to the search", async () => {
   const src = await Deno.readTextFile(new URL("../../supabase/functions/agent-chat/handler-career.ts", import.meta.url));
-  ok(/boardCheck: liveBoardReader\(/.test(src));
+  ok(/boardCheck: releaseFlagOn\(Deno.env, "BOARD_LIST_CHECK"\) \? liveBoardReader\(/.test(src));
 });
 
 // Review of #969 (telegram-acceptance): the handler's board reader is built as liveBoardReader(fetchAsAsked()), and fetchAsAsked()

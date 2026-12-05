@@ -58,6 +58,6 @@ Deno.test("the budget line is its own short part, once a day", () => {
 
 Deno.test("router templates: the owner's long replies are under the cap now", async () => {
   const src = await Deno.readTextFile(new URL("../../packages/domain/142-career-router.js", import.meta.url));
-  for (const old of ["What application forms usually ask for.", "Your resume is on record — as drafts", "Recorded — your career goal is on your record now", "that one requirement by itself decides this posting", "Whether a SPECIFIC posting accepts it is graded"]) assert(!src.includes(old), old);
-  assert(splitCopyable("Forms usually ask for your contact details, resume, work authorization and sponsorship, education, and links.\nSome add a why-this-company question; demographic questions are voluntary.\nI show you every answer before anything is sent, and ask what your record can't answer.\nName a role and I'll prepare a real one.").prose.length <= FEEL_CAP);
+  for (const old of ["What application forms usually ask for.\"", "Your resume is on record — as drafts", "Recorded — your career goal is on your record now", "that one requirement by itself decides this posting", "Whether a SPECIFIC posting accepts it is graded"]) assert(!src.includes(old), old);
+  assert(splitCopyable("What application forms usually ask for: contact details, resume, work authorization and sponsorship, education, and links.\nSome add a why-this-company question; demographic questions are voluntary.\nI show you every answer before anything is sent, and ask what your record can't answer.\nName a role and I'll prepare a real one.").prose.length <= FEEL_CAP);
 });

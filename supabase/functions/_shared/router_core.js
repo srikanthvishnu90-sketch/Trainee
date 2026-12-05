@@ -50879,7 +50879,7 @@ const CareerRouter = (() => {
     }
     // What an application form asks: the common core, and the rule that a question the record can't answer is asked.
     if (/\b(?:applications?|forms?|apply|applying)\b/.test(t) && /\b(?:ask|asks|asking|fields?|questions?|information|info|details|fill(?: out| in)?|requires?|required|needs?|need ready)\b/.test(t) && /\b(?:what|which|walk me through|typical|usually)\b/.test(t)) {
-      const reply = compose({ headline: "Forms usually ask for your contact details, resume, work authorization and sponsorship, education, and links.", facts: [
+      const reply = compose({ headline: "What application forms usually ask for: contact details, resume, work authorization and sponsorship, education, and links.", facts: [
         "Some add a why-this-company question; demographic questions are voluntary.",
         "I show you every answer before anything is sent, and ask what your record can't answer.",
       ], nextStep: "Name a role and I'll prepare a real one." });

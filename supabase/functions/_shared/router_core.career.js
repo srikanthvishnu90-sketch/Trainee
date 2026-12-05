@@ -15194,7 +15194,7 @@ const CareerRouter = (() => {
     if ((profile.facts || []).some((f) => f && f.source === "resume-ingest" && !f.needs_confirmation)) facts.push("Your confirmed resume stays in use until you confirm this one; then this one replaces it.");
     const header = resumeHeaderOf(raw);
     if (mir && mir.resumeIngest) { if (header) mir.resumeIngest.header = { ...header, sha256: sha256(headerLine(header)) }; else delete mir.resumeIngest.header; }
-    const reply = entriesReply("Your resume is on record — as drafts, awaiting your word.", facts, "Here is what I read from it, word for word:", [...(header ? [`At the top: ${headerLine(header)}`] : []), ...presented.map((f, i) => `${i + 1}. ${f.text}`)],
+    const reply = entriesReply("Your resume is in, as drafts waiting on your yes.", facts, "What I read, word for word:", [...(header ? [`At the top: ${headerLine(header)}`] : []), ...presented.map((f, i) => `${i + 1}. ${f.text}`)],
       target ? `Say "yes, that's my resume" and I confirm them and tailor for ${target.label} in the same turn.` : "Say \"yes, that's my resume\" and I confirm them as your facts — then name a role and the tailoring runs on them.");
     return { intent: "career_resume_ingest", reply, resultStatus: "awaiting_user", sends: 0, resume_ingest: { drafts: total, byKind } };
   }
@@ -16014,7 +16014,7 @@ const CareerRouter = (() => {
       const status = (frames.workauth && frames.workauth.status) || (sponsorFact && sponsorFact.value) || "That status";
       return { intent: "eligibility_check", resultStatus: "awaiting_user", reply: compose({
         headline: `${status} runs out on the end date printed on your EAD — and that date is not on your record yet.`,
-        facts: ["The end date on the Employment Authorization Document is the only source for it; I will not guess it or borrow one.", "Say the date and it goes on your record, and from then on your timeline — applications, start dates — is counted from the real date."],
+        facts: ["Only the card has it; I won't guess it.", "Say the date and your timeline counts from it."],
         nextStep: "State the EAD end date whenever you have the card in hand.",
       }) };
     }
@@ -16025,7 +16025,7 @@ const CareerRouter = (() => {
       markFrame(ctx, "workauth", { status });
       return { intent: "eligibility_check", resultStatus: "awaiting_user", reply: compose({
         headline: `${status} is on your record now — as your statement, exactly as you gave it.`,
-        facts: ["That answers the sponsorship half of your question: on a current work authorization you can start a role without the employer sponsoring you; sponsorship only enters when the authorization window ends.", "Whether a SPECIFIC posting accepts it is graded against the posting itself — bring the posting and it is checked line by line."],
+        facts: ["On it you can start without employer sponsorship; sponsorship matters when it ends.", "Send a posting and I check it line by line."],
         nextStep: "Tell me the end date on your EAD and your timeline is counted from the real date.",
       }) };
     }
@@ -23197,11 +23197,10 @@ const CareerRouter = (() => {
       if (ts) return ts;
     }
     if (/\b(?:applications?|forms?|apply|applying)\b/.test(t) && /\b(?:ask|asks|asking|fields?|questions?|information|info|details|fill(?: out| in)?|requires?|required|needs?|need ready)\b/.test(t) && /\b(?:what|which|walk me through|typical|usually)\b/.test(t)) {
-      const reply = compose({ headline: "What application forms usually ask for.", facts: [
-        "Most forms ask for the same core: your name and contact details, your resume, whether you are authorized to work and need sponsorship, your education, and links such as a portfolio.",
-        "Some add short questions about why the role or the company, and demographic questions are voluntary.",
-        "For a real posting I prepare the application and show you every answer before anything is sent; a question your record can't answer is asked, never guessed.",
-      ], nextStep: "Want to name a role so I can prepare a real one?" });
+      const reply = compose({ headline: "Forms usually ask for your contact details, resume, work authorization and sponsorship, education, and links.", facts: [
+        "Some add a why-this-company question; demographic questions are voluntary.",
+        "I show you every answer before anything is sent, and ask what your record can't answer.",
+      ], nextStep: "Name a role and I'll prepare a real one." });
       return { intent: "career_application_fields", reply, resultStatus: "awaiting_user", sends: 0 };
     }
     { const ob = routeOnboardingNeeds(text, ctx); if (ob) return ob; }
@@ -25221,7 +25220,8 @@ const CareerRouter = (() => {
     if (!/\bmy\s+(?:career\s+)?goal\s+is\s+\S/.test(t) && !statedCareerTargetOf(text)) return null;
     if (!goal) return null;
     const all = statedFactsOf(ctx);
-    const reply = compose({ headline: `Recorded — your career goal is on your record now: ${goal.value}.`, facts: [`On record so far: ${all.map(factLine).join("; ")}.`, "These facts are what your searches, drafts, and prep are built from — nothing about you is assumed beyond what you state, and you can correct any of it the same way you stated it."], nextStep: "Tell me the next fact, or say what you want to do first and it runs on these." });
+    const others = all.map(factLine).filter((l) => !lc(l).includes(lc(goal.value)));
+    const reply = compose({ headline: `Recorded: your career goal is ${goal.value}.`, facts: others.length ? [`Also on record: ${others.join("; ")}.`] : [], nextStep: "Tell me the next fact, or what to do first." });
     return { intent: "career_goal_record", reply, resultStatus: "completed", sends: 0, stated_facts: all };
   }
   const SECRET_MARKER = /\[(?:password|code|security answer) removed\]/i;
@@ -25637,7 +25637,7 @@ const CareerRouter = (() => {
         const hit = cl.probe ? hay.find((h) => cl.probe.test(lc(h))) : null;
         facts.push(hit
           ? `The fact this turns on: ${cl.name} — and your record does speak to it: "${hit}".`
-          : `The fact this turns on: ${cl.name} — your record does not show it, so if you hold it, state it in your own words and it is recorded in this turn; if you don't, that one requirement by itself decides this posting.`);
+          : `The fact this turns on: ${cl.name}, which your record doesn't show yet; tell me if you have it.`);
       }
     } else {
       facts.push("It turns on the posting's hard requirements, such as a license, a degree, years of experience or work authorization; none is assumed.");

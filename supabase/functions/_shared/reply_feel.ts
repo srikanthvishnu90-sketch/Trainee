@@ -170,3 +170,65 @@ export function scenarioSimplicity(replies: string[]): { turns: number; question
   });
   return { turns: replies.length, questions, firstWords: wordsOf(splitCopyable(replies[0] ?? "").prose), closeWords, failures, score: zero ? 0 : Math.max(0, 10 - 2 * failures) };
 }
+
+// ------------------------------------------------------------------ the length budget (owner priority 1, 2026-12-05)
+// No reply over FEEL_CAP characters unless the person asked for length; the result in the first line; anything copyable in
+// its own bubble. finishReply is the last step before a reply is sent. It never truncates and never drops a fact, a link, a
+// number or an approval line: it only (1) drops safety narration on a turn where no outbound action was asked or offered,
+// (2) drops a sentence that repeats an earlier one word for word, and (3) over the cap, sets copyable blocks apart as their
+// own parts.
+const NARRATION: RegExp[] = [
+  /(?:^|\s)Nothing was (?:sent|submitted|applied for|sent or submitted|sent or done)(?: (?:anywhere|to anyone))?\./g,
+  /(?:^|\s)Nothing was applied for\./g,
+  /(?:^|\s)Nothing was invented to fill the list\./g,
+  /(?:^|\s)These facts are what your searches[^.]*\./g,
+  /\s*[—-]\s*nothing (?:about you )?is assumed beyond what you state[^.]*(?=\.)/g,
+];
+// An outbound action asked for, or one the reply puts to the person (an approval, a send, a cancel): the narration stays.
+const OUTBOUND_SAID = /\b(?:send|sent|submit|apply|applied|applying|message|email|dm|reach out|connect|outreach|stop|cancel|undo|approve|yes|go|draft)\b/i;
+const OUTBOUND_REPLY = /\b(?:approve|approval|say "?yes|reply yes|tap (?:apply|send)|ready to send|will (?:send|submit))\b/i;
+export const outboundTurn = (reply: string, said?: string) => OUTBOUND_SAID.test(String(said ?? "")) || OUTBOUND_REPLY.test(reply);
+
+export function dropNarration(reply: string): string {
+  let out = String(reply ?? "");
+  for (const re of NARRATION) out = out.replace(re, (m) => (/^\n/.test(m) ? "\n" : ""));
+  return out.split("\n").map((l) => l.replace(/[ \t]+$/, "")).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+// A sentence said twice (the goal echo: "Recorded — your career goal is X." then "On record so far: your career goal is X.")
+// is said once: a later sentence whose words are all inside an earlier sentence is dropped.
+const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9$%@./:]+/g, " ").trim();
+export function dropRepeats(reply: string): string {
+  const seen: string[] = [];
+  return String(reply ?? "").split("\n").map((line) => {
+    if (/^\s*```/.test(line) || /^\s*(?:[-*•]|\d{1,3}[.)])\s/.test(line)) return line;
+    const kept = line.split(/(?<=[.!?])\s+/).filter((sen) => {
+      const n = norm(sen.replace(/^(?:on record so far|so far|recorded)\s*[:—-]?\s*/i, ""));
+      if (n.length < 20) { seen.push(norm(sen)); return true; }
+      const words = n.split(" ");
+      const dup = seen.some((p) => { const w = new Set(p.split(" ")); return words.every((x) => w.has(x)); });
+      seen.push(norm(sen));
+      return !dup;
+    });
+    return kept.join(" ");
+  }).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+export interface Finished { reply: string; parts: string[] | null }
+// said: what the person sent this turn. A reply within the cap after (1) and (2) stays one message (parts null).
+export function finishReply(reply: string, said?: string): Finished {
+  const raw = String(reply ?? "");
+  if (!raw.trim()) return { reply: raw, parts: null };
+  let text = outboundTurn(raw, said) ? raw : dropNarration(raw);
+  text = dropRepeats(text);
+  if (!text) text = raw;
+  const { prose, blocks } = splitCopyable(text);
+  if (!blocks.length || text.length <= FEEL_CAP) return { reply: text, parts: null };
+  return { reply: text, parts: [prose, ...blocks].filter((p) => p.trim()) };
+}
+
+// A budget or limit line is said once a day, as its own short part, never inside the reply body.
+export function spendNoteOnce(note: string | null, lastDay: string | null | undefined, today: string): string | null {
+  if (!note) return null;
+  return lastDay === today ? null : note;
+}

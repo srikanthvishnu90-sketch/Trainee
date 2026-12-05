@@ -31,3 +31,6 @@ DECISIONS.md.
   comma-heavy text. #925 no longer cues "make up a company/reason/story". The career eval runner builds one support
   judge per run, unlike production.
 - **DECISIONS gaps:** rows for D-107 and D-110, and the review rulings listed in decisions.md.
+- **Reply length (fix/short-replies, owner priority 1):** `finishReply` (reply_feel.ts) drops safety narration only on
+  turns with no outbound action; whether "Nothing was sent" should also go from File-page notes (trainee-file) is the
+  architect's call. The budget line is once a day per thread (`_careerThread.spendNoteDay`), not per person.

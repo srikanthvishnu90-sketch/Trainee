@@ -48,6 +48,7 @@ import { readApplyFlow } from "../_shared/posting_requirements.ts"; // D-062
 import { careerModelConfig } from "./release_model.ts";
 // LAUNCH READINESS (2026-10-26): the per-turn model wrapper (no per-person cap since D-046), the per-person turn order, the pool read only when used.
 import { spendCap } from "../_shared/career_spend_cap.ts";
+import { finishReply, spendNoteOnce } from "../_shared/reply_feel.ts";
 import { enterTurnGate, type TurnGate } from "../_shared/career_turn_gate.ts";
 import { CONFLICT_CODES, CONFLICT_REPLY, countSend, newTurnEffects, refusedSaveReply, trackTurnEffects } from "../_shared/career_save_replies.ts";
 import { poolNeeded } from "./career_pool_need.ts";
@@ -2142,11 +2143,22 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       const spendNote = out.handler === "limit_held" ? null : spend.note();
       if (out.handler === "limit_held") agentMeta = { ...(agentMeta || {}), model_limit: spend.refused() ?? limitStop };
       if (resumedNote) out = { ...out, reply: `${resumedNote}\n${out.reply}`, ...(out.parts ? { parts: [resumedNote, ...out.parts] } : {}) };
-      if (spendNote) {
-        out = { ...out, reply: `${out.reply}\n${spendNote}`, ...(out.parts ? { parts: [...out.parts, spendNote] } : {}) };
-        agentMeta = { ...(agentMeta || {}), model_limit: spend.refused() };
-      }
+      if (spendNote) agentMeta = { ...(agentMeta || {}), model_limit: spend.refused() };
       recordCodeDiscussion(ctx as Record<string, any>, out.intent ?? null, typedMessage, Date.now());
+      // Owner priority 1 (2026-12-05, reply_feel.ts finishReply): no narration on a turn with no outbound action, nothing
+      // said twice, and over the length cap the copyable blocks are their own messages. The budget line is its own short
+      // message, once a day.
+      {
+        const fin = out.parts ? null : finishReply(out.reply, typedMessage);
+        if (fin) out = { ...out, reply: fin.reply, ...(fin.parts ? { parts: fin.parts } : {}) };
+        const thread = (ctx as any).trackStore?._careerThread;
+        const today = new Date().toISOString().slice(0, 10);
+        const note = spendNoteOnce(spendNote, thread?.spendNoteDay, today);
+        if (note) {
+          if (thread) thread.spendNoteDay = today;
+          out = { ...out, reply: `${out.reply}\n${note}`, parts: [...(out.parts ?? [out.reply]), note] };
+        }
+      }
       const reminders = Array.isArray(loaded.reminders) ? loaded.reminders : [];
       const reminderLines = reminders.map((r:any) => typeof r.speak_line === "string" ? r.speak_line.slice(0,2000) : "").filter(Boolean);
       const respond = () => {

@@ -76,3 +76,5 @@ What broke, why, and the rule it produced. Newest first. Eval-case root causes i
   processes you started (by PID or by your own temp directory).
 - **A migration timestamp collided** with another branch's. Rule: check `supabase/migrations/` on trunk before naming
   a new migration.
+- **The regress slop runner cannot run in a cloud session** whose network blocks esm.sh (it imports supabase-js from
+  there at run time). Rule: run the mass-apply half and `scripts/evals/feel.ts` locally, and let CI run the full gate.

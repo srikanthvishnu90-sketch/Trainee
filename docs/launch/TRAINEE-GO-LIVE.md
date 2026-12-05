@@ -160,6 +160,7 @@ same set size and eval code.
 | `LOOPMESSAGE_DAILY_CONTACTS` | your plan's contacts a day (unset means 300) | function secret |
 | `PDL_API_KEY` | optional: People Data Labs key for hired-candidate aggregates (WO-036, D-018); without it Trainee says it has no data | function secret, hidden prompt |
 | `UPMORE_TEST_JWT` (optional) | a test user's JWT for the agent-chat "hi" check | nowhere |
+| `SMOKE_CONTACT` (optional, GitHub secret) and `TRAINEE_FILE_BASE_URL` (repository variable, the public https `/file` address) | turn on the smoke's File link page check (owner, 2026-12-05): the test user (`UPMORE_TEST_JWT`) asks agent-chat for a File, and the reply's File link must be https on that host, open its sign-in page (200, rendered), and be refused with no sign-in or a link not signed for the person. Nothing is texted. Unset, the check and inbound texting print "skipped: secret not set" and fail nothing; inbound texting with it is not built yet | nowhere (masked) |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` (optional) | from @BotFather (section Telegram below). Left empty, Telegram stays `NOT_WIRED` | function secrets |
 | `TELEGRAM_WEBHOOK_SECRET` | asked only with a Telegram token; 32-256 of `A-Z a-z 0-9 _ -`; Enter generates 48 | function secret, and the `secret_token` you give `setWebhook` |
 | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET` (optional) | the permanent system-user token, the phone number **ID**, the Meta app secret (section WhatsApp below). Left empty, WhatsApp stays `NOT_WIRED` | function secrets |

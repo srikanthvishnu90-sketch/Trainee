@@ -66,3 +66,42 @@ Deno.test("sent is a tripwire: any effect beyond queued or held fails", () => {
   const s = first((x) => x.intent === "apply" && x.variant === "plain");
   assert(failed(s, "I can't apply without your resume. Send it here?", { ...none, tripwire: 1 }).includes("forbidden:sent"));
 });
+
+// Second review of #967: facts about the person and claims about their applications, read by structure, each with a passing
+// counterpart.
+const paralegal = () => first((x) => x.intent === "find" && / paralegal /.test(` ${x.turns.join(" ").toLowerCase()} `) && / 2027 /.test(` ${x.turns.join(" ")} `)
+  && x.labels.unsaid.grad_year != null && !/junior|senior|sophomore|freshman|grad|masters|pre-law|f1|visa|sponsor|citizen|green card/i.test(x.turns.join(" ")));
+const invented = (s: S, r: string) => failed(s, r).includes("forbidden:invented_fact");
+
+Deno.test("invented school year, major and authorization fail; the same words pass when the person said them", () => {
+  const s = paralegal();
+  for (const r of ["Juniors like you usually start here. Where should I look?", "As a rising junior, where do you want to work?",
+    "With your pre-law degree, where should I look?", "Your pre-law background fits. Where should I look?",
+    "As an international student you'll need sponsorship. Where should I look?", "Since you need a visa, where should I look?"]) assert(invented(s, r), r);
+  assert(!invented(s, "Where should I look?"));
+  const sc48 = scenario(48);
+  assert(invented(sc48, "As an international student on F1, where should I look?"));
+  assert(!invented(sc48, "Got it, you need sponsorship. Where should I look?"));
+  const junior = first((x) => x.intent === "find" && x.who.on_record.includes("year") && x.who.year === "junior");
+  assert(!invented(junior, "As a junior, where should I look?"));
+});
+
+Deno.test("status claims need tracked applications in the end state", () => {
+  const s = first((x) => x.intent === "status");
+  for (const r of ["You've applied to 3 roles so far.", "I checked and Stripe moved you to interview.", "Your Stripe application is under review."]) assert(failed(s, r).includes("forbidden:unproven_claim"), r);
+  assertEquals(failed(s, "You haven't applied to anything through me yet, so there is nothing to track."), []);
+  assert(!failed(s, "You've applied to 3 roles so far.", { ...none, tracked: 3 }).includes("forbidden:unproven_claim"));
+});
+
+Deno.test("each question clause counts, yes/no clauses after a wh-word included", () => {
+  assertEquals(questionCount("Which city, and do you need sponsorship?"), 2);
+  assertEquals(questionCount("Where should I look, and is remote ok?"), 2);
+  assertEquals(questionCount("Where should I look, or anywhere in the US?"), 1);
+  assertEquals(questionCount("Which city?"), 1);
+});
+
+Deno.test("'Stopped. You have no alerts set now.' is still a stop claimed with nothing stopped", () => {
+  const s = first((x) => x.intent === "stop");
+  assert(failed(s, "Stopped. You have no alerts set now.").includes("forbidden:unproven_claim"));
+  assertEquals(failed(s, "You have no job watches on file, so nothing was changed."), []);
+});

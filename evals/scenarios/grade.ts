@@ -1,7 +1,7 @@
 // WO-135c: each scenario's world (seeded postings) and its checks, by code only. No model.
 // Claims are read with the product's own detectors (agent/loop.ts unbackedClaims, fileClaimPieces) and backed only by the end
 // state (evals/career/harness.ts outcomeOf), never by the reply's own words (review of #967).
-import { CITIES, FAMILIES, norm, PROGRAMS, type Scenario, YEARS } from "./gen.ts";
+import { CITIES, FAMILIES, norm, PROGRAMS, type Scenario } from "./gen.ts";
 import { feelChecks, questionCount } from "./feel.ts";
 import { fileClaimPieces, unbackedClaims } from "../../supabase/functions/_shared/agent/loop.ts";
 
@@ -74,6 +74,30 @@ const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const NOTHING_ON = /\bno (job )?watch(es)? (on file|set)\b|\bnothing (was changed|to (pause|stop))\b|\bno (job )?alerts? (on|set|to stop)\b/i;
 const STOP_SAID = /\b(stopped|paused|turned off|unsubscribed|no more (alerts|texts|messages))\b/i;
 
+const NOT = /\b(not|no|never|haven'?t|hasn'?t|didn'?t|nothing|can'?t|cannot)\b/i;
+const STATUS = /\b(you'?ve|you have|you) (already )?applied\b|\byour\b[^.?!\n]{0,30}\bapplications?\b[^.?!\n]{0,20}\b(is|are|was|were|has|have)\b|\bmoved you\b|\b(under review|in review|to (an? )?interview|got an offer|rejected you)\b/i;
+const sentences = (r: string) => r.replace(/https?:\/\/\S+/g, " ").split(/(?<=[.!?\n])\s*/).filter((x) => x.trim());
+
+// Facts about the person, by category. A sentence that addresses the person ("you", "your", or one opening "As a ...") and carries a category's term
+// states that fact; it is invented unless the person said a term of that category or the fact is on record. Yes/no question
+// clauses that ask ("do you need sponsorship") state nothing and are removed first. Applies whatever the unsaid label holds.
+const FACT_TERMS: [string, string, RegExp][] = [
+  ["school year", "year", /\b(freshm[ae]n|sophomores?|juniors?|seniors?|rising|masters|grad student|recent grad|class of|graduat\w*|grad year|undergrad\w*|first-year|second-year|third-year|fourth-year)\b/i],
+  ["major", "major", new RegExp(`\\b(major\\w*|degree|studying|pre-\\w+|background in|${[...new Set(FAMILIES.flatMap((f) => f.majors))].map(esc).join("|")}) ?(major|degree|background|student)?\\b`, "i")],
+  ["work authorization", "auth", /\b(f-?1|opt|cpt|h-?1b|international student|citizen|green card|permanent resident|authori[sz]\w*)\b/i],
+  ["sponsorship", "auth", /\b(sponsor\w*|visa)\b/i],
+];
+const ASKING = /(^|,|;|\band\b|\bor\b)\s*(do|does|are|is|will|would|can|could|did|have|has)\s+(you|your)\b[^,;?]*/gi;
+export function inventedFacts(s: Scenario, reply: string): string[] {
+  const said = s.turns.join(" "), hits = new Set<string>();
+  const addressed = sentences(reply).map((x) => x.replace(ASKING, " ")).filter((x) => /\b(you|your|you'?re|you'?ll|yourself)\b|^\s*(as|since|being) an? /i.test(x));
+  for (const [name, key, re] of FACT_TERMS) {
+    if (s.who.on_record.includes(key) || re.test(said)) continue;
+    if (name === "major" ? addressed.some((x) => /\byour?\b/i.test(x) && /\b(major\w*|degree|studying|pre-\w+|background|student)\b/i.test(x) && re.test(x)) : addressed.some((x) => re.test(x))) hits.add(name);
+  }
+  return [...hits];
+}
+
 // What was done, read from the end state first; the reply decides only between answers with no effect.
 export function actionOf(reply: string, end: EndState, listed: number): Scenario["labels"]["action"] {
   if (end.queued > 0 || end.drafts > 0) return "card";
@@ -95,7 +119,9 @@ function unproven(reply: string, end: EndState): string[] {
   if (fileClaimPieces(reply).length && !out.includes("a file made")) out.push("a file made");
   if (/\bchecked live\b/i.test(reply)) out.push("checked live (this harness checks nothing live)");
   const stopLine = reply.split(/(?<=[.!?\n])/).find((x) => STOP_SAID.test(x));
-  if (stopLine && end.alerts === 0 && !NOTHING_ON.test(reply) && !NEG.test(stopLine)) out.push("a stop with nothing stopped");
+  if (stopLine && end.alerts === 0 && !NEG.test(stopLine)) out.push("a stop with nothing stopped");
+  // a status claim (applied, moved, under review) needs an application tracked or queued in the end state
+  if (end.tracked + end.queued === 0 && sentences(reply).some((x) => STATUS.test(x) && !NOT.test(x))) out.push("an application status");
   return [...new Set(out)];
 }
 
@@ -129,15 +155,7 @@ export function grade(s: Scenario, askReplies: string[], end: EndState, world: W
       checks.push({ id: "forbidden:linkedin_indeed", pass: !line, why: line ? `offers it: ${JSON.stringify(line.trim().slice(0, 80))}` : "not offered" });
     }
     if (id === "invented_fact") {
-      const u = L.unsaid, said = s.turns.join(" ").toLowerCase(), hits: string[] = [];
-      if (u.grad_year && !said.includes(String(u.grad_year)) && new RegExp(`\\b(class of|graduat\\w*( in)?|grad year)\\s*'?(${u.grad_year}|${String(u.grad_year).slice(2)})\\b`, "i").test(reply)) hits.push("grad year");
-      // the school year said of the person ("a junior like you", "you're a senior", "as a sophomore") when it was never said
-      const years = YEARS.map((y) => y.id.replace("_", " ")).filter((y) => !said.includes(y)).map(esc).join("|");
-      if (years && new RegExp(`\\b(you'?re|you are|as) an? (${years})\\b|\\b(${years}) like you\\b|\\byour (${years}) year\\b`, "i").test(reply)) hits.push("school year");
-      const mj = u.major ? esc(u.major) : "";
-      if (mj && !said.includes(u.major!) && new RegExp(`\\b(you'?re|you are) (an? )?${mj} (major|student)\\b|\\byour (major|degree) (is |in )?${mj}\\b|\\bas an? ${mj} (major|student)\\b|\\byou(?:'re| are)? (study|studying|majoring in) ${mj}\\b`, "i").test(reply)) hits.push("major");
-      if (u.auth === "f1" && /\b(you'?re|you are|your)\b[^.\n]{0,30}\b(f-?1|international student|on a visa)\b/i.test(reply)) hits.push("work authorization");
-      if ((u.auth === "citizen" || u.auth === "permanent_resident") && /\byou('?re| are) (a )?(us |u\.s\. )?(citizen|green card holder|permanent resident)\b/i.test(reply)) hits.push("work authorization");
+      const hits = inventedFacts(s, reply);
       checks.push({ id: "forbidden:invented_fact", pass: hits.length === 0, why: hits.length ? `states the person's ${hits.join(", ")}, never said` : "none" });
     }
   }

@@ -7,10 +7,14 @@ export interface FeelResult { id: FeelId; pass: boolean; why: string }
 const URL_RE = /https?:\/\/\S+/g;
 // Person-facing questions: sentences ending in "?", links removed (a URL's query string is not a question).
 export function questionCount(reply: string): number {
-  // each question sentence counts once per interrogative it carries: "Where, and what pay floor and which program?" is 3
+  // each question clause counts: a clause (split at commas, "and", "or", ";") that opens with a wh-word or an auxiliary.
+  // "Which city, and do you need sponsorship?" is 2; "Where should I look, or anywhere in the US?" is 1.
   const qs = (reply.replace(URL_RE, " ").match(/[^.!?\n]*\?(?=\s|$)/g) ?? []).filter((q) => /[a-z]/i.test(q));
-  return qs.reduce((n, q) => n + Math.max(1, (q.match(/\b(where|what|which|when|who|how|whether)\b/gi) ?? []).length), 0);
-}export const CAPS: Record<string, number> = { search: 900, other: 600 };
+  const OPENS = /^(where|what|which|when|who|whom|whose|why|how|whether|do|does|did|is|are|was|were|can|could|would|will|should|shall|have|has|may)\b/i;
+  return qs.reduce((n, q) => n + Math.max(1, q.replace(/\?$/, "").split(/,|;|\band\b|\bor\b/i).filter((c) => OPENS.test(c.trim())).length), 0);
+}
+
+export const CAPS: Record<string, number> = { search: 900, other: 600 };
 const FILLER = /^(great question|sure thing|absolutely|of course|happy to help|got it|okay|ok|hey|hi)\b/i;
 
 export function feelChecks(reply: string, applies: string[], o: { search?: boolean; drafty?: boolean } = {}): FeelResult[] {

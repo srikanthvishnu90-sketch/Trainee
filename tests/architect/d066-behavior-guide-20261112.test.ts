@@ -15,7 +15,6 @@ import { createRequire } from "node:module";
 import { memoryChannelWorld } from "../../supabase/functions/_shared/channel_memory.ts";
 import { adaptersFromEnv } from "../../supabase/functions/_shared/channel_registry.ts";
 import { deliverDue } from "../../supabase/functions/_shared/channel.ts";
-import { ackFor } from "../../supabase/functions/_shared/channel_voice.ts";
 import { WHATSAPP_GRAPH, whatsappSignature } from "../../supabase/functions/_shared/whatsapp.ts";
 import { LOOPMESSAGE_SEND_URL, loopSend } from "../../supabase/functions/_shared/loopmessage.ts";
 import { handleWhatsApp } from "../../supabase/functions/trainee-whatsapp/handler.ts";
@@ -102,8 +101,9 @@ Deno.test("D66-P11a WhatsApp: the typing indicator is shown against the person's
   ok(typing.length >= 1, `WhatsApp was asked to show typing: ${JSON.stringify(h.events.map((e) => e.what))}`);
   eq([typing[0].body.message_id, typing[0].body.typing_indicator], ["wamid.in.ABC123", { type: "text" }], "against the person's own message");
   ok(h.events.indexOf(typing[0]) < h.events.findIndex((e) => e.what === "chat:start"), "typing before the turn starts");
-  eq(sends(h.events), [ackFor(msg), h.reply], "one short interim while the long turn runs, then the answer");
-  eq(h.events.find((e) => e.what === "send")!.at, 6000, "the interim at the 6 s budget");
+  // Architect amendment (D-114, 2026-12-05): no interim text on any channel; WhatsApp has no reaction here, so only the typing
+  // indicator shows while the long turn runs. Was: one short interim (ackFor) at the 6 s budget, then the answer.
+  eq(sends(h.events), [h.reply], "no interim text while the long turn runs: only the answer");
 });
 
 Deno.test("D66-P11b iMessage: a long turn gets the one short interim the other channels send, then the answer; a fast turn none", async () => {
@@ -111,8 +111,9 @@ Deno.test("D66-P11b iMessage: a long turn gets the one short interim the other c
   const slow = channels({ turnMs: 9000 });
   const r = await slow.imessage(msg, "lm-in-1");
   ok(r.ok === true, JSON.stringify(r));
-  eq(sends(slow.events), [ackFor(msg), slow.reply], "interim, then the answer");
-  ok(/^on it — /.test(ackFor(msg)) && !/\d|found|done|sent/.test(ackFor(msg)), "the interim claims no result");
+  // Architect amendment (D-114, 2026-12-05): no interim text on any channel; iMessage has no reaction or typing here, so
+  // nothing is sent in its place. Was: the one short interim (ackFor), then the answer.
+  eq(sends(slow.events), [slow.reply], "no interim text: only the answer");
   eq(slow.timers.pending(), 0, "nothing left armed");
   const fast = channels({ turnMs: 800 });
   await fast.imessage(msg, "lm-in-2");

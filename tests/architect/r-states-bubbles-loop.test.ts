@@ -28,7 +28,7 @@ import { anthropicWire } from "./helpers/anthropic_wire.ts";
 import { handleTelegram } from "../../supabase/functions/trainee-telegram/handler.ts";
 import { chatThroughAgent, deliverer } from "../../supabase/functions/_shared/channel_runtime.ts";
 import { supabaseInboundStore } from "../../supabase/functions/trainee-inbound/store.ts";
-import { ackFor, FAST_ACK_MS } from "../../supabase/functions/_shared/channel_voice.ts";
+import { FAST_ACK_MS } from "../../supabase/functions/_shared/channel_voice.ts";
 import { CHAT_DOWN_REPLY, CHAT_ERROR_AGAIN_REPLY, CHAT_TIMEOUT_AGAIN_REPLY, CHAT_TIMEOUT_REPLY, chatErrorReply } from "../../supabase/functions/_shared/channel_inbound.ts";
 import { virtualClock } from "../flow/virtual-clock.ts";
 import { answerText } from "../../supabase/functions/_shared/career_apply_cards.ts";
@@ -44,6 +44,8 @@ const ANSWER = "Send a short thank-you within a day and name one thing you discu
 // ------------------------------------------------------------------------------------------------ the scorer
 export interface TurnSeen { said: string; bubbles: string[]; ms: number; result?: RegExp; limit?: string | null; zone?: { tz: string; city: string | null } | null }
 export type Score = Record<"bubbles" | "empty" | "repeated" | "extra" | "early" | "hollow" | "no_reset" | "not_kept", number> & { why: string[] };
+// Architect amendment (D-114, 2026-12-05): no interim text on any channel. INTERIM still finds one if it is ever sent, and the
+// scorer now counts any interim at all as "extra" (it counted only a second one); every other count is unchanged.
 const INTERIM = /^on it — /;
 const norm = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
 // A concrete blocker names what stopped (R4): a limit, the budget, the AI service, a time-out, a named failing step.
@@ -61,7 +63,7 @@ export function scoreTurns(turns: TurnSeen[]): Score {
     for (const b of t.bubbles) if (!b.trim()) bad("empty", t, "a bubble with no words");
     const seen = new Set<string>();
     for (const b of t.bubbles) { const k = norm(b); if (k && seen.has(k)) bad("repeated", t, `sent twice: ${b.slice(0, 60)}`); seen.add(k); }
-    if (interims.length > 1) bad("extra", t, `${interims.length} interims`);
+    if (interims.length) bad("extra", t, `${interims.length} interim(s): D-114 allows none on any channel`);
     if (interims.length && t.ms < FAST_ACK_MS) bad("early", t, `an interim on a ${t.ms} ms turn`);
     if (interims.length && rest.some((r) => norm(r) === norm(interims[0]))) bad("repeated", t, "the reply is the interim");
     if (interims.length && prev?.interim && norm(prev.interim) === norm(interims[0]) && norm(prev.reply) === norm(reply)) bad("repeated", t, "the same interim and the same reply as the turn before");
@@ -92,12 +94,13 @@ Deno.test("r-states scorer: each failure it counts, on hand-made turns", () => {
     { said: "e", bubbles: ["I couldn't finish this without the AI: \"e\". I kept it. Trainee's AI budget for today is used up. It resets at midnight UTC; say continue. searching postings still works now."], ms: 50, limit: "budget_day", zone: z },
     { said: "f", bubbles: ["Trainee's AI is switched off. It resets at 5 PM."], ms: 50, limit: "paused", zone: z },
   ]);
-  assertNode.deepEqual([sc.empty, sc.repeated, sc.extra, sc.early, sc.hollow, sc.no_reset, sc.not_kept], [1, 1, 1, 1, 2, 3, 1], sc.why.join("\n"));
+  // Architect amendment (D-114, 2026-12-05): b, c and d each carry interim text, so each counts as extra (was 1: only b's second).
+  assertNode.deepEqual([sc.empty, sc.repeated, sc.extra, sc.early, sc.hollow, sc.no_reset, sc.not_kept], [1, 1, 3, 1, 2, 3, 1], sc.why.join("\n"));
   const good = scoreTurns([
-    { said: "g", bubbles: ["on it — looking for roles now", "1. Data Analyst Intern at Acme — Chicago, IL"], ms: 9000 },
+    { said: "g", bubbles: ["1. Data Analyst Intern at Acme — Chicago, IL"], ms: 9000 }, // D-114: a slow turn, no interim text
     { said: "h", bubbles: ["I couldn't finish this without the AI: \"h\". I kept it. Trainee's AI budget for today is used up. It resets at midnight Chicago time; say \"continue\" after that and I'll pick it up. Nothing was applied for, and searching postings still works now."], ms: 50, limit: "budget_day", zone: z },
   ]);
-  assertNode.equal(line(good), "R-STATES SCORE bubbles=3 empty=0 repeated=0 extra=0 early=0 hollow=0 no_reset=0 not_kept=0", good.why.join("\n"));
+  assertNode.equal(line(good), "R-STATES SCORE bubbles=2 empty=0 repeated=0 extra=0 early=0 hollow=0 no_reset=0 not_kept=0", good.why.join("\n"));
 });
 
 // ------------------------------------------------------------------------------------------------ partial batch failures
@@ -230,8 +233,9 @@ Deno.test({
       await t.step("slow tools: the board check and the model take 9 s; one interim, then the result", async () => {
         const s = await text(CHAT, SEARCH, { boardMs: 4500 }, undefined, /^1\. Data Analyst Intern/m);
         const a = await text(CHAT, ADVICE, { modelMs: 9000 }, undefined, new RegExp(ANSWER));
-        assertNode.equal(s.bubbles[0], ackFor(SEARCH));
-        assertNode.match(s.bubbles.slice(1).join("\n"), /Data Analyst Intern/);
+        // Architect amendment (D-114, 2026-12-05): no interim text; the result is the first bubble. Was: ackFor(SEARCH) first.
+        assertNode.ok(!/^on it — /.test(s.bubbles[0] ?? ""), s.bubbles.join(" | "));
+        assertNode.match(s.bubbles.join("\n"), /Data Analyst Intern/);
         assertNode.ok(a.bubbles.some((b) => b.includes(ANSWER)), a.bubbles.join(" | "));
       });
       await t.step("provider errors: the model 500s after 8 s (held, the task kept); agent-chat itself fails after the interim (named)", async () => {
@@ -240,13 +244,15 @@ Deno.test({
         assertNode.match(r.bubbles.at(-1)!, /^I couldn't finish [^"]+ without the AI: it is kept\. The AI service failed on this one/);
         // agent-chat itself failing after the interim: the blocker named, the ask kept, one next step; a second, said as the second.
         const one = await text(CHAT, SEARCH, { chatFails: true }), two = await text(CHAT, SEARCH, { chatFails: true });
-        assertNode.deepEqual([one.bubbles, two.bubbles], [[ackFor(SEARCH), chatErrorReply(SEARCH)], [ackFor(SEARCH), CHAT_ERROR_AGAIN_REPLY]]);
+        // Architect amendment (D-114, 2026-12-05): no interim text before the failure; the slow turn's failure is still named.
+        assertNode.deepEqual([one.bubbles, two.bubbles], [[chatErrorReply(SEARCH)], [CHAT_ERROR_AGAIN_REPLY]]);
       });
       await t.step("time-out: the turn runs past 120 s; the reply after the interim names what stopped", async () => {
         const a = await text(CHAT, SEARCH, { chatTimeout: true }, undefined, /^1\. Data Analyst Intern/m);
         const b = await text(CHAT, SEARCH, { chatTimeout: true }, undefined, /^1\. Data Analyst Intern/m);
-        assertNode.deepEqual(a.bubbles, [ackFor(SEARCH), CHAT_TIMEOUT_REPLY]);
-        assertNode.deepEqual(b.bubbles, [ackFor(SEARCH), CHAT_TIMEOUT_AGAIN_REPLY], "the second time-out is said as the second");
+        // Architect amendment (D-114, 2026-12-05): no interim text before the time-out reply.
+        assertNode.deepEqual(a.bubbles, [CHAT_TIMEOUT_REPLY]);
+        assertNode.deepEqual(b.bubbles, [CHAT_TIMEOUT_AGAIN_REPLY], "the second time-out is said as the second");
       });
       await t.step("limits: the provider's 429 with and without a retry time; the global budget; the day window's cap", async () => {
         await text(CHAT, ADVICE, { modelMs: 7000, model: "429" }, "rate_limit_known");

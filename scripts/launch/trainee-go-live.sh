@@ -141,6 +141,7 @@ fi
 # Rollback: supabase/rollbacks/20261129140000_career_apply_card_late_yes.down.sql.
 # 20261204120000 (ingest writes, owner 2026-12-04): the narrow seen mark, inactive postings and the retention functions.
 # Additive. Rollback: supabase/rollbacks/20261204120000_career_ingest_writes.down.sql.
+# 20261205120000: the purge's kv check as one hash anti-join (function bodies only). Rollback: supabase/rollbacks/20261205120000_career_postings_purge_kv.down.sql.
 # 20261112160000 (D-072 item 4, round 2): the hand-off's re-check and yes on the apply rows; a hand-off row leaves the queue only
 # through career_apply_vm_claim_handoff (the guard trigger). Rollback: supabase/rollbacks/20261112160000_career_apply_handoff_recheck.down.sql.
 # 20261113140000 (D-075): an approved hosted application stating a fact the person set aside or corrected is stopped (the chat's
@@ -331,6 +332,7 @@ MIGRATIONS=(
   20261129130000_career_apply_reprepare_gather.sql
   20261129140000_career_apply_card_late_yes.sql
   20261204120000_career_ingest_writes.sql
+  20261205120000_career_postings_purge_kv.sql
 )
 MIGRATION_MARK=(
   "to_regclass('public.channel_threads') is not null"
@@ -518,6 +520,7 @@ MIGRATION_MARK=(
   "to_regclass('public.career_apply_reprepare_pending') is not null and to_regprocedure('public.career_apply_reprepare_flush(timestamptz,interval)') is not null"
   "exists (select 1 from pg_proc where proname = 'career_apply_card_answer_for' and prosrc like '%closed_at is not null%' and prosrc like '%FILE_CHANGED%')"
   "to_regclass('public.career_postings_seen') is not null and to_regprocedure('public.career_postings_mark_inactive(integer,timestamptz)') is not null"
+  "to_regprocedure('public.career_postings_purge_sql()') is not null"
 )
 # The career chat (agent-chat's career entry) already reads these; checked, never applied here.
 EARLIER=(20261015010000_career_knowledge_base.sql 20261015020000_career_watch_kv.sql 20261015234000_career_task_intents_v1.sql

@@ -21,16 +21,29 @@ const URL_RE = /\bhttps?:\/\/\S+/i;
 const EMAIL_RE = /\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/;
 const POINT_RE = /^\s*(?:[-*•]|\d{1,3}[.)])\s+\S/;
 
-// A copyable block: a fenced block (```), or a line that is only a link or only an email address. Everything else is prose.
+// A copyable block is a real copyable item only (review of #966: prose must not hide in a fence):
+//   - a fenced block (```) whose line before introduces something to send or copy (a draft, message, note, email, text),
+//     or whose content is a link, an email address, or code or a path;
+//   - a line that is only a link or only an email address;
+//   - everything after a line that introduces a draft ("Here is the draft:", "Draft:"), to the end of the reply.
+// Everything else, fenced or not, is prose.
+const INTRO = /\b(?:draft|message|note|email|e-mail|text|dm|reply|cover letter|to send|to copy|copy (?:this|it)|paste)\b[^\n]*:\s*$/i;
+const DRAFT_HEAD = /^\s*(?:here(?:'s| is) (?:the|your|a) (?:draft|message|note|email)[^:\n]*|draft)\s*:\s*$/i;
+const CODE_LINE = /^(?:\$ |[.~]?\/\S+$|[\w.-]+\/[\w./-]+$|(?:deno|npm|node|git|bash|python3?|curl|psql|gh|cd|ls)\b)|[;{}=()<>]|^\s*(?:const|let|import|export|function|select|insert|update)\b/i;
+const isCode = (body: string[]) => body.length > 0 && body.every((l) => !l.trim() || CODE_LINE.test(l.trim()) || new RegExp(`^<?${URL_RE.source}>?$`, "i").test(l.trim()) || new RegExp(`^${EMAIL_RE.source}$`).test(l.trim()));
 export function splitCopyable(reply: string): { prose: string; blocks: string[] } {
   const blocks: string[] = [], prose: string[] = [];
   const lines = String(reply ?? "").split("\n");
   for (let i = 0; i < lines.length; i++) {
+    if (DRAFT_HEAD.test(lines[i])) { prose.push(lines[i]); blocks.push(lines.slice(i + 1).join("\n")); break; }
     if (/^\s*```/.test(lines[i])) {
       const start = i;
       i++;
       while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) i++;
-      blocks.push(lines.slice(start, i + 1).join("\n"));
+      const body = lines.slice(start + 1, Math.min(i, lines.length));
+      const intro = [...prose].reverse().find((l) => l.trim()) ?? "";
+      if (INTRO.test(intro) || isCode(body)) blocks.push(lines.slice(start, i + 1).join("\n"));
+      else prose.push(...body);
       continue;
     }
     const t = lines[i].trim();
@@ -89,9 +102,14 @@ export const FIRST_WORDS = 25, LATER_WORDS = 20, CLOSE_WORDS = 12;
 export type SId = "S-2" | "S-3" | "S-4" | "S-5" | "S-6" | "S-7" | "S-8";
 export interface SFailure { id: SId; why: string }
 export const wordsOf = (prose: string) => (prose.match(/[A-Za-z0-9][\w'’./:-]*/g) ?? []).length;
-// A question: a sentence ending in "?" (outside copyable blocks; a quoted reply the person may send is not a question).
-export const questionsOf = (prose: string) => (prose.replace(/“[^”]*”|"[^"]*"/g, "").match(/[^.!?\n]+\?/g) ?? []).length;
-const MENU = /\b(?:reply|say|text)\s+"[^"]+"[^.\n]*\bor\b|\bor\s+"[^"]+"|\blet me know\b|\b(?:you can also|other options|either)\b/i;
+// A question: a sentence ending in "?" (outside copyable blocks; a quoted reply the person may send is not a question), plus
+// each further question joined into it ("Do you want Ramp, and should I also send Sam a note?" is 2).
+const JOINED_Q = /[,;]\s*(?:and|or|also|plus)?\s*(?:should|shall|do|does|did|can|could|would|will|is|are|want|may)\s+(?:i|you|we|it|they|me)\b/gi;
+export const questionsOf = (prose: string) => (prose.replace(/“[^”]*”|"[^"]*"/g, "").match(/[^.!?\n]+\?/g) ?? [])
+  .reduce((n, q) => n + 1 + (q.match(JOINED_Q) ?? []).length, 0);
+// A menu: options offered to pick from, stated or asked ("Next I can apply to Ramp or Figma or stop.", "Want me to do Ramp
+// next, or should I stop here?"), quoted replies to choose between, or "let me know".
+const MENU = /\b(?:reply|say|text)\s+"[^"]+"[^.\n]*\bor\b|\bor\s+"[^"]+"|\blet me know\b|\b(?:you can also|other options|either)\b|\b(?:i can|i could|want me to|should i|shall i|do you want me to)\b[^.!?\n]*\bor\b|\bor (?:should i |shall i )?(?:stop|not|skip|wait)\b/i;
 const PREAMBLE = /^(?:sure|okay|ok|got it|great|absolutely|of course|happy to)\b[,!. ]|^(?:you(?:'re| are) asking|you want(?:ed)? me to)\b|\bI would\b/i;
 const ON_IT = /^(?:ok(?:ay)?[,!.]?\s*)?on it\b|\bworking on (?:that|it) now\b|\bgive me a (?:sec|moment|minute)\b|\bone moment\b/i;
 const NEXT = /\b(?:next|then|after that|ask "|say "|reply ")\b/gi;
@@ -106,10 +124,11 @@ export function simplicityOf(reply: string, o: { first: boolean; onRecord?: bool
   const cap = o.first ? FIRST_WORDS : LATER_WORDS;
   if (words > cap) out.push({ id: "S-3", why: `${words} words (cap ${cap})` });
   if (PREAMBLE.test(prose)) out.push({ id: "S-3", why: `preamble: "${PREAMBLE.exec(prose)![0].trim()}"` });
+  // A menu fails S-4 wherever it is: it is the close the owner ruled out, asked or stated.
+  if (MENU.test(prose)) out.push({ id: "S-4", why: `menu or "let me know": "${MENU.exec(prose)![0]}"` });
   if (isClose(prose)) {
     const lines = prose.split("\n").filter((l) => l.trim()).length;
     if (lines > 1 || words > CLOSE_WORDS) out.push({ id: "S-4", why: `close is ${lines} line(s), ${words} words (cap 1 line, ${CLOSE_WORDS})` });
-    if (MENU.test(prose)) out.push({ id: "S-4", why: `menu or "let me know": "${MENU.exec(prose)![0]}"` });
     const steps = (prose.match(NEXT) ?? []).length;
     if (steps > 1) out.push({ id: "S-5", why: `${steps} next steps after done` });
   }

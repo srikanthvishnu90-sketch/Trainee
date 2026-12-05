@@ -29,7 +29,8 @@ if [ -z "${SKIP_RUN:-}" ]; then
   grep -E "^MA[0-9]+ |mean" "$T/ma.log" | sed 's/^/  /' || true
 fi
 mkdir -p evals/baselines
-# The $0 feel check over the mass-apply replies (length, points, the "Yes to what" family gate; the rest reported).
+# The $0 feel check over the mass-apply replies: the owner's S-caps, gated in the regression direction (no reply or
+# scenario gains words or questions; a new reply is held to its S-cap); the earlier length/points checks are reported.
 deno run -A scripts/evals/feel.ts "$MA" "$T/feel.json"
 python3 scripts/evals/score.py collect "$MA" "$SLOP" "$T/scores.json" "$T/feel.json"
 # History is recorded only when asked (RECORD=1, as CI does) or when the baseline moves, so a local run leaves no diff.

@@ -70,16 +70,24 @@ test('regression scorer: a drop in any metric fails, equal passes, a rise is rep
   assert.equal(up.status, 0); assert.match(up.stdout, /improved: ma_mean/);
 });
 
-test('regression scorer: a reply that gains words or questions, or a new S-cap failure, fails', () => {
+test('regression scorer (feel): per reply by scenario and intent, per scenario totals, new replies capped', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-'));
-  const base = { ma_mean: 9, ma_scores: { MA01: 9 }, feel_s_failing: 5, feel_over: 0, feel_replies_wq: { 'MA01#0': [20, 1] } };
+  const K = 'MA01|career_apply_queue|0', K2 = 'MA01|career_apply_card_answer|0';
+  const base = { ma_mean: 9, ma_scores: { MA01: 9 }, feel_s_failing: 5, feel_over: 0,
+    feel_reply_wq: { [K]: [20, 1], [K2]: [10, 0] }, feel_scenario_wq: { MA01: [30, 1] } };
   const w = (n, o) => { const p = path.join(tmp, n); fs.writeFileSync(p, JSON.stringify(o)); return p; };
   const cmp = (cur) => spawnSync('python3', [path.join(root, 'scripts/evals/score.py'), 'compare', w('c.json', cur), w('b.json', base)], { encoding: 'utf8' });
-  assert.equal(cmp(base).status, 0);
-  assert.equal(cmp({ ...base, feel_replies_wq: { 'MA01#0': [12, 0] } }).status, 0, 'shorter is fine');
-  assert.equal(cmp({ ...base, feel_replies_wq: { 'MA01#0': [21, 1] } }).status, 1, 'a reply with more words must fail');
-  assert.equal(cmp({ ...base, feel_replies_wq: { 'MA01#0': [20, 2] } }).status, 1, 'a reply with more questions must fail');
-  assert.equal(cmp({ ...base, feel_replies_wq: {} }).status, 1, 'a missing reply must fail');
-  assert.equal(cmp({ ...base, feel_s_failing: 6 }).status, 1, 'a new S-cap failure must fail');
-  assert.equal(cmp({ ...base, feel_over: 1 }).status, 1, 'a new reply over the cap must fail');
+  const cur = (r, sc = { MA01: [30, 1] }, caps = {}) => ({ ...base, feel_reply_wq: r, feel_scenario_wq: sc, feel_reply_cap: caps });
+  assert.equal(cmp(cur({ [K]: [20, 1], [K2]: [10, 0] })).status, 0);
+  assert.equal(cmp(cur({ [K]: [12, 0], [K2]: [10, 0] }, { MA01: [22, 0] })).status, 0, 'shorter is fine');
+  assert.equal(cmp(cur({ [K]: [21, 1], [K2]: [9, 0] })).status, 1, 'a longer reply fails even when the total holds (no trade-off)');
+  assert.equal(cmp(cur({ [K]: [20, 2], [K2]: [10, 0] }, { MA01: [30, 2] })).status, 1, 'a reply with more questions fails');
+  assert.equal(cmp(cur({ [K]: [20, 1], [K2]: [10, 0] }, { MA01: [31, 1] })).status, 1, 'a scenario total that rises fails');
+  assert.equal(cmp(cur({ [K]: [20, 1], [K2]: [10, 0] }, {})).status, 1, 'a scenario missing from the run fails');
+  const K3 = 'MA01|agent|0';
+  assert.equal(cmp(cur({ [K]: [10, 1], [K2]: [5, 0], [K3]: [15, 0] }, { MA01: [30, 1] }, { [K3]: 20 })).status, 0, 'a new reply within its S-cap passes');
+  assert.equal(cmp(cur({ [K]: [5, 1], [K2]: [0, 0], [K3]: [21, 0] }, { MA01: [26, 1] }, { [K3]: 20 })).status, 1, 'a new reply over its S-cap fails');
+  assert.equal(cmp(cur({ [K]: [5, 0], [K2]: [0, 0], [K3]: [10, 2] }, { MA01: [15, 2] }, { [K3]: 20 })).status, 1, 'a new reply with two questions fails');
+  assert.equal(cmp({ ...base, feel_s_failing: 6, feel_reply_wq: base.feel_reply_wq, feel_scenario_wq: base.feel_scenario_wq }).status, 1, 'a new S-cap failure fails');
+  assert.equal(cmp({ ...base, feel_over: 1 }).status, 1, 'a new reply over 400 characters fails');
 });

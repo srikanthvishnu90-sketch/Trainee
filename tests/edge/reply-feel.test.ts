@@ -100,3 +100,31 @@ Deno.test("simplicity score: two questions or a close with a menu score 0; other
   const ok = scenarioSimplicity(["Queued 3; preparing them now.", "3 approved. Nothing sent yet."]);
   assert.deepEqual([ok.score, ok.turns, ok.questions, ok.firstWords, ok.closeWords], [10, 2, 0, 5, 5]);
 });
+
+// Review of #966 (2026-12-05): the gate could be evaded. Each case below failed to fail before the fix.
+Deno.test("review 1: a fenced block is copyable only for a draft or message to send, a link, an email or code/a path", () => {
+  const long = Array.from({ length: 40 }, (_, i) => `word${i}`).join(" ");
+  assert.equal(splitCopyable("Done.\n```\n" + long + "\n```").blocks.length, 0, "plain prose in a fence is prose");
+  assert.ok(sids("Done.\n```\n" + long + "\n```").includes("S-3"));
+  assert.equal(splitCopyable("Here's the message to send Dana:\n```\n" + long + "\n```").blocks.length, 1);
+  assert.equal(splitCopyable("Run this:\n```\ndeno test -A tests/edge/reply-feel.test.ts\n```").blocks.length, 1);
+  assert.equal(splitCopyable("Saved to:\n```\n/home/me/resume.pdf\n```").blocks.length, 1);
+  assert.equal(splitCopyable("```\nhttps://example.test/a\n```").blocks.length, 1);
+});
+Deno.test("review 3: a menu in a close fails S-4, stated or asked", () => {
+  assert.ok(sids("Done. Next I can apply to Ramp or Figma or stop.").includes("S-4"));
+  assert.ok(sids("Want me to do Ramp next, or should I stop here?").includes("S-4"));
+  assert.equal(scenarioSimplicity(["Done. Next I can apply to Ramp or Figma or stop."]).score, 0);
+});
+Deno.test("review 4: two questions in one sentence count 2", () => {
+  assert.equal(questionsOf("Do you want Ramp, and should I also send Sam a note?"), 2);
+  assert.ok(sids("Do you want Ramp, and should I also send Sam a note?").includes("S-2"));
+  assert.equal(questionsOf("Send all 5?"), 1);
+});
+Deno.test("review 5: a draft introduced as one is not counted against S-2; a rhetorical question still is", () => {
+  const d = "Here is the draft:\nHi Sam, are you free Tuesday? Would 3pm work?\nThanks, Jordan";
+  assert.equal(questionsOf(splitCopyable(d).prose), 0);
+  assert.ok(!sids(d).includes("S-2"));
+  assert.equal(questionsOf(splitCopyable("Draft:\nCan we talk? Is Friday ok?").prose), 0);
+  assert.ok(sids("Why wait? Why not now? Draft:\nHi Sam.").includes("S-2"));
+});

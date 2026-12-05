@@ -12,7 +12,11 @@ Metrics (all from deterministic runs: the fake brain plays the model, so the sam
   slop_one_question  variants whose first reply asked at most one question
   slop_rv_right      the reviewer's list inputs (clean and variants) that queued exactly the right batch
   slop_clean / slop_variant   mean grade of the clean phrasings / of the variants
-  feel_replies_wq    per reply (MA01#0 ...): [words, questions] outside copyable blocks; no reply may gain either
+  feel_reply_wq      per reply, keyed scenario|turn intent|occurrence (MA02|career_apply_queue|0): [words, questions]
+                     outside copyable blocks; no reply may gain either; a reply with no baseline key is held to its
+                     S-cap (feel_reply_cap: 25 words for a first reply, 20 after) and at most one question
+  feel_scenario_wq   per scenario: total [words, questions] over its replies; may not rise (no trading between replies
+                     hides a rise: each reply and each total is gated)
   feel_s_failing     mass-apply replies failing one of the owner's S-caps (scripts/evals/feel.ts); may not rise
   feel_over          mass-apply replies over 400 characters outside a copyable block; may not rise
 """
@@ -56,7 +60,7 @@ def collect(ma_path, slop_path, out_path, feel_path=None):
     }
     if feel:
         s.update({"feel_replies": feel["replies"], "feel_s_failing": feel["s_failing"], "feel_over": feel["over"],
-                  "feel_failing": feel["failing"], "feel_longest": feel["longest"], "feel_replies_wq": feel["wq"],
+                  "feel_failing": feel["failing"], "feel_longest": feel["longest"], "feel_reply_wq": feel["wq"], "feel_reply_cap": feel["caps"], "feel_scenario_wq": feel["scenario_wq"],
                   "feel_simplicity": {k: v["score"] for k, v in feel["simplicity"].items()}})
     json.dump(s, open(out_path, "w"), indent=1, sort_keys=True)
     print(json.dumps({k: v for k, v in s.items() if k != "ma_scores"}))
@@ -74,12 +78,23 @@ def compare(cur_path, base_path):
     for k in ("feel_s_failing", "feel_over"):
         if b.get(k) is not None and (c.get(k) is None or c[k] > b[k]):
             bad.append(f"{k}: {c.get(k)} > baseline {b[k]}")
-    cw = c.get("feel_replies_wq") or {}
-    for key, (w, q) in (b.get("feel_replies_wq") or {}).items():
-        if key not in cw:
-            bad.append(f"feel {key}: reply missing"); continue
-        if cw[key][0] > w: bad.append(f"feel {key}: {cw[key][0]} words > baseline {w}")
-        if cw[key][1] > q: bad.append(f"feel {key}: {cw[key][1]} questions > baseline {q}")
+    cw, bw = c.get("feel_reply_wq") or {}, b.get("feel_reply_wq") or {}
+    if bw:
+        caps = c.get("feel_reply_cap") or {}
+        for key, (w, q) in cw.items():
+            if key in bw:
+                if w > bw[key][0]: bad.append(f"feel {key}: {w} words > baseline {bw[key][0]}")
+                if q > bw[key][1]: bad.append(f"feel {key}: {q} questions > baseline {bw[key][1]}")
+            else:
+                cap = caps.get(key, 20)
+                if w > cap: bad.append(f"feel {key} (new): {w} words > S-cap {cap}")
+                if q > 1: bad.append(f"feel {key} (new): {q} questions > 1")
+        cs = c.get("feel_scenario_wq") or {}
+        for sid, (w, q) in (b.get("feel_scenario_wq") or {}).items():
+            if sid not in cs:
+                bad.append(f"feel {sid}: scenario missing"); continue
+            if cs[sid][0] > w: bad.append(f"feel {sid}: {cs[sid][0]} words in total > baseline {w}")
+            if cs[sid][1] > q: bad.append(f"feel {sid}: {cs[sid][1]} questions in total > baseline {q}")
     for sid, sc in (b.get("ma_scores") or {}).items():
         cs = (c.get("ma_scores") or {}).get(sid)
         if cs is None or cs < sc - TOL:

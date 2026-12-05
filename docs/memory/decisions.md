@@ -45,3 +45,10 @@ DECISIONS rows when those PRs land.
 - **D-107 and D-110 are missing from trunk's DECISIONS.md.** They were written on unmerged branches (#902 one digest
   per batch; #901 restate and act). Some D-110 parts merged through #918/#919/#920 without the row.
 - **D-111 sits between D-106 and D-108** in the table (it was merged before D-107 to D-110 were recorded).
+- **Open roles, live and complete (owner, 2026-12-05; WO-134).** For "I'm looking for a consulting internship for 2027",
+  Trainee asks only what changes the result set (often nothing), finds every matching opening, and calls one open only
+  after re-checking it on its live board in that turn. A posting missing from its board is never shown as open.
+- **Feel bar (owner, 2026-12-04, from Noah Shinn's interview).** Key info first; 2-3 scannable points; anything copyable
+  in its own message; short and human; do it end to end and say when done; trust over capability.
+- **Stale postings (owner, 2026-12-04).** Postings unseen 14+ days are marked inactive, not deleted or "closed". Delete
+  only after 30 days closed and unreferenced.

@@ -61,3 +61,34 @@ Deno.test("router templates: the owner's long replies are under the cap now", as
   for (const old of ["What application forms usually ask for.\"", "Your resume is on record — as drafts", "Recorded — your career goal is on your record now", "that one requirement by itself decides this posting", "Whether a SPECIFIC posting accepts it is graded"]) assert(!src.includes(old), old);
   assert(splitCopyable("What application forms usually ask for: contact details, resume, work authorization and sponsorship, education, and links.\nSome add a why-this-company question; demographic questions are voluntary.\nI show you every answer before anything is sent, and ask what your record can't answer.\nName a role and I'll prepare a real one.").prose.length <= FEEL_CAP);
 });
+
+Deno.test("R1: the first line is one line, the result, with no paragraph break after it", () => {
+  const long = "Done: your account is paused, and I read the pause back. While it is on, nothing new starts, and these refuse to send: new applications, outreach emails, follow-ups and reminders.\n\nIt stays on until you text \"resume career work\".";
+  const r = finishReply(long, "remind me to call mom");
+  const [first, second] = r.reply.split("\n");
+  assertEquals(first, "Done: your account is paused, and I read the pause back.");
+  assert(second.trim().length > 0, "no blank paragraph after the first line");
+  assert(r.reply.includes("resume career work"), "nothing dropped");
+});
+
+Deno.test("R9 (a): 'Nothing was invented' is said at most once across turns", async () => {
+  const { dropSaidBlockers } = await import("../../supabase/functions/_shared/reply_feel.ts");
+  const reply = "Nothing was invented to fill the list.\nHere is your getting-started File page.";
+  let said: string[] = [], count = 0;
+  for (let i = 0; i < 3; i++) {
+    const b = dropSaidBlockers(reply, said); said = [...said, ...b.newly];
+    if (/Nothing was invented/.test(b.reply)) count++;
+    assert(/getting-started File page/.test(b.reply));
+  }
+  assert(count <= 1, `said ${count} times`);
+  // and on a no-action turn the finaliser drops it outright
+  assert(!/Nothing was invented/.test(finishReply(reply, "Show me a File page for getting started with job applications").reply));
+});
+
+Deno.test("R9: the budget line is never repeated on a later turn, and a reply is never emptied", async () => {
+  const { dropSaidBlockers } = await import("../../supabase/functions/_shared/reply_feel.ts");
+  const first = dropSaidBlockers(`Saved.\n${BUDGET_AFTER_REPLY}`, []);
+  assert(first.reply.includes(BUDGET_AFTER_REPLY));
+  assertEquals(dropSaidBlockers(`Saved.\n${BUDGET_AFTER_REPLY}`, first.newly).reply, "Saved.");
+  assertEquals(dropSaidBlockers(BUDGET_AFTER_REPLY, first.newly).reply, BUDGET_AFTER_REPLY);
+});

@@ -222,6 +222,7 @@ export function finishReply(reply: string, said?: string): Finished {
   let text = outboundTurn(raw, said) ? raw : dropNarration(raw);
   text = dropRepeats(text);
   if (!text) text = raw;
+  text = firstLineAlone(text);
   const { prose, blocks } = splitCopyable(text);
   if (!blocks.length || text.length <= FEEL_CAP) return { reply: text, parts: null };
   return { reply: text, parts: [prose, ...blocks].filter((p) => p.trim()) };
@@ -231,4 +232,38 @@ export function finishReply(reply: string, said?: string): Finished {
 export function spendNoteOnce(note: string | null, lastDay: string | null | undefined, today: string): string | null {
   if (!note) return null;
   return lastDay === today ? null : note;
+}
+
+// R1 (owner, 2026-12-05): the first line answers what was asked, in one line, with no paragraph break after it. A long
+// first line of several sentences is split after its first sentence; nothing is dropped.
+export function firstLineAlone(reply: string): string {
+  const lines = String(reply ?? "").split("\n");
+  if (!lines.length || /^\s*```/.test(lines[0])) return reply;
+  const head = lines[0];
+  const m = head.length > 160 ? /^(.{20,}?[.!?])\s+(\S.*)$/.exec(head) : null;
+  const top = m ? [m[1], m[2]] : [head];
+  let rest = lines.slice(1);
+  while (rest.length && !rest[0].trim()) rest = rest.slice(1);
+  return [...top, ...rest].join("\n");
+}
+
+// R9 (owner, 2026-12-05): a blocker (the AI budget, a pause, "Nothing was invented to fill the list") is said once, in one
+// line, and never repeated on later turns. said: the blocker keys already said in this thread; returns the reply without
+// them and the keys said now. A reply that is only a repeated blocker keeps it (never an empty reply).
+const BLOCKERS: RegExp[] = [
+  /^Trainee(?:'s| has used up its) AI[^\n]*$/, /^I didn't use the AI for this reply[^\n]*$/,
+  /^Nothing was invented to fill the list\.?/, /^Your account is (?:still )?paused[^.\n]*\./,
+];
+export const blockerKey = (line: string) => norm(line).slice(0, 80);
+export function dropSaidBlockers(reply: string, said: readonly string[]): { reply: string; newly: string[] } {
+  const seen = new Set(said), newly: string[] = [];
+  const kept = String(reply ?? "").split("\n").filter((l) => {
+    const t = l.trim();
+    if (!BLOCKERS.some((re) => re.test(t))) return true;
+    const k = blockerKey(t);
+    if (seen.has(k)) return false;
+    seen.add(k); newly.push(k);
+    return true;
+  }).join("\n").trim();
+  return { reply: kept || String(reply ?? ""), newly };
 }

@@ -48,7 +48,7 @@ import { readApplyFlow } from "../_shared/posting_requirements.ts"; // D-062
 import { careerModelConfig } from "./release_model.ts";
 // LAUNCH READINESS (2026-10-26): the per-turn model wrapper (no per-person cap since D-046), the per-person turn order, the pool read only when used.
 import { spendCap } from "../_shared/career_spend_cap.ts";
-import { finishReply, spendNoteOnce } from "../_shared/reply_feel.ts";
+import { dropSaidBlockers, finishReply, spendNoteOnce } from "../_shared/reply_feel.ts";
 import { enterTurnGate, type TurnGate } from "../_shared/career_turn_gate.ts";
 import { CONFLICT_CODES, CONFLICT_REPLY, countSend, newTurnEffects, refusedSaveReply, trackTurnEffects } from "../_shared/career_save_replies.ts";
 import { poolNeeded } from "./career_pool_need.ts";
@@ -2149,9 +2149,13 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
       // said twice, and over the length cap the copyable blocks are their own messages. The budget line is its own short
       // message, once a day.
       {
-        const fin = out.parts ? null : finishReply(out.reply, typedMessage);
-        if (fin) out = { ...out, reply: fin.reply, ...(fin.parts ? { parts: fin.parts } : {}) };
         const thread = (ctx as any).trackStore?._careerThread;
+        if (!out.parts) {
+          const b = dropSaidBlockers(out.reply, Array.isArray(thread?.saidBlockers) ? thread.saidBlockers : []);
+          if (thread && b.newly.length) thread.saidBlockers = [...(thread.saidBlockers ?? []), ...b.newly].slice(-20);
+          const fin = finishReply(b.reply, typedMessage);
+          out = { ...out, reply: fin.reply, ...(fin.parts ? { parts: fin.parts } : {}) };
+        }
         const today = new Date().toISOString().slice(0, 10);
         const note = spendNoteOnce(spendNote, thread?.spendNoteDay, today);
         if (note) {

@@ -114,7 +114,8 @@ grant execute on function public.career_postings_mark_inactive(integer, timestam
 -- a reason, and probes each kind with a row that must survive the purge.
 --   id           a text column holding the posting's job_id
 --   ids          a text[] column holding job_ids
---   kv_job       career_watch_kv.value -> 'job' ->> 'job_id' (tg:job:<ref>, tg:saved:<ref>; any key, to be safe)
+--   kv_job       a job_id at any depth of career_watch_kv.value, any key (tg:job:/tg:saved: value.job.job_id; the email
+--                apply card, career:email-card, value.payload.job_id; re-review of #961)
 --   outbox_key   career_outbox.key = 'alert:' || job_id
 --   outbox_url   a posting URL on its own line in career_outbox.text (a report's links, channel_store.ts freshText)
 --   url          a text column holding the posting's URL
@@ -133,7 +134,7 @@ returns table (tbl text, col text, kind text, reason text) language sql immutabl
     ('career_material_versions', 'role_job_id', 'id', 'materials made for the role'),
     ('career_apply_prepare_requests', 'job_ids', 'ids', 'a preparation request'),
     ('career_apply_questions', 'job_ids', 'ids', 'a question asked for these postings'),
-    ('career_watch_kv', 'value', 'kv_job', 'a job shown or saved in chat (tg:job:, tg:saved:)'),
+    ('career_watch_kv', 'value', 'kv_job', 'a job shown or saved in chat (tg:job:, tg:saved:), the email apply card'),
     ('career_outbox', 'key', 'outbox_key', 'a queued or sent job alert (alert:<job_id>)'),
     ('career_outbox', 'text', 'outbox_url', 'a report listing the posting''s link'),
     ('extension_submission_reports', 'posting_url', 'url', 'an extension report for the posting'),
@@ -147,7 +148,8 @@ returns table (tbl text, col text, kind text, reason text) language sql immutabl
     ('career_apply_prepare_attempts', 'engine_job_id', 'excluded', 'the preparation engine''s own job id'),
     ('career_apply_erased', 'posting_hash', 'excluded', 'a one-way hash kept after an erase'),
     ('career_kb_postings', 'posting_key', 'excluded', 'the knowledge-base corpus, its own table'),
-    ('career_reminder_outbox', 'payload', 'excluded', 'chat reminders: no posting in them')
+    ('career_reminder_outbox', 'payload', 'excluded', 'chat reminders: no posting in them'),
+    ('career_message_approval_private.bound_approvals', 'job_id', 'excluded', 'test-only approval binding, expires in 24 hours')
 $$;
 revoke all on function public.career_postings_references() from public, anon, authenticated;
 grant execute on function public.career_postings_references() to service_role;
@@ -161,7 +163,8 @@ begin
     refs := refs || case r.kind
       when 'id' then format(' and not exists (select 1 from public.%I x where x.%I = p.job_id)', r.tbl, r.col)
       when 'ids' then format(' and not exists (select 1 from public.%I x where p.job_id = any(x.%I))', r.tbl, r.col)
-      when 'kv_job' then format(' and not exists (select 1 from public.%I x where x.%I -> ''job'' ->> ''job_id'' = p.job_id)', r.tbl, r.col)
+      -- a job_id at any depth (value.job.job_id, the email card's value.payload.job_id, and any later shape)
+      when 'kv_job' then format(' and not exists (select 1 from public.%I x where jsonb_path_exists(x.%I, ''strict $.**.job_id ? (@ == $id)'', jsonb_build_object(''id'', p.job_id)))', r.tbl, r.col)
       when 'outbox_key' then format(' and not exists (select 1 from public.%I x where x.%I = ''alert:'' || p.job_id)', r.tbl, r.col)
       when 'outbox_url' then ' and not exists (select 1 from linked l where l.u = p.url)'
       when 'url' then format(' and not exists (select 1 from public.%I x where x.%I = p.url)', r.tbl, r.col)

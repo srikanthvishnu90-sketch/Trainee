@@ -114,10 +114,12 @@ async function livePool(providers: string[], maxBoards: number, conc: number) {
   return { pool, stats: { boards: boards.length, read, failed, errors } as ReadStats, note: `live read of ${boards.length} board(s) (${providers.join(",") || "all providers"})` };
 }
 
-export function report(c: ReturnType<typeof coverage>, gaps: ReturnType<typeof firmGaps>, source: string, stats?: ReadStats): string {
-  const fmt = (n: number) => n.toLocaleString("en-US");
-  const rate = stats && stats.boards ? stats.failed / stats.boards : 0, lower = !!stats && stats.failed > 0, claim = rate <= GAP_FAIL_MAX;
-  const LB = lower ? " (LOWER BOUND)" : "";
+export function report(c: ReturnType<typeof coverage>, gaps: ReturnType<typeof firmGaps>, source: string, stats?: ReadStats, o: { sample?: boolean } = {}): string {
+  const fmt = (n: number) => n.toLocaleString("en-US"), LB = stats && stats.failed > 0 ? " (LOWER BOUND)" : "";
+  // no gap is claimed from a live read that read nothing (a --providers typo, --max-boards 0) or failed too often
+  const rate = stats && stats.boards ? stats.failed / stats.boards : 0, lower = !!stats && stats.failed > 0, none = !!stats && stats.read === 0, claim = !none && rate <= GAP_FAIL_MAX;
+  // the committed sample is a few hundred postings: a family or cell it lacks is not a gap in the pool
+  const G = o.sample ? "## Sample-only absences (not gaps: the sample is not the pool; pass --pool or --live)" : "## Gaps" + LB;
   const read = stats ? [`Boards: ${fmt(stats.boards)} tried, ${fmt(stats.read)} read, ${fmt(stats.failed)} failed: ${(rate * 100).toFixed(1)}% of boards failed.`,
     ...(stats.failed ? [`Top error classes: ${Object.entries(stats.errors).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, n]) => `${k}: ${n}`).join(", ")}.`] : []),
     ...(lower ? ["**Every count and gap below is a LOWER BOUND**: postings on the boards that failed are not counted."] : []), ""] : [];
@@ -128,11 +130,11 @@ export function report(c: ReturnType<typeof coverage>, gaps: ReturnType<typeof f
     `| Other (no family) | ${fmt(c.rows.filter((r) => r.family === "Other").reduce((a, r) => a + r.postings, 0))} |`, "",
     "## Family x program x season" + LB, "", "| Family | Program | Season | Postings | Companies | Boards |", "|---|---|---|---|---|---|",
     ...c.rows.map((r) => `| ${r.family} | ${r.program} | ${r.season} | ${fmt(r.postings)} | ${r.companies} | ${r.boards} |`), "",
-    ...(claim ? [] : ["## Gaps", "", `**Gaps not claimed**: ${(rate * 100).toFixed(1)}% of boards failed, above the ${GAP_FAIL_MAX * 100}% limit. A gap here could be a board that was not read.`, ""]),
-    ...(!claim ? [] : ["## Gaps" + LB, "", `- Families with no open posting: ${c.noSource.join(", ") || "none"}.`,
+    ...(claim ? [] : ["## Gaps", "", none ? "**Gaps not claimed**: 0 boards were read, so nothing here says what the pool lacks." : `**Gaps not claimed**: ${(rate * 100).toFixed(1)}% of boards failed, above the ${GAP_FAIL_MAX * 100}% limit. A gap here could be a board that was not read.`, ""]),
+    ...(!claim ? [] : [G, "", `- Families with no open posting: ${c.noSource.join(", ") || "none"}.`,
     `- Student cells with nothing (family x internship/co-op/new grad x summer 2027 or 2027), ${c.emptyCells.length} of ${FAMILIES.length * 6}:`,
     ...FAMILIES.map((f) => { const e = c.emptyCells.filter((x) => x.family === f.id); return e.length ? `  - ${f.id}: ${e.map((x) => `${PROGRAMS.find((p) => p.id === x.program)?.id} ${x.season}`).join(", ")}` : ""; }).filter(Boolean),
-    `- Named firms (firm-sets.json) with no live board, ${gaps.length}:`,
+    ...(o.sample ? ["", "## Gaps (from the board directory, not the sample)", ""] : []), `- Named firms (firm-sets.json) with no live board, ${gaps.length}:`,
     ...Object.entries(gaps.reduce((a: Record<string, string[]>, g) => { (a[g.set] ??= []).push(`${g.firm}${g.why !== "no board in the directory" ? ` (${g.why})` : ""}`); return a; }, {})).map(([s, f]) => `  - ${s}: ${f.join(", ")}`), ""])];
   return L.join("\n");
 }
@@ -154,7 +156,7 @@ if (import.meta.main) {
     pool = cand.rows_data.map((r: any) => r.posting);
     source = `the committed sample evals/career/alert-labels/candidates.json (${cand.rows_data.length} postings drawn from ${cand.postings_seen} seen on ${cand.boards_read} boards, ${cand.collected_at}); pass --pool or --live for the whole pool`;
   }
-  const c = coverage(pool), g = firmGaps(dir, sets), md = report(c, g, source, stats);
+  const c = coverage(pool), g = firmGaps(dir, sets), md = report(c, g, source, stats, { sample: !stats && !opt("--pool") });
   if (opt("--out")) await Deno.writeTextFile(opt("--out"), md); else console.log(md);
   if (opt("--json")) await Deno.writeTextFile(opt("--json"), JSON.stringify({ source, read: stats ?? null, lower_bound: !!stats?.failed, ...c, firm_gaps: g }, null, 1));
   console.error(`coverage: ${c.open} open postings, ${c.rows.length} family x program x season cells, ${c.noSource.length} families with no source, ${c.emptyCells.length} empty student cells, ${g.length} named firms with no live board`);

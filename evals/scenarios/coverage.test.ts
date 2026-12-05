@@ -36,3 +36,17 @@ Deno.test("above a 10% failure rate no gap is claimed", () => {
 Deno.test("no failures: no lower-bound mark", () => {
   assert(!report(coverage(pool), firmGaps(dir, sets), "test", stats(1, 0)).includes("LOWER BOUND"));
 });
+
+Deno.test("a live read of 0 boards (a --providers typo, --max-boards 0) claims no gap", () => {
+  const md = report(coverage([]), [], "live read of 0 board(s)", { boards: 0, read: 0, failed: 0, errors: {} });
+  assert(md.includes("Gaps not claimed") && md.includes("0 boards were read"), md);
+  assert(!md.includes("Families with no open posting") && !md.includes("Student cells with nothing"), md);
+});
+
+Deno.test("absences in the committed sample are marked sample-only, not gaps; a full pool still claims gaps", () => {
+  const sample = report(coverage(pool), firmGaps(dir, sets), "the committed sample", undefined, { sample: true });
+  assert(sample.includes("Sample-only") && sample.includes("not gaps"), sample);
+  assert(!/## Gaps[^\n]*\n\n- Families with no open posting/.test(sample), sample);
+  const full = report(coverage(pool), firmGaps(dir, sets), "pool export", undefined);
+  assert(full.includes("## Gaps") && full.includes("Families with no open posting") && !full.includes("Sample-only"), full);
+});

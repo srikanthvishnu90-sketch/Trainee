@@ -40,7 +40,7 @@ jobs:
       - name: Generator hash and label rules
         run: deno run -A --no-check evals/scenarios/gen.ts --check
       - name: Grader unit tests
-        run: deno test -A --no-check evals/scenarios/grade.test.ts
+        run: deno test -A --no-check evals/scenarios/gen.test.ts evals/scenarios/grade.test.ts
       - name: Grade
         env:
           COUNT: ${{ github.event_name == 'pull_request' && '5000' || (inputs.count || '100000') }}

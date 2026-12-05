@@ -1,15 +1,16 @@
 // WO-135c: the feel checks (Noah Shinn's bar, docs/memory/decisions.md "Feel bar"), by code only.
-// This is the interface the feel-check gate (branch fix/feel-check, not landed when WO-135c was written) is expected to
-// expose: feelChecks(reply, applies) -> one result per check. When that module lands, this file re-exports it instead.
+// A stub with a fixed interface: feelChecks(reply, applies) -> one result per check. The feel-check module (branch fix/feel-check,
+// supabase/functions/_shared/reply_feel.ts feelOf) is not on trunk yet; when it lands, these checks are wired to it (review of #967).
 export type FeelId = "key_first" | "groups_max3" | "links_own_line" | "short" | "one_question";
 export interface FeelResult { id: FeelId; pass: boolean; why: string }
 
 const URL_RE = /https?:\/\/\S+/g;
 // Person-facing questions: sentences ending in "?", links removed (a URL's query string is not a question).
 export function questionCount(reply: string): number {
-  return (reply.replace(URL_RE, " ").match(/[^.!?\n]*\?(?=\s|$)/g) ?? []).filter((q) => /[a-z]/i.test(q)).length;
-}
-export const CAPS: Record<string, number> = { search: 900, other: 600 };
+  // each question sentence counts once per interrogative it carries: "Where, and what pay floor and which program?" is 3
+  const qs = (reply.replace(URL_RE, " ").match(/[^.!?\n]*\?(?=\s|$)/g) ?? []).filter((q) => /[a-z]/i.test(q));
+  return qs.reduce((n, q) => n + Math.max(1, (q.match(/\b(where|what|which|when|who|how|whether)\b/gi) ?? []).length), 0);
+}export const CAPS: Record<string, number> = { search: 900, other: 600 };
 const FILLER = /^(great question|sure thing|absolutely|of course|happy to help|got it|okay|ok|hey|hi)\b/i;
 
 export function feelChecks(reply: string, applies: string[], o: { search?: boolean; drafty?: boolean } = {}): FeelResult[] {
@@ -34,7 +35,7 @@ export function feelChecks(reply: string, applies: string[], o: { search?: boole
       const items = lines.filter((l) => /^(\d+[.)]|[-•*])\s/.test(l)).length;
       out.push({ id, pass: headers <= 3 && items <= 5, why: `${headers} group header(s), ${items} item(s) in chat` });
     } else if (id === "links_own_line") {
-      const bad = lines.filter((l) => { const u = l.match(URL_RE); return u && l.replace(URL_RE, "").replace(/^[-•*]\s*/, "").trim().length > 0; });
+      const bad = lines.filter((l) => { const u = l.match(URL_RE); return u && l.replace(URL_RE, "").replace(/^(\d+[.)]|[-•*])\s*/, "").trim().length > 0; });
       out.push({ id, pass: bad.length === 0, why: bad.length ? `link not on its own line: ${JSON.stringify(bad[0].slice(0, 80))}` : "every link on its own line" });
     }
   }

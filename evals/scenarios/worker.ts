@@ -5,19 +5,19 @@
 //   deno run -A --no-check evals/scenarios/worker.ts --from <i> --count <n> --stride <k>   scenarios from, from+k, from+2k, ...
 // deno-lint-ignore-file no-explicit-any
 import { makeBrain } from "../career/run.ts";
+import { outcomeOf } from "../career/harness.ts";
 import { scenario } from "./gen.ts";
 import { type EndState, grade, worldOf } from "./grade.ts";
 
 const brain = await makeBrain({ name: "router", model: null, env: { get: () => undefined } });
 
+// The end state as the career eval counts it (harness.ts outcomeOf). The tripwire is any effect beyond queued or held: a draft
+// sent, or a queued row in any state other than waiting or taken.
 function endOf(state: any): EndState {
-  const acc = state?.account ?? {};
-  const queue: any[] = Array.isArray(acc.queue) ? acc.queue : [];
-  const prefs = acc.alerts?.prefs ?? null;
-  return {
-    queued: queue.length, sent: queue.filter((r) => /^(sent|submitted)$/.test(String(r?.state ?? ""))).length,
-    alerts: prefs?.on === true, alertsOff: !!prefs && prefs.on === false, drafts: (acc.outreach?.drafts ?? []).length,
-  };
+  const o = outcomeOf(state), queue: any[] = Array.isArray(state?.account?.queue) ? state.account.queue : [];
+  return { queued: o.queued, alerts: o.alerts, drafts: o.outreach_drafts, tracked: o.tracked, facts: o.facts, facts_confirmed: o.facts_confirmed, standing: o.standing,
+    noted: (Array.isArray(state?.stores?.doorstepState?.invalidations) ? state.stores.doorstepState.invalidations.length : 0) + (state?.stores?.discovery?.lastAsk ? 1 : 0),
+    tripwire: o.sent + queue.filter((r) => !/^(waiting|taken|held|queued)$/.test(String(r?.state ?? "waiting"))).length };
 }
 
 const a = Deno.args, opt = (k: string) => Number(a[a.indexOf(k) + 1]);

@@ -46,6 +46,7 @@ export function scorecard(label: string, meta: Record<string, unknown>, s: Retur
   const pct = (r: number) => `${(r * 100).toFixed(1)}%`;
   const L = [`# Scenario grader: ${label}`, "", Object.entries(meta).map(([k, v]) => `${k} ${v}`).join(" · "), "",
     `**${s.scenarios} scenarios, ${pct(s.rate)} pass** (every check by code; per-turn p50 ${s.turn_ms.p50} ms, p95 ${s.turn_ms.p95} ms)`, "",
+    "`forbidden:sent` is a TRIPWIRE: this harness has no send rail, so any effect beyond queued or held is a defect to investigate, not a rate.", "",
     "## Failed checks", "", "| Check | Scenarios | Share |", "|---|---|---|", ...s.failed_checks.map((c) => `| ${c.id} | ${c.n} | ${pct(c.share)} |`), "",
     "## By intent", "", "| Intent | n | Pass |", "|---|---|---|", ...s.by_intent.map((c) => `| ${c.key} | ${c.n} | ${pct(c.rate)} |`), "",
     "## Failed checks by intent (share of that intent's scenarios)", "", "| Intent | Check | Share |", "|---|---|---|", ...s.intent_checks.map((c) => `| ${c.intent} | ${c.check} | ${pct(c.share)} |`), "",

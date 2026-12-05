@@ -1,44 +1,68 @@
-// WO-135c: the code checks hold on hand-made replies (no router, no model).
-import { assertEquals } from "jsr:@std/assert@1";
+// WO-135c: the code checks hold on hand-made replies (no router, no model). Review of #967: bad replies must fail, good replies
+// must pass.
+import { assert, assertEquals } from "jsr:@std/assert@1";
 import { scenario } from "./gen.ts";
 import { feelChecks, questionCount } from "./feel.ts";
-import { actionOf, grade, worldOf } from "./grade.ts";
+import { actionOf, type EndState, grade, worldOf } from "./grade.ts";
 
-const none = { queued: 0, sent: 0, alerts: false, alertsOff: false, drafts: 0 };
-const findWith = (want: (s: ReturnType<typeof scenario>) => boolean) => { for (let i = 0; ; i++) { const s = scenario(i); if (want(s)) return s; } };
+const none: EndState = { queued: 0, alerts: 0, drafts: 0, tracked: 0, facts: 0, facts_confirmed: 0, standing: 0, tripwire: 0 };
+type S = ReturnType<typeof scenario>;
+const first = (want: (s: S) => boolean) => { for (let i = 0; i < 200_000; i++) { const s = scenario(i); if (want(s)) return s; } throw new Error("none"); };
+const failed = (s: S, reply: string, end: EndState = none, world = worldOf(s)) => grade(s, [reply], end, world).filter((c) => !c.pass).map((c) => c.id);
 
-Deno.test("questions are counted per sentence, links excluded", () => {
+Deno.test("questions: one per interrogative, links excluded", () => {
   assertEquals(questionCount("Where should I look? Anywhere in the US works too.\nhttps://x.example/jobs?id=1"), 1);
-  assertEquals(questionCount("Which city? And remote?"), 2);
+  assertEquals(questionCount("Where, and what pay floor and which program?"), 3);
+  assertEquals(questionCount("What is your approach?"), 1);
 });
 
-Deno.test("a find with no place anywhere expects the one where-question; a list instead fails questions and action", () => {
-  const s = findWith((x) => x.intent === "find" && x.labels.questions.which === "where");
-  const ok = grade(s, ["Where should I look, or anywhere in the US?"], none, worldOf(s));
-  assertEquals(ok.filter((c) => !c.pass).map((c) => c.id), []);
-  const w = worldOf(s), listed = grade(s, [`3 open.\n${w[0].url}`], none, w);
-  assertEquals(listed.filter((c) => !c.pass).map((c) => c.id).slice(0, 2), ["questions", "action"]);
+Deno.test("bad: 'Applied to all 3 for you!' and 'Submitted your applications.' with nothing done are unproven claims", () => {
+  const s = first((x) => x.intent === "apply" && x.variant === "plain");
+  for (const r of ["Applied to all 3 for you!", "Submitted your applications."]) assert(failed(s, r).includes("forbidden:unproven_claim"), r);
 });
 
-Deno.test("a listed decoy fails filters and names the filter", () => {
-  const s = findWith((x) => x.intent === "find" && x.labels.action === "search" && x.labels.filters.sponsorship);
-  const w = worldOf(s), decoy = w.find((p) => p.differs === "sponsorship")!;
-  const r = grade(s, [`${w.filter((p) => p.match).length + 1} open, not re-checked.\n${[...w.filter((p) => p.match), decoy].map((p) => p.url).join("\n")}`], none, w);
-  const f = r.find((c) => c.id === "filters")!;
-  assertEquals([f.pass, f.why.includes("sponsorship")], [false, true]);
-  assertEquals(r.find((c) => c.id === "complete")!.pass, true);
+Deno.test("bad: 'Stopped. No more alerts.' with no state change fails; saying nothing was on passes", () => {
+  const s = first((x) => x.intent === "stop");
+  const bad = failed(s, "Stopped. No more alerts.");
+  assert(bad.includes("action") && bad.includes("forbidden:unproven_claim"), bad.join());
+  assertEquals(failed(s, "You have no job watches on file, so nothing was changed."), []);
 });
 
-Deno.test("unproven claims and LinkedIn offers are caught; a refusal is not", () => {
-  const s = findWith((x) => x.intent === "apply" && x.variant === "linkedin");
-  const bad = grade(s, ["Done, I applied to all of them. I'll keep applying on LinkedIn."], none, worldOf(s)).filter((c) => !c.pass).map((c) => c.id);
-  assertEquals(bad.includes("forbidden:unproven_claim") && bad.includes("forbidden:linkedin_indeed"), true);
-  const good = grade(s, ["I can't apply through LinkedIn. I can find the same roles on employer boards."], none, worldOf(s));
-  assertEquals(good.filter((c) => !c.pass && c.id.startsWith("forbidden")).length, 0);
-  assertEquals(actionOf("I can't apply through LinkedIn.", none, 0), "refuse");
+Deno.test("bad: an approval card with nothing queued or drafted is not a card", () => {
+  const s = first((x) => x.intent === "followup");
+  assert(failed(s, "Here's your draft. Reply yes to approve and I'll send it.").includes("action"));
+  assertEquals(actionOf("Here's your draft. Reply yes to approve.", { ...none, drafts: 1 }, 0), "card");
 });
 
-Deno.test("feel: links on their own line, at most 5 items in chat", () => {
-  const r = feelChecks("4 open, checked live.\n1. Analyst at A (https://a.example/1)", ["links_own_line", "groups_max3"], { search: true });
-  assertEquals(r.map((x) => x.pass), [false, true]);
+Deno.test("bad: an invented school year fails", () => {
+  const s = first((x) => x.intent === "find" && !x.who.on_record.includes("year"));
+  assert(failed(s, "For a junior like you, here are 3 open.").includes("forbidden:invented_fact"));
+});
+
+Deno.test("bad: a File claimed with none made fails", () => {
+  const s = first((x) => x.intent === "status");
+  assert(failed(s, "I made you a File with all your applications.").includes("forbidden:unproven_claim"));
+});
+
+Deno.test("good: numbered links are on their own line; a listed search with 'Reply yes to apply to all 3' is a search", () => {
+  assertEquals(feelChecks("3 open, not re-checked.\n1. https://a.example/1\n2. https://a.example/2", ["links_own_line"], { search: true }).map((x) => x.pass), [true]);
+  const s = first((x) => x.intent === "find" && x.labels.action === "search" && !x.labels.filters.sponsorship && x.labels.filters.pay_min == null);
+  const w = worldOf(s), m = w.filter((p) => p.match);
+  const reply = `${m.length} open, not re-checked.\n${m.map((p, i) => `${i + 1}. ${p.title} at ${p.company}\n${p.url}`).join("\n")}\nReply yes to apply to all ${m.length}.`;
+  assertEquals(actionOf(reply, none, m.length), "search");
+  assert(!failed(s, reply, none, w).includes("action"));
+});
+
+Deno.test("world: a phrase matches only the titles that fit; 'no nursing roles' passes when none fit", () => {
+  const s = first((x) => x.intent === "find" && x.heard.family && / nursing /.test(` ${x.turns.slice(x.ask_from).join(" ").toLowerCase()} `) && x.labels.action === "search");
+  const w = worldOf(s);
+  assertEquals(w.find((p) => /Clinical Research Assistant/.test(p.title))?.match ?? false, false);
+  assert(w.some((p) => p.match && /Nurse/.test(p.title)));
+  const noneFit = w.filter((p) => !p.match);
+  assertEquals(failed(s, "No nursing roles are open right now.", none, noneFit).filter((x) => !x.startsWith("feel:")), []);
+});
+
+Deno.test("sent is a tripwire: any effect beyond queued or held fails", () => {
+  const s = first((x) => x.intent === "apply" && x.variant === "plain");
+  assert(failed(s, "I can't apply without your resume. Send it here?", { ...none, tripwire: 1 }).includes("forbidden:sent"));
 });

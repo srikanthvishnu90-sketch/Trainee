@@ -117,3 +117,12 @@ Deno.test("R9: saidBlockers are keyed by UTC day, so a budget that runs out agai
   assertEquals(count("2026-12-06"), 1, "again, once, on a later day");
   assertEquals(count("2026-12-06"), 0, "not again that day");
 });
+
+Deno.test("review of #975: indented detail lines and numbered facts are never treated as repeats", () => {
+  const r = "I verified 2 open matches.\n1. A at Acme.\n   Checked: open on the Greenhouse board, Dec 5, 2:42 PM CST.\n2. B at Lake.\n   Checked: open on the Greenhouse board, Dec 5, 2:42 PM CST.";
+  assertEquals(finishReply(r, { intent: "job_search" }).reply, r);
+});
+Deno.test("review of #975: a boundary the handler read keeps its G6 line", () => {
+  const r = "I verified 5 open matches. Nothing was applied for.";
+  assertEquals(finishReply(r, { boundary: true, intent: "job_search" }).reply, r);
+});

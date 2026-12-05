@@ -2157,7 +2157,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
           if (thread && b.newly.length) thread.saidBlockers = [...(thread.saidBlockers ?? []).filter((k: string) => typeof k === "string" && k.startsWith(`${today}|`)), ...b.newly].slice(-20);
           // D-024: whether the narration stays is read from this turn's result (intent, status, card or result shape, the
           // turn's own writes), never from what the person typed.
-          const fin = finishReply(b.reply, { intent: out.intent ?? null, handler: (out as any).handler ?? null, status: (out as any).resultStatus ?? (out as any).status ?? null,
+          const fin = finishReply(b.reply, { boundary: !!boundaryOf(message), intent: out.intent ?? null, handler: (out as any).handler ?? null, status: (out as any).resultStatus ?? (out as any).status ?? null,
             result: (out as any).result, card: (out as any).card ?? null, effects: turnEffects });
           out = { ...out, reply: fin.reply, ...(fin.parts ? { parts: fin.parts } : {}) };
         }

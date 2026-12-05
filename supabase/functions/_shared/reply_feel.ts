@@ -178,8 +178,8 @@ export function scenarioSimplicity(replies: string[]): { turns: number; question
 // (2) drops a sentence that repeats an earlier one word for word, and (3) over the cap, sets copyable blocks apart as their
 // own parts.
 const NARRATION: RegExp[] = [
-  /(?:^|\s)Nothing was (?:sent|submitted|applied for|sent or submitted|sent or done)(?: (?:anywhere|to anyone))?\./g,
-  /(?:^|\s)Nothing was applied for\./g,
+  // "Nothing was applied for." is never dropped: a search turn's own line (WO-C replay S2 pins it).
+  /(?:^|\s)Nothing was (?:sent|submitted|sent or submitted|sent or done)(?: (?:anywhere|to anyone))?\./g,
   /(?:^|\s)Nothing was invented to fill the list\./g,
   /(?:^|\s)These facts are what your searches[^.]*\./g,
   /\s*[—-]\s*nothing (?:about you )?is assumed beyond what you state[^.]*(?=\.)/g,
@@ -189,7 +189,7 @@ const NARRATION: RegExp[] = [
 // Decided from the handler's result (intent, status, the kind or shape of a card, job or result, the turn's own writes),
 // never from a word list on the person's text. An approval the reply itself puts to the person also keeps it.
 export interface TurnOutcome {
-  intent?: string | null; handler?: string | null; status?: string | null; result?: unknown; card?: unknown;
+  boundary?: boolean; intent?: string | null; handler?: string | null; status?: string | null; result?: unknown; card?: unknown;
   effects?: { sent?: number; queued?: number; sendUnknown?: number; writes?: Iterable<string> } | null;
 }
 const OUTBOUND_INTENT = /apply|applic|submit|send|sent|draft|outreach|outbox|queue|approv|card|intro|follow_?up|mail|batch|prepar|employer|negotiation_draft/i;
@@ -210,6 +210,7 @@ function shapeOutbound(v: unknown, depth = 0): boolean {
 }
 export function outboundResult(o: TurnOutcome | null | undefined): boolean {
   if (!o) return false;
+  if (o.boundary) return true; // the handler read a boundary ("don't apply"): its G6 line is said (D-061)
   if (o.intent && OUTBOUND_INTENT.test(o.intent)) return true;
   if (o.handler && OUTBOUND_INTENT.test(o.handler)) return true;
   if (o.status && OUTBOUND_STATUS.test(o.status)) return true;
@@ -231,10 +232,12 @@ const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9$%@./:]+/g, " ").tr
 export function dropRepeats(reply: string): string {
   const seen: string[] = [];
   return String(reply ?? "").split("\n").map((line) => {
-    if (/^\s*```/.test(line) || /^\s*(?:[-*•]|\d{1,3}[.)])\s/.test(line)) return line;
+    // A list item, an indented detail line ("   Checked: open on the board, Dec 5, 2:42 PM") or a code block is structure,
+    // never a repeat: only flush-left prose is deduplicated (review of #975: the Checked lines of two postings were eaten).
+    if (/^\s*```/.test(line) || /^\s/.test(line) || /^\s*(?:[-*•]|\d{1,3}[.)])\s/.test(line)) return line;
     const kept = line.split(/(?<=[.!?])\s+/).filter((sen) => {
       const n = norm(sen.replace(/^(?:on record so far|so far|recorded)\s*[:—-]?\s*/i, ""));
-      if (n.length < 20) { seen.push(norm(sen)); return true; }
+      if (n.length < 20 || /\d|https?:/.test(sen)) { seen.push(norm(sen)); return true; } // a number or link is never dropped
       const words = n.split(" ");
       const dup = seen.some((p) => { const w = new Set(p.split(" ")); return words.every((x) => w.has(x)); });
       seen.push(norm(sen));

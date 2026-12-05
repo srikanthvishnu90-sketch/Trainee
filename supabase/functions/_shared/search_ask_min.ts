@@ -2,7 +2,7 @@
 // and never what the record already holds.
 //   - The role, the level and the season are read from the message itself (askFor); they are never asked back.
 //   - Where is the one question worth asking, and only when no place is in the message, on the person's record (preferences,
-//     basics, a location or goal fact), or on the thread's last search, and only when the matches without a place are more than
+//     a confirmed location or goal fact; D-007: never a stated-but-unconfirmed one), or on the thread's last search, and only when the matches without a place are more than
 //     one reply lists and spread over several places. Otherwise nothing is asked: the search runs and the reply offers to narrow.
 //   - The question is kept on the thread (discovery.pendingAsk); the next message that names a place, remote or "anywhere"
 //     completes that search (pendingPlaceAsk), so the person never repeats the role.
@@ -21,14 +21,14 @@ export interface Placed { place: string | null; remote: boolean; from: PlaceFrom
 
 const ANYWHERE = /\b(?:any ?where|any location|wherever|nationwide|all over|location doesn'?t matter|any city|open to (?:any|all) (?:locations?|cities))\b/i;
 
-// The place on the person's record: their stated preference, their basics, a location fact, or a goal said with a place
+// The place on the person's record (D-007: confirmed only): their saved preference, a confirmed location fact, or a confirmed goal said with a place
 // ("consulting in Chicago"). A rejected or withdrawn fact is not the record.
 export function placeOnRecord(profile: any): { place: string | null; remote: boolean } | null {
   const p = profile && typeof profile === "object" ? profile : {};
-  const pref = p.preferences ?? {}, basics = p.basics ?? {};
-  const facts: any[] = (Array.isArray(p.facts) ? p.facts : []).filter((f: any) => f && typeof f.text === "string" && f.text.trim() && f.status !== "rejected" && !f.withdrawn_by_owner);
+  const pref = p.preferences ?? {};
+  const facts: any[] = (Array.isArray(p.facts) ? p.facts : []).filter((f: any) => f && typeof f.text === "string" && f.text.trim() && f.status === "confirmed" && !f.withdrawn_by_owner);
   const remote = /remote/i.test(String(pref.remote ?? "")) || facts.some((f) => (f.kind === "location" || f.kind === "preference") && /\bremote\b/i.test(f.text));
-  const locs: unknown[] = [...(Array.isArray(pref.locations) ? pref.locations : []), basics.location, ...facts.filter((f) => f.kind === "location").map((f) => f.text),
+  const locs: unknown[] = [...(Array.isArray(pref.locations) ? pref.locations : []), ...facts.filter((f) => f.kind === "location").map((f) => f.text),
     ...facts.filter((f) => f.kind === "goal").map((f) => (/\b(?:in|near|around|based in)\s+(.+)$/i.exec(f.text) ?? [])[1])];
   for (const l of locs) {
     const s = String(l ?? "").trim();

@@ -64,10 +64,9 @@ Deno.test("WO-134 a: no place anywhere and many matches over many places: exactl
   }
 });
 
-Deno.test("WO-134 a: a location on record (preference, basics, fact or goal) is used, never asked", () => {
+Deno.test("WO-134 a: a location on record (preference, confirmed fact or goal) is used, never asked", () => {
   const records = [
     { preferences: { locations: ["Chicago, IL"] } },
-    { basics: { location: "Boston, MA" } },
     { facts: [{ kind: "location", text: "New York", status: "confirmed" }] },
     { facts: [{ kind: "goal", text: "consulting internship in Seattle", status: "confirmed" }] },
     { preferences: { remote: "remote" } },
@@ -79,6 +78,11 @@ Deno.test("WO-134 a: a location on record (preference, basics, fact or goal) is 
     ok(p.ask.place || p.ask.remote, JSON.stringify(p.ask));
   }
   eq(placeOnRecord({ facts: [{ kind: "location", text: "Denver", status: "rejected" }] }), null, "a rejected fact is not the record");
+  // D-007: a stated-but-unconfirmed place is not the record, and basics carry no confirmation.
+  eq(placeOnRecord({ facts: [{ kind: "location", text: "Denver", status: "stated" }] }), null);
+  eq(placeOnRecord({ facts: [{ kind: "goal", text: "consulting in Denver" }] }), null);
+  eq(placeOnRecord({ basics: { location: "Boston, MA" } }), null);
+  ok(plan("consulting internship 2027", { facts: [{ kind: "location", text: "Denver", status: "stated" }] }).question, "unconfirmed: the question is still asked");
 });
 
 Deno.test("WO-134 a: the thread's last search place is used, never asked again", () => {

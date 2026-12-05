@@ -68,7 +68,7 @@ const peopleSearchCache = new Map<string, { at: number; out: AlumniResult }>(); 
 // when it cannot, the research reader reads nothing (fails closed) instead of fetching without the resolved-address check.
 if (researchReplyOn(Deno.env)) void dnsProbe();
 import { AGENT_BRAIN_RELEASED, chooseBrain, agentTurn, HISTORY_WINDOW, historyWindow, nonEmptyReply, summaryFor } from "./career_brain.ts";
-import { brainMode, draftContinuation, FOLLOWUP_INTENT, questionShaped, researchOverAction, stagedRoute, stagedToolPolicy } from "./career_staged.ts";
+import { brainMode, draftContinuation, FOLLOWUP_INTENT, questionShaped, researchOverAction, pausedToolPolicy, stagedRoute, stagedToolPolicy } from "./career_staged.ts";
 import { BOUNDARY_LINE, BOUNDARY_SAID, boundaryOf, correctionOf, hypotheticalOf, plainAnswer } from "../_shared/agent/turn_notes.ts"; // D-061 G1, G6, G8, G9
 import { severalAsks } from "../_shared/ask_language.ts"; // D-061 G13
 // D-061 G6: a write that moves toward an external effect (a queued or prepared application, a receipt, an email on the rail).
@@ -1602,7 +1602,7 @@ async function handleChatInner(req: Request, flowCtx: TurnCtx): Promise<Response
           // WO-106 (F4): each job link is checked against its board just before it is shown.
           linkCheck: linkChecker(fetchAsAsked() as typeof fetch, { userAgent: `Trainee job link check (contact: ${Deno.env.get("INGEST_CONTACT_EMAIL") || "unset"})` }),
           // FEATURE 13: the staged brain answers with the actions that have a code-first owner withheld.
-          toolPolicy: staged.chosen ? stagedToolPolicy(staged.decision) : null,
+          toolPolicy: pausedToolPolicy(staged.chosen ? stagedToolPolicy(staged.decision) : null, (ctx as any).globalPause?.set === true), // D-114
           // Situation knowledge: the context pack and playbooks (CAREER_KNOWLEDGE=on; off by default).
           knowledge: knowledgeOn(Deno.env),
           // Open career questions: cached, capped web search (D-060: Claude web search, proven live; offered only while web research is on, research_web.ts webResearchOn). The cache is per instance

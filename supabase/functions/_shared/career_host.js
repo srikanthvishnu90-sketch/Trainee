@@ -376,7 +376,10 @@ const CareerHost = (() => {
     // A hold beside another ask is not the host's turn: the ask is answered and the handler applies the hold after it.
     const stop = stopControlOf(ask);
     if (stop && !(stop.kind === "workflow" && stop.alongside)) return true;
-    return !!(ctx && ctx.globalPause && ctx.globalPause.set === true && ctx.globalPause.source === "account_control");
+    // D-114 (2026-12-05): a pause holds only outbound effects. A paused account's other turns are not the host's: they may
+    // reach the brain, whose outbound tools are withheld while paused (career_staged.ts PAUSED_WITHHELD_TOOLS), and an
+    // outbound ask is held by 142's pause gate in one line.
+    return false;
   }
   function applyHostControl(text, ctx) {
     if (!ctx.userId || typeof text !== "string") return null;
@@ -712,7 +715,7 @@ const CareerHost = (() => {
       // PAUSE ANSWERS FIRST (architect ruling, 2026-12-04): the account pause no longer answers every turn with a pause
       // paragraph. It holds only outbound effects: the turn dispatches, and 142's pause gate (pausedOf reads this same
       // ctx.globalPause) holds a send, submit or launch in one line; the send paths keep their own paused checks
-      // (career_user_quiet, apply_trust, apply_all_yes). The turn is still the host's (isHostControlled): no model call.
+      // (career_user_quiet, apply_trust, apply_all_yes). D-114: the turn may reach the brain, with outbound tools withheld.
       const dispatch = () => {
         let r = CareerAccess.handleChat(text, ctx);
         if (r) { handler = "CareerAccess"; return ensureEndingGuarantee(r, CareerReply); }

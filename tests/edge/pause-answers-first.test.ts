@@ -87,3 +87,19 @@ Deno.test("not paused: no reply claims a pause the account doesn't have, and non
   }
   assert(!bad.length, bad.join("\n"));
 });
+
+// D-114 (2026-12-05): on the staged path a paused turn that is not outbound may reach the brain, with every outbound tool
+// withheld; a send-type ask is code's one-line hold, never the brain's.
+import { PAUSED_WITHHELD_TOOLS, pausedToolPolicy, stagedDecision, stagedToolPolicy } from "../../supabase/functions/agent-chat/career_staged.ts";
+Deno.test("D-114 staged path, account paused: outbound held by code; everything else may reach the brain without outbound tools", () => {
+  const STAGED = { get: (k: string) => (k === "CAREER_BRAIN" ? "staged" : undefined) } as any;
+  const bad: string[] = [];
+  for (const m of [...SEND_TYPE, ...OTHER]) {
+    const ctx: any = { ...host.createTurnCtx({ userId: "u1", threadId: "t1", now: NOW, snapshot: null }), globalPause: { ...(PAUSES.account as object) } };
+    if (host.isHostControlled(m, ctx)) { bad.push(`${m}: the host claimed a non-control turn`); continue; }
+    const d: any = stagedDecision({ env: STAGED, message: m, ctx, host, structured: false });
+    if (SEND_TYPE.includes(m) && (d.brain || d.intent !== "paused_hold")) bad.push(`${m}: not held by code (${d.intent})`);
+    if (d.brain) for (const w of PAUSED_WITHHELD_TOOLS) if (!pausedToolPolicy(stagedToolPolicy(d), true)!.withhold.includes(w)) bad.push(`${m}: ${w} offered`);
+  }
+  assert(!bad.length, bad.join("\n"));
+});

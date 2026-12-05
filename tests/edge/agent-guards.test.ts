@@ -2,6 +2,7 @@
 // host's before any model call; what a person erased never reaches the model; a turn that saved something and then
 // failed keeps its honest reply instead of the router's. Run: deno test --no-check tests/edge/agent-guards.test.ts
 import { afterErase, historyWindow } from "../../supabase/functions/agent-chat/career_brain.ts";
+import { PAUSED_WITHHELD_TOOLS, pausedToolPolicy } from "../../supabase/functions/agent-chat/career_staged.ts";
 import { CareerHost } from "../../supabase/functions/_shared/career_host.js";
 import { CareerAccess, CareerOnboarding, CareerRouter, CareerDoorstep, CareerReply, CareerContainment } from "../../supabase/functions/_shared/router_core.career.js";
 import SRC from "../../supabase/functions/agent-chat/handler-career.ts" with { type: "text" };
@@ -15,10 +16,15 @@ Deno.test("WO-002/G1 STOP, resume and erase belong to the host, and so does ever
   for (const m of ["STOP", "stop everything.", "pause all career work", "resume career work", "delete my career profile", "Forget my career profile!"])
     assert(host.isHostControlled(m, ctx()), m);
   assert(!host.isHostControlled("any remote data analyst jobs?", ctx()), "an ordinary ask goes to the brain");
-  assert(host.isHostControlled("any remote data analyst jobs?", ctx({ globalPause: { set: true, source: "account_control" } })), "paused: nothing reaches a model");
+  // Architect amendment (D-114, 2026-12-05): a paused turn may call the model; no outbound tool runs (career_staged.ts
+  // PAUSED_WITHHELD_TOOLS, checked in tests/architect/f13-staged-brain-handler.test.ts). Was: "paused: nothing reaches a model".
+  assert(!host.isHostControlled("any remote data analyst jobs?", ctx({ globalPause: { set: true, source: "account_control" } })), "paused: an ordinary ask may reach the brain");
+  assert(host.isHostControlled("resume career work", ctx({ globalPause: { set: true, source: "account_control" } })), "paused: the resume control is still the host's");
+  const pol = pausedToolPolicy(null, true)!;
+  for (const w of PAUSED_WITHHELD_TOOLS) assert(pol.withhold.includes(w), `paused: ${w} withheld`);
+  eq(pausedToolPolicy(null, false), null, "not paused: no extra policy");
   const paused = ctx({ globalPause: { set: true, source: "account_control" } });
-  // Architect amendment (PAUSE ANSWERS FIRST ruling, 2026-12-04): the host still answers every paused turn with no model
-  // call (above), but a search is read-only, so it is answered as if there were no pause, and nothing is sent; an ask that
+  // Architect amendment (D-114, 2026-12-05): when the host's chain answers a paused turn, a search is read-only, so it is answered as if there were no pause, and nothing is sent; an ask that
   // would send is held in one line. Was: every paused turn answered "career_paused".
   const found = host.runTurn("find me jobs", paused);
   assert(found.handler !== "agent" && found.intent !== "career_paused" && !/\bpaus/i.test(String(found.reply)) && !(found.sends > 0), `the search is answered: ${found.intent}: ${found.reply}`);

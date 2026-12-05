@@ -761,6 +761,17 @@ export const STAGED_PROMPT_NOTE = "In this conversation you answer questions and
   "and checking contacts are done by code when the person asks for them in their own words, for example \"apply to the <role> role at <company>\" " +
   "or \"watch <role> roles in <city>\". You cannot do those here; say so plainly when asked, after any acknowledgement the person needs and alongside the part you can do now (search, shortlist, explain), and never say they were done or that you will do them (\"I'll set an alert\"): offer them only as something the person can ask for in those words. Your reply ends with at most one question, asking for one thing.";
 export const STAGED_TOOL_POLICY = { withhold: STAGED_WITHHELD_TOOLS, note: STAGED_PROMPT_NOTE } as const;
+// D-114 (2026-12-05): while the account is paused the brain may answer, but no tool that leads to an outbound effect runs:
+// queueing applications (the apply path) and the paid contact check are withheld. Model calls are not outbound effects.
+export const PAUSED_WITHHELD_TOOLS: readonly string[] = ["queue_applications", "verify_contacts"];
+export const PAUSED_PROMPT_NOTE = "The person's account is paused: nothing is sent, submitted or applied for until they say \"resume career work\". " +
+  "Answer what they asked as usual. Mention the pause only if your reply proposes sending, submitting or applying, in one line: " +
+  "Paused, so this waits. Say \"resume career work\" to send.";
+export function pausedToolPolicy<P extends { withhold: readonly string[]; note: string; intent?: string }>(policy: P | null | undefined, paused: boolean): P | { withhold: readonly string[]; note: string } | null {
+  if (!paused) return policy ?? null;
+  const withhold = [...new Set([...(policy?.withhold ?? []), ...PAUSED_WITHHELD_TOOLS])];
+  return policy ? { ...policy, withhold, note: `${policy.note}\n\n${PAUSED_PROMPT_NOTE}` } : { withhold, note: PAUSED_PROMPT_NOTE };
+}
 
 // Lazy and memoized: the probe runs only when the handler reaches the brain test, at most once a turn.
 export function stagedRoute(o: { env: Env; message: string; ctx: Record<string, unknown>; host: Host; structured: boolean; clock?: TurnClock; restoreAsk?: { fact_id?: unknown } | null }) {

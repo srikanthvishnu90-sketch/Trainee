@@ -14778,13 +14778,16 @@ const CareerRouter = (() => {
   function poolOf(c) { return (c && (c.candidateRecords || c.records || c.pool)) || null; }
   const SEND_RULE = "sends go from your own Gmail once you approve each exact email; Trainee sets no volume limit of its own, so only Gmail's own sending limit can slow them, and I tell you plainly if Gmail refuses; anyone who says stop is never written to again, and a bounced address is never retried.";
 
+  const PAUSE_LINE = "Paused, so this waits. Say \"resume career work\" to send.";
   function handlePauseGate(text, ctx) {
     if (!pausedOf(ctx)) return null;
     const t = lc(text);
-    const readOnly = /\b(status|digest|who do i know|what|why|how|show me|list|report|plan|draft|tailor|prep|mock)\b/.test(t) && !/\b(send|submit|launch|run the|start the)\b/.test(t);
-    const actionShaped = /\b(send|email|submit|launch|run the|start the|apply)\b/.test(t);
-    if (readOnly || !actionShaped) return null;
-    const reply = compose({ headline: "Everything is paused, so this stays held.", facts: ["You set the global pause, and it covers every queue: no sends, no follow-up waves, and no submissions start while it stands.", "Reading, drafting, and planning still work — only the going-out actions wait."], nextStep: "Say the word to lift the pause and I will show you exactly what would go out first." });
+    const asksAbout = /^\s*(what|why|how|when|who|which|did|does|do|is|are|was|were|can|could|should|would|will)\b/.test(t) || /\?\s*$/.test(t);
+    const outbound = /\b(send|email|submit|launch|apply)\b|\brun the\b|\bstart the\b/.test(t) && !/\b(draft|tailor|prep|plan|write|mock)\b/.test(t);
+    const waiting = [ctx.batchApplyState, ctx.queueState, ctx.doorstepState && ctx.doorstepState.submission].some((x) => x && x.status === "awaiting_approval");
+    const bareYes = /^\s*(yes|yep|yeah|ok(ay)?|sure|approve[d]?|go ahead|do it|send it|ship it|confirm(ed)?)\b[\s.!]*$/.test(t);
+    if (!(waiting && bareYes) && (asksAbout || !outbound)) return null;
+    const reply = `Held: nothing was sent. ${PAUSE_LINE}`;
     return { intent: "paused_hold", reply, resultStatus: "blocked", sends: 0 };
   }
 
@@ -23517,7 +23520,7 @@ const CareerRouter = (() => {
     if (standing && standing.status === "awaiting_approval" && c.batchApproval && c.batchApproval.approvedByUser === true && pausedOf(c)) {
       const runP = BatchApply.restoreRun(standing);
       return { intent: "career_batch_apply", resultStatus: "blocked", code: "APPROVAL_WHILE_PAUSED", batchRun: runP ? BatchApply.summarizeRun(runP) : null, sends: 0,
-        reply: "I did not submit anything: your account is paused, and the pause covers every queue — an approval can't land while it stands. Next step: lift the pause (say \"unpause\" or \"lift the pause\"), then approve the card — if its window has passed by then, I'll re-prepare it first." };
+        reply: `Held: nothing was submitted; the card stays ready, re-prepared first if its window passes. ${PAUSE_LINE}` };
     }
     if (standing && standing.status === "awaiting_approval" && c.batchApproval && c.batchApproval.approvedByUser === true) {
       const run = BatchApply.restoreRun(standing);

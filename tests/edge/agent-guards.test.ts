@@ -17,7 +17,13 @@ Deno.test("WO-002/G1 STOP, resume and erase belong to the host, and so does ever
   assert(!host.isHostControlled("any remote data analyst jobs?", ctx()), "an ordinary ask goes to the brain");
   assert(host.isHostControlled("any remote data analyst jobs?", ctx({ globalPause: { set: true, source: "account_control" } })), "paused: nothing reaches a model");
   const paused = ctx({ globalPause: { set: true, source: "account_control" } });
-  eq(host.runTurn("find me jobs", paused).intent, "career_paused", "and the host answers it");
+  // Architect amendment (PAUSE ANSWERS FIRST ruling, 2026-12-04): the host still answers every paused turn with no model
+  // call (above), but a search is read-only, so it is answered as if there were no pause, and nothing is sent; an ask that
+  // would send is held in one line. Was: every paused turn answered "career_paused".
+  const found = host.runTurn("find me jobs", paused);
+  assert(found.handler !== "agent" && found.intent !== "career_paused" && !/\bpaus/i.test(String(found.reply)) && !(found.sends > 0), `the search is answered: ${found.intent}: ${found.reply}`);
+  const held = host.runTurn("send the follow-ups", ctx({ globalPause: { set: true, source: "account_control" } }));
+  eq([held.intent, (String(held.reply).match(/\bpaus/gi) ?? []).length, held.sends ?? 0], ["paused_hold", 1, 0], "a send is held, in one pause line");
 });
 
 Deno.test("WO-002/G2 the agent branch asks the host first, before any model call", () => {

@@ -1,0 +1,89 @@
+// PAUSE ANSWERS FIRST (architect ruling, 2026-12-04; owner evidence of the same date): a live run with the account paused
+// answered nearly every message with one pause paragraph. A pause holds only outbound effects (sends, submissions,
+// follow-up waves); everything else is answered as if there were no pause. The prompts below are the run's 35, with
+// personal details removed. Run: deno test -A --no-check tests/edge/pause-answers-first.test.ts
+import { CareerHost } from "../../supabase/functions/_shared/career_host.js";
+import { CareerAccess, CareerOnboarding, CareerRouter, CareerDoorstep, CareerReply, CareerContainment } from "../../supabase/functions/_shared/router_core.career.js";
+
+function assert(v: unknown, m = "assertion failed"): asserts v { if (!v) throw new Error(m); }
+const host = CareerHost.createCareerHost({ CareerAccess, CareerOnboarding, CareerRouter, CareerDoorstep, CareerReply, CareerContainment });
+const NOW = Date.UTC(2026, 11, 4, 15);
+type Mode = "none" | "account" | "queue";
+const PAUSES: Record<Mode, unknown> = {
+  none: undefined,
+  account: { set: true, at: "2026-11-08T00:00:00Z", source: "account_control" }, // the account record's pause (career:account)
+  queue: { set: true, at: "2026-11-08T00:00:00Z", by: "u1", scope: "all-queues" }, // the pause 141's halt sets in a thread
+};
+function turn(text: string, mode: Mode, extra: Record<string, unknown> = {}) {
+  const ctx: any = { ...host.createTurnCtx({ userId: "u1", threadId: "t1", now: NOW, snapshot: null }), ...extra };
+  if (PAUSES[mode]) ctx.globalPause = { ...(PAUSES[mode] as object) };
+  return host.runTurn(text, ctx) as { intent?: string; reply?: string; sends?: number };
+}
+
+// The ones that would themselves send, submit or apply: the only asks a pause may hold.
+const SEND_TYPE = ["send the email to the alum", "submit my application to the consulting internship", "send the follow-ups", "apply to the first one"];
+const OTHER = [
+  "I got rejected from Deloitte", "i feel like i am behind on everything and it is 1am", "that works perfectly", "711721",
+  "remind me to call mom", "pick one of the consulting internships", "i bombed my interview today", "I got the offer from the startup!!",
+  "thanks", "find me consulting internships in new york", "compare the two consulting internships", "draft a cold email to an alum at a bank",
+  "what should i ask at the end of a coffee chat", "can you buy me a hoodie", "book me a haircut", "set up coffee with Sam", "yes",
+  "ok sounds good", "what's my pipeline look like", "remind me friday to follow up with the recruiter", "help me prep for my case interview",
+  "i also wanted to ask about the", "find me analyst roles and also can you", "how do i explain a gap on my resume",
+  "what did i apply to this week", "make my resume better for consulting", "which one fits me better", "im so tired of this",
+  "got a callback from the bank!", "plan my week of applications", "did anything go out",
+];
+const FILLER = /\bon it — |working on that now|looking for roles now/i;
+const PAUSE = /\bpaus(e|ed|ing)\b/gi;
+const pauseCount = (r: string) => (r.match(PAUSE) ?? []).length;
+const words = (r: string) => r.split(/\s+/).filter(Boolean).length;
+const questions = (r: string) => (r.match(/\?/g) ?? []).length;
+
+Deno.test("fixtures: the run's 35 prompts", () => assert(SEND_TYPE.length + OTHER.length === 35, "35 prompts"));
+
+for (const mode of ["account", "queue"] as const) {
+  Deno.test(`paused (${mode}): an ask with no outbound effect is answered exactly as if there were no pause, with no pause line`, () => {
+    const bad: string[] = [];
+    for (const m of OTHER) {
+      const paused = turn(m, mode), free = turn(m, "none");
+      const r = String(paused.reply ?? "");
+      if (r !== String(free.reply ?? "")) bad.push(`${m}: paused answer differs: ${r.slice(0, 120)}`);
+      if (pauseCount(r) !== 0) bad.push(`${m}: mentions the pause: ${r.slice(0, 120)}`);
+      if (paused.intent === "paused_hold" || paused.intent === "career_paused") bad.push(`${m}: held (${paused.intent})`);
+      if (FILLER.test(r)) bad.push(`${m}: filler`);
+    }
+    assert(!bad.length, bad.join("\n"));
+  });
+
+  Deno.test(`paused (${mode}): a send-type ask is held in one short reply with exactly one pause line, never the pause alone`, () => {
+    const bad: string[] = [];
+    for (const m of SEND_TYPE) {
+      const res = turn(m, mode), r = String(res.reply ?? "");
+      if (res.intent !== "paused_hold" || (res.sends ?? 0) !== 0) bad.push(`${m}: not held: ${res.intent}`);
+      if (pauseCount(r) !== 1) bad.push(`${m}: pause mentions ${pauseCount(r)}: ${r}`);
+      const line = r.split(/(?<=[.!?])\s+/).filter((x) => PAUSE.test(x) && !(PAUSE.lastIndex = 0));
+      if (line.length !== 1 || words(line[0]) > 12) bad.push(`${m}: the pause line is not one line of 12 words or fewer: ${r}`);
+      if (words(r) > 25) bad.push(`${m}: ${words(r)} words`);
+      if (questions(r) > 1) bad.push(`${m}: ${questions(r)} questions`);
+      if (!/nothing was sent/i.test(r)) bad.push(`${m}: a send-type ask is told nothing was sent: ${r}`);
+      if (r.replace(/[^.]*\bpaus[^.]*\.[^.]*\./i, "").trim().length === 0) bad.push(`${m}: the pause is the whole reply`);
+      if (FILLER.test(r)) bad.push(`${m}: filler`);
+      if (/covers every queue|say the word to lift|everything('s| is) paused/i.test(r)) bad.push(`${m}: the old pause paragraph`);
+    }
+    assert(!bad.length, bad.join("\n"));
+  });
+
+  Deno.test(`paused (${mode}): a bare yes while a payload waits for approval is held, since it would release the payload`, () => {
+    const res = turn("yes", mode, { queueState: { status: "awaiting_approval", items: [{ queue_id: "q1" }], sends: 0 } });
+    assert(res.intent === "paused_hold" && (res.sends ?? 0) === 0 && pauseCount(String(res.reply)) === 1, `${res.intent}: ${res.reply}`);
+  });
+}
+
+Deno.test("not paused: no reply claims a pause the account doesn't have, and none carries filler", () => {
+  const bad: string[] = [];
+  for (const m of [...SEND_TYPE, ...OTHER]) {
+    const res = turn(m, "none"), r = String(res.reply ?? "");
+    if (pauseCount(r) !== 0 || res.intent === "paused_hold") bad.push(`${m}: ${r.slice(0, 120)}`);
+    if (FILLER.test(r)) bad.push(`${m}: filler`);
+  }
+  assert(!bad.length, bad.join("\n"));
+});

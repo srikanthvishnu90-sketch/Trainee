@@ -709,7 +709,10 @@ const CareerHost = (() => {
       // only (source:"account_control" — the transactional account record);
       // router pauses fall through to dispatch, where 142's ownership-layer
       // pause control + action-only gate enforce them.
-      if (ctx.globalPause && ctx.globalPause.set === true && ctx.globalPause.source === "account_control") return { reply: "Career work is paused, so I didn't start anything. Text \"resume career work\" to pick back up.", intent: "career_paused", resultStatus: "blocked", action: null, handler: "CareerHostControl", contained: false, capabilities: workerCapabilities };
+      // PAUSE ANSWERS FIRST (architect ruling, 2026-12-04): the account pause no longer answers every turn with a pause
+      // paragraph. It holds only outbound effects: the turn dispatches, and 142's pause gate (pausedOf reads this same
+      // ctx.globalPause) holds a send, submit or launch in one line; the send paths keep their own paused checks
+      // (career_user_quiet, apply_trust, apply_all_yes). The turn is still the host's (isHostControlled): no model call.
       const dispatch = () => {
         let r = CareerAccess.handleChat(text, ctx);
         if (r) { handler = "CareerAccess"; return ensureEndingGuarantee(r, CareerReply); }

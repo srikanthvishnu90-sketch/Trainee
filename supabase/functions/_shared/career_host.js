@@ -381,6 +381,7 @@ const CareerHost = (() => {
     // outbound ask is held by 142's pause gate in one line.
     return false;
   }
+  const PAUSED_CATCH_ALL = "Career work is paused: nothing is sent, submitted or applied for while it stands. I can still answer questions, find roles and draft for you. Say \"resume career work\" to lift the pause. What would you like to work on?";
   function applyHostControl(text, ctx) {
     if (!ctx.userId || typeof text !== "string") return null;
     const ask = text.trim();
@@ -735,6 +736,12 @@ const CareerHost = (() => {
         caseId: "live-turn",
         sessionId: ctx.threadId || "live",
       });
+      // D-114: HELP (the texting keyword, alone) on a paused account that no handler owns says the pause plainly and how
+      // to lift it, instead of the generic "what should we work on first?". Every other turn is answered as if unpaused.
+      const pausedHere = !!(ctx.globalPause && ctx.globalPause.set === true);
+      if (pausedHere && (outcome.contained || !outcome.result) && /^\s*help\s*[.!?]*\s*$/i.test(String(text || ""))) {
+        return { reply: PAUSED_CATCH_ALL, intent: null, resultStatus: null, handler, contained: !!outcome.contained, result: null, capabilities: workerCapabilities };
+      }
       if (outcome.contained) {
         return { reply: outcome.replyText, intent: null, resultStatus: null, handler, contained: true, result: null, capabilities: workerCapabilities };
       }

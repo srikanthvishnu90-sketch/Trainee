@@ -96,3 +96,19 @@ Deno.test("WO-134 b: the search verifies every match on its live board, drops th
   eq((found!.picked ?? []).find((x) => x.hit.job_id === "greenhouse:brokenboard:1")?.board_state, "unchecked");
   ok(!/greenhouse:brokenboard:1[^\n]*open on/i.test(found!.reply), "the errored board's posting is never said to be open");
 });
+
+// D-113 (relayed, 2026-12-05): one list read per board, cached for the turn; at most 25 boards, in parallel, within 6 seconds.
+// Boards past the cap or the budget leave their rows unchecked (never open), and the count of those is returned.
+Deno.test("WO-134 b (D-113): at most 25 boards per turn; the rest are unchecked and counted", async () => {
+  const many = Array.from({ length: 30 }, (_, i) => GH(`board${i}`, 100 + i));
+  let calls = 0;
+  const v = await verifyOnBoards(many, async (_f, b) => { calls++; return new Set([String(100 + Number(b.slice(5)))]); });
+  eq(calls, 25); eq(v.open, 25); eq(v.unchecked, 5); eq(v.notChecked, 5);
+  ok(v.rows.filter((r) => r.board_state === "unchecked").length === 5);
+});
+Deno.test("WO-134 b (D-113): a board past the time budget is unchecked, never open", async () => {
+  const v = await verifyOnBoards([GH("fast", 1), GH("slow", 2)], (_f, b) => b === "slow" ? new Promise((r) => setTimeout(() => r(new Set(["2"])), 300)) : Promise.resolve(new Set(["1"])), { budgetMs: 50 });
+  eq(v.rows.find((r) => r.job_id === "greenhouse:slow:2")?.board_state, "unchecked");
+  eq(v.rows.find((r) => r.job_id === "greenhouse:fast:1")?.board_state, "open");
+  eq(v.notChecked, 1);
+});

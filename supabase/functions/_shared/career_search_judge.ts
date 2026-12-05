@@ -388,7 +388,7 @@ export interface SearchJudgeResult {
   picked?: { hit: SearchHit; posting: SourcePosting | null; checked?: { state: "live" | "unknown" | "unchecked"; at: number }; board_state?: BoardState }[];
   // WO-134 (b): every match re-checked on its live board this turn: how many its board lists (open), no longer lists (gone, left
   // out) or could not be read for (unchecked), and each board read.
-  verified?: { open: number; gone: number; unchecked: number; boards: BoardRead[] };
+  verified?: { open: number; gone: number; unchecked: number; notChecked: number; boards: BoardRead[] };
   // R10 WO-C: the counts line ("I verified N open matches ..."), from the listed rows' own states.
   summary?: string;
   // F.1: what kept the search from listing roles, from this run's own evidence ("none": roles are listed).
@@ -586,7 +586,7 @@ export async function searchJudgeTurn(o: {
   const boardStateOf = new Map<string, BoardState>();
   if (o.boardCheck) {
     const v = await verifyOnBoards(pool, o.boardCheck);
-    verified = { open: v.open, gone: v.gone, unchecked: v.unchecked, boards: v.boards };
+    verified = { open: v.open, gone: v.gone, unchecked: v.unchecked, notChecked: v.notChecked, boards: v.boards };
     for (const r of v.rows) boardStateOf.set(r.job_id, r.board_state);
     pool = v.rows;
   }

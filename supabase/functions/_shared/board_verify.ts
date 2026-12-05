@@ -58,27 +58,37 @@ export function liveBoardReader(f: typeof fetch, o: { timeoutMs?: number; userAg
 }
 
 const closed = (p: any) => !!(p?.closed_at || p?.inactive_at);
-export interface Verified<T> { rows: (T & { board_state: BoardState; board?: string })[]; gone: number; unchecked: number; open: number; boards: BoardRead[] }
+// `notChecked`: rows whose board was past the cap or the time budget (D-113), said in the reply as not checked.
+export interface Verified<T> { rows: (T & { board_state: BoardState; board?: string })[]; gone: number; unchecked: number; open: number; notChecked: number; boards: BoardRead[] }
+// D-113 (relayed ruling, 2026-12-05): a board's list read is one read per board, cached for the turn; at most BOARD_CAP boards per
+// turn, in parallel, within BOARD_BUDGET_MS. Boards past the cap or the budget leave their rows unchecked: never open.
+export const BOARD_CAP = 25, BOARD_BUDGET_MS = 6000;
 // Every posting checked: each distinct board read once, in parallel (at most `parallel` at a time). Gone rows are left out (counted).
-export async function verifyOnBoards<T extends { job_id?: string | null; url?: string | null }>(postings: T[], read: BoardReader, o: { parallel?: number } = {}): Promise<Verified<T>> {
+export async function verifyOnBoards<T extends { job_id?: string | null; url?: string | null }>(postings: T[], read: BoardReader, o: { parallel?: number; cap?: number; budgetMs?: number } = {}): Promise<Verified<T>> {
   const boards = new Map<string, { family: BoardFamily; board: string }>();
   for (const p of postings) { const b = closed(p) ? null : boardOf(p); if (b) boards.set(`${b.family}:${b.board}`, b); }
   const lists = new Map<string, Set<string> | { error: string }>();
-  const queue = [...boards.entries()], par = Math.max(1, o.parallel ?? 8);
-  await Promise.all(Array.from({ length: Math.min(par, queue.length) }, async () => {
-    for (let next = queue.shift(); next; next = queue.shift()) lists.set(next[0], await read(next[1].family, next[1].board).catch(() => ({ error: "the request failed" })));
+  const queue = [...boards.entries()].slice(0, Math.max(0, o.cap ?? BOARD_CAP)), par = Math.max(1, o.parallel ?? 8);
+  const work = Promise.all(Array.from({ length: Math.min(par, queue.length) }, async () => {
+    for (let next = queue.shift(); next; next = queue.shift()) { const [k, b] = next; const got = await read(b.family, b.board).catch(() => ({ error: "the request failed" })); if (!lists.has(k)) lists.set(k, got); }
   }));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([work, new Promise((r) => { timer = setTimeout(r, o.budgetMs ?? BOARD_BUDGET_MS); })]);
+  clearTimeout(timer);
+  // Past the budget: what has not answered is closed off now (a late answer is ignored).
+  for (const k of boards.keys()) if (!lists.has(k)) lists.set(k, { error: "not checked (cap or time budget)" });
   const rows: Verified<T>["rows"] = [];
-  let gone = 0, unchecked = 0, open = 0;
+  let gone = 0, unchecked = 0, open = 0, notChecked = 0;
   for (const p of postings) {
     if (closed(p)) { gone++; continue; }
     const b = boardOf(p), list = b ? lists.get(`${b.family}:${b.board}`) : undefined;
+    if (b && list && !(list instanceof Set) && /^not checked/.test(list.error)) notChecked++;
     if (!b || !list || !(list instanceof Set)) { unchecked++; rows.push({ ...p, board_state: "unchecked", ...(b ? { board: BOARD_LABEL[b.family] } : {}) }); continue; }
     if (!list.has(b.id)) { gone++; continue; }
     open++; rows.push({ ...p, board_state: "open", board: BOARD_LABEL[b.family] });
   }
   const reads: BoardRead[] = [...boards.entries()].map(([k, b]) => { const l = lists.get(k); return { ...b, ok: l instanceof Set, ...(l && !(l instanceof Set) ? { error: l.error } : {}) }; });
-  return { rows, gone, unchecked, open, boards: reads };
+  return { rows, gone, unchecked, open, notChecked, boards: reads };
 }
 
 // One row per opening across every source, first source first; a later source fills only what the first left empty.

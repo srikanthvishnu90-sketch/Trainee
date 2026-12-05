@@ -1,9 +1,10 @@
 // The $0 feel checks (supabase/functions/_shared/reply_feel.ts): the owner's bar for a chat reply, read by code.
 import assert from "node:assert/strict";
-import { countFeel, FEEL_CAP, feelOf, pointsOf, splitCopyable } from "../../supabase/functions/_shared/reply_feel.ts";
+import { countFeel, FEEL_CAP, feelOf, pointsOf, questionsOf, scenarioSimplicity, simplicityOf, splitCopyable, wordsOf } from "../../supabase/functions/_shared/reply_feel.ts";
 
 const ids = (r: string, said?: string) => feelOf(r, said).map((f) => f.id);
-const gating = (r: string, said?: string) => feelOf(r, said).filter((f) => f.gating).map((f) => f.id);
+// The earlier checks are reported now (the S-caps took the gate, 2026-12-05); these read which would have fired.
+const gating = (r: string, said?: string) => feelOf(r, said).filter((f) => ["length", "points", "yes-to-what"].includes(f.id)).map((f) => f.id);
 
 Deno.test("feel: a short, plain reply passes every check", () => {
   assert.deepEqual(ids("3 approved exactly as shown. Nothing has gone to an employer yet; ask \"did they go through?\" for receipts."), []);
@@ -51,7 +52,7 @@ Deno.test("feel reported (not gating): key info late, filler, inline copyable, a
 
 Deno.test("feel count: replies, failing, gating, over the cap and the longest", () => {
   const c = countFeel([{ reply: "ok" }, { reply: "x".repeat(500) }, { reply: "Yes to what?" }]);
-  assert.deepEqual(c, { replies: 3, failing: 3 - 1, gating: 2, over: 1, longest: 500 });
+  assert.deepEqual(c, { replies: 3, failing: 3 - 1, gating: 0, over: 1, longest: 500 });
 });
 
 Deno.test("feel on the card's yes with routes: 122 approved is a few lines under the cap; each not-sent item is still named", async () => {
@@ -65,4 +66,37 @@ Deno.test("feel on the card's yes with routes: 122 approved is a few lines under
   assert.match(t, /^120 \(Co 1, Co 2, Co 3 and 117 more\), each: approved; Trainee's cloud should send it/m);
   // Without routes (a tap, the Telegram jobs path) each item keeps its own line, as before.
   assert.equal(answerText(results as any, { declined: "left_out" }).split("\n").length, 123);
+});
+
+const sids = (r: string, first = false) => simplicityOf(r, { first }).map((f) => f.id);
+Deno.test("S-2: two questions fail; one yes/no passes; a quoted reply to send is not a question", () => {
+  assert.ok(sids("Which city? And which year?").includes("S-2"));
+  assert.ok(!sids("Send all 5?").includes("S-2"));
+  assert.equal(questionsOf('Reply "yes?" to send.'), 0);
+});
+Deno.test("S-3: 25 words for a first reply, 20 later; links and blocks don't count; no preamble or 'I would'", () => {
+  const w21 = Array.from({ length: 21 }, (_, i) => `w${i}`).join(" ") + ".";
+  assert.equal(wordsOf(w21), 21);
+  assert.ok(!sids(w21, true).includes("S-3"));
+  assert.ok(sids(w21).includes("S-3"));
+  assert.ok(!sids("Here it is.\nhttps://example.test/" + "a/".repeat(40)).includes("S-3"));
+  assert.ok(sids("Sure, done.").includes("S-3"));
+  assert.ok(sids("I would apply to these.").includes("S-3"));
+});
+Deno.test("S-4/S-5: a close is one line of 12 words, no menu, no 'let me know', one next step", () => {
+  assert.deepEqual(sids("5 approved. Ask \"did they go through?\" for receipts."), []);
+  assert.ok(sids("Done. Let me know if you need anything.").includes("S-4"));
+  assert.ok(sids("Saved. Reply \"yes\" to send or \"no\" to stop.").includes("S-4"));
+  assert.ok(sids("Done.\nHere is a recap of all of it.").includes("S-4"));
+});
+Deno.test("S-6/S-7/S-8: ask a fact it could assume; 'on it' filler; a File for a short result", () => {
+  assert.ok(sids("What's your graduation year?").includes("S-6"));
+  assert.ok(sids("On it, working on that now.").includes("S-7"));
+  assert.ok(sids("Your File is ready.").includes("S-8"));
+});
+Deno.test("simplicity score: two questions or a close with a menu score 0; otherwise 10 minus 2 per failure", () => {
+  assert.equal(scenarioSimplicity(["Which city? Which year?"]).score, 0);
+  assert.equal(scenarioSimplicity(["Queued 3.", "Done. Let me know if you need more."]).score, 0);
+  const ok = scenarioSimplicity(["Queued 3; preparing them now.", "3 approved. Nothing sent yet."]);
+  assert.deepEqual([ok.score, ok.turns, ok.questions, ok.firstWords, ok.closeWords], [10, 2, 0, 5, 5]);
 });

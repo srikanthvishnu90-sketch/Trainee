@@ -752,9 +752,9 @@ export function recordPrepAsked(ctx: Record<string, any> | null | undefined, int
 }
 
 // Feel (2026-12-04): a turn code served before the router (an apply ask, a card's yes, a status read) or the brain served is
-// what was last discussed, so a later bare "yes" names it instead of saying nothing was discussed (the router's
-// handleBareReply reads lastDiscussion). It never opens a question (pendingQuestion false: code's own questions bind their
-// answers before the router), and its intent is "code_served", so no fact confirmation reads it as open (confirmationOpen).
+// kept as the thread's last code turn, so a later bare "yes" names it instead of saying nothing was discussed. It is a field
+// of its own (lastCodeTurn), read only by the router's bare-reply resolver: lastDiscussion, which decides routing and open
+// confirmations, is untouched.
 const CODE_DISCUSSION: [RegExp, string][] = [[/^career_apply_(?:status|receipt|submission)/, "your applications"], [/^career_apply_questions/, "the form questions I asked"],
   [/^career_apply_/, "your apply request"],
   [/^career_linkedin/, "the LinkedIn link"], [/^agent$/, "your last message"]];
@@ -769,7 +769,7 @@ export function recordCodeDiscussion(ctx: Record<string, any> | null | undefined
   }
   const store = ctx.trackStore;
   if (!store._careerThread || typeof store._careerThread !== "object" || Array.isArray(store._careerThread)) store._careerThread = {};
-  store._careerThread.lastDiscussion = { intent: "code_served", label, ask: String(ask ?? "").slice(0, 120), pendingQuestion: false, at: new Date(now).toISOString() };
+  store._careerThread.lastCodeTurn = { label, ask: String(ask ?? "").slice(0, 120), at: new Date(now).toISOString() };
 }
 
 // Tool policy for the staged brain, at the boundary. No tool has an external effect (the loop never runs one). Withheld:

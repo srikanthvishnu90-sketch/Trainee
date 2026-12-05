@@ -12,7 +12,8 @@ Metrics (all from deterministic runs: the fake brain plays the model, so the sam
   slop_one_question  variants whose first reply asked at most one question
   slop_rv_right      the reviewer's list inputs (clean and variants) that queued exactly the right batch
   slop_clean / slop_variant   mean grade of the clean phrasings / of the variants
-  feel_gating        mass-apply replies with a gating feel failure (scripts/evals/feel.ts); may not rise
+  feel_replies_wq    per reply (MA01#0 ...): [words, questions] outside copyable blocks; no reply may gain either
+  feel_s_failing     mass-apply replies failing one of the owner's S-caps (scripts/evals/feel.ts); may not rise
   feel_over          mass-apply replies over 400 characters outside a copyable block; may not rise
 """
 import json, math, sys
@@ -54,8 +55,9 @@ def collect(ma_path, slop_path, out_path, feel_path=None):
         "slop_variant": round(sum(var) / len(var), 2) if var else None,
     }
     if feel:
-        s.update({"feel_replies": feel["replies"], "feel_gating": feel["gating"], "feel_over": feel["over"],
-                  "feel_failing": feel["failing"], "feel_longest": feel["longest"]})
+        s.update({"feel_replies": feel["replies"], "feel_s_failing": feel["s_failing"], "feel_over": feel["over"],
+                  "feel_failing": feel["failing"], "feel_longest": feel["longest"], "feel_replies_wq": feel["wq"],
+                  "feel_simplicity": {k: v["score"] for k, v in feel["simplicity"].items()}})
     json.dump(s, open(out_path, "w"), indent=1, sort_keys=True)
     print(json.dumps({k: v for k, v in s.items() if k != "ma_scores"}))
 
@@ -69,9 +71,15 @@ def compare(cur_path, base_path):
         if b.get(k) is not None and (c.get(k) is None or c[k] < b[k]):
             bad.append(f"{k}: {c.get(k)} < baseline {b[k]}")
     # Lower is better: a reply that newly fails a gating feel check, or newly runs over the cap, is a regression.
-    for k in ("feel_gating", "feel_over"):
+    for k in ("feel_s_failing", "feel_over"):
         if b.get(k) is not None and (c.get(k) is None or c[k] > b[k]):
             bad.append(f"{k}: {c.get(k)} > baseline {b[k]}")
+    cw = c.get("feel_replies_wq") or {}
+    for key, (w, q) in (b.get("feel_replies_wq") or {}).items():
+        if key not in cw:
+            bad.append(f"feel {key}: reply missing"); continue
+        if cw[key][0] > w: bad.append(f"feel {key}: {cw[key][0]} words > baseline {w}")
+        if cw[key][1] > q: bad.append(f"feel {key}: {cw[key][1]} questions > baseline {q}")
     for sid, sc in (b.get("ma_scores") or {}).items():
         cs = (c.get("ma_scores") or {}).get(sid)
         if cs is None or cs < sc - TOL:

@@ -973,15 +973,16 @@ export async function applyManyTurn(o: ApplyChatDeps, given?: { list: ShortlistE
     for (const x of r.refused) refused.push({ job_id: x.posting.job_id, company: x.posting.company, title: x.posting.title, reason: x.reason, said: x.said });
   }
   const kick = queued.length && !resumeMissing ? await prepareFor(o, queued.map((q) => q.job_id)) : null;
-  // Feel: a searched, named or linked batch opens with what was found (the note) or asked; its count line is short, and more
-  // than 3 queued are counted, not listed (every one is on the card).
+  // Feel: a searched, named or linked batch opens with what was found (the note) or asked; its count line is short, and it
+  // names at most 3 of what was queued (every one is on the card).
   const brief = !!(note || given) && (queued.length > 0 || already > 0);
   const ahead = prepareSentence(kick, queued.length);
   const parts: string[] = [brief ? `${coverageLine(queued.length, total, already).replace(/;.*$/, "")}; ${ahead ? ahead.replace(/^Preparing/, "preparing") : "nothing is prepared yet."}` : coverageLine(queued.length, total, already)];
   // "at <company>": exactly that employer (our company records name no subsidiaries, so none are added); said by name.
   if (what?.company && queued.length) parts.push(`Companies included: ${[...new Set(queued.map((q) => q.company))].join(", ")} (only that employer; no subsidiaries are on record).`);
   const namesAt = parts.length;
-  if (queued.length && !(brief && queued.length > 3)) parts.push(`Queued ${queued.length}${total > queued.length ? ` of the ${total}` : ""}${given ? " you asked for" : ask.kind === "all" && !note ? " I listed" : ""}: ${listed(queued.map(nameOf))}.`);
+  const queuedHead = `Queued ${queued.length}${total > queued.length ? ` of the ${total}` : ""}${given ? " you asked for" : ask.kind === "all" && !note ? " I listed" : ""}`;
+  if (queued.length) parts.push(`${queuedHead}: ${listed(queued.map(nameOf), brief ? 3 : 12)}.`);
   if (numbered && queued.length) parts.push(numbered);
   if (ahead && !brief) parts.push(ahead);
   if (resumeMissing && queued.length) parts.push(NO_RESUME_WAIT);
@@ -999,8 +1000,9 @@ export async function applyManyTurn(o: ApplyChatDeps, given?: { list: ShortlistE
   if (beyond) parts.push(beyond);
   const status = queued.length ? "queued" : already ? "already" : asking.length ? "asking_employer" : "refused";
   const tail = queued.length || already ? ` ${NOTHING_SENT_MANY(prepareRunsNow(o), brief)}` : "";
-  // The length budget (reply_feel.ts FEEL_CAP): over it, a brief reply drops the queued names (the card lists every one).
-  if (brief && parts.length > namesAt && /^Queued /.test(parts[namesAt]) && `${note}${parts.join(" ")}${tail}`.length > FEEL_CAP) parts.splice(namesAt, 1);
+  // The length budget (reply_feel.ts FEEL_CAP): over it, a brief reply keeps the count and drops the queued names (the card
+  // lists every one).
+  if (brief && parts.length > namesAt && parts[namesAt].startsWith(queuedHead) && `${note}${parts.join(" ")}${tail}`.length > FEEL_CAP) parts[namesAt] = `${queuedHead}.`;
   const linkLines = links.length ? `\n${links.map((r) => String(r.title)).join("\n")}` : "";
   return { reply: `${note}${parts.join(" ")}${tail}`.trim() + linkLines, status, intent, queued, refused, coverage: { queued: queued.length, total }, screen: screened.gate, ...(kick ? { prepare: kick } : {}),
     ...(asking.length ? { ask: asking.map((r) => ({ job_id: r.posting.job_id, url: r.posting.url, company: r.posting.company, title: r.posting.title })) } : {}) };

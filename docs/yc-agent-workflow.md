@@ -38,11 +38,13 @@ and a team of Claude agents as builders and reviewers. Every number below was pr
   75/75; the reviewer's tricky list inputs queued right 14/54. On the same commit, two runs gave identical numbers; a third, under load, moved MA14
   (now reported, not gated) and one slop count by one.
   [`bash scripts/evals/regress.sh`] A PR that lowers any number fails CI (`.github/workflows/eval-regress.yml`).
-- **Feel check ($0, code only, in the same gate):** every mass-apply reply is read against the owner's bar
-  (`supabase/functions/_shared/reply_feel.ts`, `scripts/evals/feel.ts`): over 400 characters outside a copyable block,
-  more than 3 list points, or the "Yes to what?" family gate (a reply newly failing one fails CI: `feel_gating`,
-  `feel_over`); key info late, filler, a link or email inside a sentence and a long answer to an ack are reported.
-  Of the 58 replies, 23 were over 400 characters (longest 24,424) before the fix; 1 is now (the receipt, 728).
+- **Feel check ($0, code only, in the same gate):** every mass-apply reply is read against the owner's S-caps
+  (2026-12-05: at most one question, 25 words for a first reply and 20 after, a one-line close of 12 words with no menu,
+  one next step, assume instead of asking, no filler, a File only past ~5 lines) and a scenario simplicity score, plus the
+  earlier reported checks (`supabase/functions/_shared/reply_feel.ts`, `scripts/evals/feel.ts`). Most replies fail the
+  caps today (56 of 58), so the gate is the regression direction: no reply gains words or questions over
+  `feel_replies_wq`, and `feel_s_failing` and `feel_over` may not rise. Over 400 characters: 23 of 58 before (longest
+  24,424), 2 after.
 - **Improve loop:** `scripts/evals/improve-loop.sh` runs the eval, summarizes failing checks, asks Claude for one
   product-code fix, reruns, and keeps the change only if nothing drops and something improves. Kept changes go to review.
 - **Independent review on every merge:** 478 approval lines in `docs/architect/approvals.txt`, 338 of them independent

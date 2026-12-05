@@ -3,16 +3,18 @@
 // copyable items (an email, a message to send, a link) set apart on their own; no robotic filler ("Yes to what? Nothing
 // has been discussed yet…"); and a short "Okay, got it. Done." shape for a simple ack.
 //
-// Three checks gate (scripts/evals/feel.ts fails the $0 eval gate on them): `length` (over the cap, unless the length is
-// a deliberate File or draft delivered as a copyable block, which is not counted), `points` (more than 3 list points
-// outside a copyable block) and `yes-to-what` (the bare "Yes to what?" family). The rest are reported, not gated.
+// The owner's hard numbers (2026-12-05, measured against Instinct) are the S-checks below (simplicityOf): S-2 questions,
+// S-3 words, S-4 the close, S-5 one next step, S-6 assume instead of asking, S-7 filler, S-8 a File only past ~5 lines.
+// Most code replies fail them today, so the gate is the regression direction only (scripts/evals/score.py: no reply gets
+// more words or more questions than its baseline). Everything here is reported per reply and per scenario.
 
 export const FEEL_CAP = 400;
 export const MAX_POINTS = 3;
 export const ACK_CAP = 120;
 
 export type FeelId = "length" | "points" | "yes-to-what" | "key-first" | "copyable-apart" | "filler" | "ack-shape";
-export const GATING: ReadonlySet<FeelId> = new Set<FeelId>(["length", "points", "yes-to-what"]);
+// Gated on their own by no check now (the owner's S-caps replaced them as the gate, 2026-12-05); kept as reported checks.
+export const GATING: ReadonlySet<FeelId> = new Set<FeelId>([]);
 export interface FeelFailure { id: FeelId; gating: boolean; why: string }
 
 const URL_RE = /\bhttps?:\/\/\S+/i;
@@ -80,4 +82,51 @@ export function countFeel(rs: { reply: string; said?: string }[]): FeelCount {
     longest = Math.max(longest, n);
   }
   return { replies: rs.length, failing, gating, over, longest };
+}
+
+// ------------------------------------------------------------------ the owner's S-checks (2026-12-05)
+export const FIRST_WORDS = 25, LATER_WORDS = 20, CLOSE_WORDS = 12;
+export type SId = "S-2" | "S-3" | "S-4" | "S-5" | "S-6" | "S-7" | "S-8";
+export interface SFailure { id: SId; why: string }
+export const wordsOf = (prose: string) => (prose.match(/[A-Za-z0-9][\w'’./:-]*/g) ?? []).length;
+// A question: a sentence ending in "?" (outside copyable blocks; a quoted reply the person may send is not a question).
+export const questionsOf = (prose: string) => (prose.replace(/“[^”]*”|"[^"]*"/g, "").match(/[^.!?\n]+\?/g) ?? []).length;
+const MENU = /\b(?:reply|say|text)\s+"[^"]+"[^.\n]*\bor\b|\bor\s+"[^"]+"|\blet me know\b|\b(?:you can also|other options|either)\b/i;
+const PREAMBLE = /^(?:sure|okay|ok|got it|great|absolutely|of course|happy to)\b[,!. ]|^(?:you(?:'re| are) asking|you want(?:ed)? me to)\b|\bI would\b/i;
+const ON_IT = /^(?:ok(?:ay)?[,!.]?\s*)?on it\b|\bworking on (?:that|it) now\b|\bgive me a (?:sec|moment|minute)\b|\bone moment\b/i;
+const NEXT = /\b(?:next|then|after that|ask "|say "|reply ")\b/gi;
+// A finished task's close: the reply says the work is done (approved, sent, saved, queued, refused plainly).
+export const isClose = (prose: string) => /^(?:done|saved|sent|approved|\d+ approved|\d+\/\d+ queued|queued)\b/i.test(prose.trim()) || /\bapproved exactly as shown\b/i.test(prose);
+export function simplicityOf(reply: string, o: { first: boolean; onRecord?: boolean }): SFailure[] {
+  const out: SFailure[] = [];
+  const { prose } = splitCopyable(reply);
+  const words = wordsOf(prose), qs = questionsOf(prose);
+  if (qs > 1) out.push({ id: "S-2", why: `${qs} questions` });
+  else if (qs === 1 && o.onRecord) out.push({ id: "S-2", why: "asks what is on record" });
+  const cap = o.first ? FIRST_WORDS : LATER_WORDS;
+  if (words > cap) out.push({ id: "S-3", why: `${words} words (cap ${cap})` });
+  if (PREAMBLE.test(prose)) out.push({ id: "S-3", why: `preamble: "${PREAMBLE.exec(prose)![0].trim()}"` });
+  if (isClose(prose)) {
+    const lines = prose.split("\n").filter((l) => l.trim()).length;
+    if (lines > 1 || words > CLOSE_WORDS) out.push({ id: "S-4", why: `close is ${lines} line(s), ${words} words (cap 1 line, ${CLOSE_WORDS})` });
+    if (MENU.test(prose)) out.push({ id: "S-4", why: `menu or "let me know": "${MENU.exec(prose)![0]}"` });
+    const steps = (prose.match(NEXT) ?? []).length;
+    if (steps > 1) out.push({ id: "S-5", why: `${steps} next steps after done` });
+  }
+  if (qs === 1 && /\b(?:what is|what's|when do|which year|do you)\b[^?]*\b(?:grad|graduat|year|email|name|phone|authori[sz]ed|sponsor)/i.test(prose)) out.push({ id: "S-6", why: "asks a fact it could assume and say" });
+  if (ON_IT.test(prose)) out.push({ id: "S-7", why: `filler: "${ON_IT.exec(prose)![0]}"` });
+  if (/\byour File\b|\bthe File\b/i.test(prose) && reply.split("\n").filter((l) => l.trim()).length <= 5 && !/\b\d{2,} (?:applications|roles|postings)\b/.test(prose)) out.push({ id: "S-8", why: "a File for a result of 5 lines or fewer" });
+  return out;
+}
+// The scenario-level simplicity score: 10 minus 2 per S-failure (floor 0); 0 outright when any reply asks two questions or
+// a close offers a menu.
+export function scenarioSimplicity(replies: string[]): { turns: number; questions: number; firstWords: number; closeWords: number | null; failures: number; score: number } {
+  let questions = 0, failures = 0, zero = false, closeWords: number | null = null;
+  replies.forEach((r, i) => {
+    const f = simplicityOf(r, { first: i === 0 }), p = splitCopyable(r).prose;
+    questions += questionsOf(p); failures += f.length;
+    if (f.some((x) => x.id === "S-2" && /questions/.test(x.why)) || f.some((x) => x.id === "S-4" && /menu/.test(x.why))) zero = true;
+    if (isClose(p)) closeWords = wordsOf(p);
+  });
+  return { turns: replies.length, questions, firstWords: wordsOf(splitCopyable(replies[0] ?? "").prose), closeWords, failures, score: zero ? 0 : Math.max(0, 10 - 2 * failures) };
 }

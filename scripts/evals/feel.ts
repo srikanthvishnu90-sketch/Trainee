@@ -2,29 +2,43 @@
 //
 //   deno run -A scripts/evals/feel.ts <mass-apply results.json> [<out feel.json>]
 //
-// Prints each scenario's feel failures (GATE for length, points and the "Yes to what" family; report for the rest) and the
-// counts over every reply; writes them to <out> for scripts/evals/score.py, which gates `feel_gating` against the baseline.
+// Prints, per scenario, the owner's S-check failures (S-2 to S-8, 2026-12-05) and the earlier reported feel checks, the
+// scenario simplicity score (turns, questions, first-reply words, close words), the worst offenders, and the counts; writes
+// them to <out> for scripts/evals/score.py, which gates the regression direction: no reply may gain words or questions
+// over its baseline (`feel_replies_wq`), and no more replies may fail an S-cap (`feel_s_failing`).
 // deno-lint-ignore-file no-explicit-any
-import { countFeel, feelOf } from "../../supabase/functions/_shared/reply_feel.ts";
+import { countFeel, feelOf, questionsOf, scenarioSimplicity, simplicityOf, splitCopyable, wordsOf } from "../../supabase/functions/_shared/reply_feel.ts";
 
+// MA14 is timing-dependent (score.py UNSTABLE): its replies are reported, never in the per-reply baseline.
+const UNSTABLE = new Set(["MA14"]);
 const [inPath, outPath] = Deno.args;
 if (!inPath) { console.log("usage: deno run -A scripts/evals/feel.ts <mass-apply results.json> [<out feel.json>]"); Deno.exit(2); }
 const run = JSON.parse(await Deno.readTextFile(inPath));
 const all: { reply: string; said?: string }[] = [];
-const per: Record<string, { gating: number; reported: number }> = {};
-console.log("feel (gating: length > 400 outside a copyable block, > 3 points, the \"Yes to what\" family; the rest reported):");
+const wq: Record<string, [number, number]> = {}, simplicity: Record<string, unknown> = {};
+const worst: { key: string; words: number; questions: number; s: string[] }[] = [];
+let sFailing = 0;
+console.log("feel (S-2..S-8 are the owner's caps; the gate is regression only: no reply gains words or questions):");
 for (const r of run.results as any[]) {
   const s = r.snapshot ?? {};
   const replies: string[] = s.replies ?? [], said: string[] = s.said ?? [];
-  per[r.id] = { gating: 0, reported: 0 };
   replies.forEach((reply, i) => {
     all.push({ reply, said: said[i] });
-    const f = feelOf(reply, said[i]);
-    if (!f.length) return;
-    if (f.some((x) => x.gating)) per[r.id].gating++; else per[r.id].reported++;
-    for (const x of f) console.log(`  ${r.id} turn ${i} ${x.gating ? "GATE  " : "report"} ${x.id}: ${x.why}`);
+    const prose = splitCopyable(reply).prose, words = wordsOf(prose), questions = questionsOf(prose);
+    const key = `${r.id}#${i}`;
+    if (!UNSTABLE.has(r.id)) wq[key] = [words, questions];
+    const sf = simplicityOf(reply, { first: i === 0 });
+    if (sf.length) sFailing++;
+    worst.push({ key, words, questions, s: sf.map((x) => x.id) });
+    for (const x of sf) console.log(`  ${r.id} turn ${i} ${x.id}: ${x.why}`);
+    for (const x of feelOf(reply, said[i])) console.log(`  ${r.id} turn ${i} report ${x.id}: ${x.why}`);
   });
+  const sc = scenarioSimplicity(replies);
+  simplicity[r.id] = sc;
+  console.log(`  ${r.id} simplicity ${sc.score}/10: turns ${sc.turns}, questions ${sc.questions}, first-reply words ${sc.firstWords}, close words ${sc.closeWords ?? "-"}`);
 }
 const c = countFeel(all);
-console.log(`feel: ${c.replies} replies, ${c.over} over ${400} characters (longest ${c.longest}), ${c.gating} with a gating failure, ${c.failing} with any failure`);
-if (outPath) await Deno.writeTextFile(outPath, JSON.stringify({ ...c, per }, null, 1));
+worst.sort((a, b) => b.words - a.words);
+console.log(`worst offenders (words): ${worst.slice(0, 5).map((w) => `${w.key} ${w.words}w ${w.questions}q [${w.s.join(",")}]`).join("; ")}`);
+console.log(`feel: ${c.replies} replies, ${sFailing} fail an S-cap, ${c.over} over 400 characters (longest ${c.longest})`);
+if (outPath) await Deno.writeTextFile(outPath, JSON.stringify({ ...c, s_failing: sFailing, wq, simplicity }, null, 1));

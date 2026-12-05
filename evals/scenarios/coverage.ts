@@ -19,7 +19,8 @@ import { FAMILIES, PROGRAMS, SEASONS } from "./gen.ts";
 export interface PoolPosting { company: string; title: string; description?: string; provider?: string; board?: string; closed_at?: string | null; inactive_at?: string | null;
   start_date?: string | null; term?: string | null; season?: string; season_from?: SeasonFrom }
 export type SeasonFrom = "title" | "fields" | "description" | "unstated";
-export interface ReadStats { boards: number; read: number; failed: number; errors: Record<string, number> }
+// `directory`: how many boards the board directory holds; gaps are claimed only from a read of all of them.
+export interface ReadStats { boards: number; read: number; failed: number; errors: Record<string, number>; directory?: number }
 // Above this share of failed boards, no gap is claimed: a gap may be a board that could not be read (review of #968).
 export const GAP_FAIL_MAX = 0.10;
 
@@ -98,7 +99,7 @@ export function firmGaps(dir: { boards: any[] }, sets: Record<string, { label: s
 
 async function livePool(providers: string[], maxBoards: number, conc: number) {
   const dir = JSON.parse(await Deno.readTextFile(new URL("../../packages/career-data/board-directory.json", import.meta.url)));
-  const boards = directoryBoards(dir).filter((b) => !providers.length || providers.includes(b.provider)).slice(0, maxBoards);
+  const all = directoryBoards(dir), boards = all.filter((b) => !providers.length || providers.includes(b.provider)).slice(0, maxBoards);
   const fetchFeed = boardFetchFeed(fetch, { userAgent: "TraineeCoverage/1.0 (job alerts)", timeoutMs: 20000 });
   const pool: PoolPosting[] = [], errors: Record<string, number> = {}; let next = 0, read = 0, failed = 0;
   await Promise.all(Array.from({ length: conc }, async () => {
@@ -111,15 +112,18 @@ async function livePool(providers: string[], maxBoards: number, conc: number) {
       } catch (e) { failed++; const k = errorClass(e); errors[k] = (errors[k] ?? 0) + 1; }
     }
   }));
-  return { pool, stats: { boards: boards.length, read, failed, errors } as ReadStats, note: `live read of ${boards.length} board(s) (${providers.join(",") || "all providers"})` };
+  return { pool, stats: { boards: boards.length, read, failed, errors, directory: all.length } as ReadStats, note: `live read of ${boards.length} board(s) (${providers.join(",") || "all providers"})` };
 }
 
 export function report(c: ReturnType<typeof coverage>, gaps: ReturnType<typeof firmGaps>, source: string, stats?: ReadStats, o: { sample?: boolean } = {}): string {
   const fmt = (n: number) => n.toLocaleString("en-US"), LB = stats && stats.failed > 0 ? " (LOWER BOUND)" : "";
   // no gap is claimed from a live read that read nothing (a --providers typo, --max-boards 0) or failed too often
   const rate = stats && stats.boards ? stats.failed / stats.boards : 0, lower = !!stats && stats.failed > 0, none = !!stats && stats.read === 0, claim = !none && rate <= GAP_FAIL_MAX;
+  // a read of part of the directory (--max-boards below it, a --providers subset) shows absences, not gaps
+  const partial = !!stats && stats.read + stats.failed !== stats.directory;
   // the committed sample is a few hundred postings: a family or cell it lacks is not a gap in the pool
-  const G = o.sample ? "## Sample-only absences (not gaps: the sample is not the pool; pass --pool or --live)" : "## Gaps" + LB;
+  const G = o.sample ? "## Sample-only absences (not gaps: the sample is not the pool; pass --pool or --live)"
+    : partial ? `## Partial-read absences (not gaps: read ${fmt(stats!.read + stats!.failed)} of ${stats!.directory == null ? "an unknown number of" : fmt(stats!.directory)} boards)${LB}` : "## Gaps" + LB;
   const read = stats ? [`Boards: ${fmt(stats.boards)} tried, ${fmt(stats.read)} read, ${fmt(stats.failed)} failed: ${(rate * 100).toFixed(1)}% of boards failed.`,
     ...(stats.failed ? [`Top error classes: ${Object.entries(stats.errors).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, n]) => `${k}: ${n}`).join(", ")}.`] : []),
     ...(lower ? ["**Every count and gap below is a LOWER BOUND**: postings on the boards that failed are not counted."] : []), ""] : [];
@@ -130,11 +134,11 @@ export function report(c: ReturnType<typeof coverage>, gaps: ReturnType<typeof f
     `| Other (no family) | ${fmt(c.rows.filter((r) => r.family === "Other").reduce((a, r) => a + r.postings, 0))} |`, "",
     "## Family x program x season" + LB, "", "| Family | Program | Season | Postings | Companies | Boards |", "|---|---|---|---|---|---|",
     ...c.rows.map((r) => `| ${r.family} | ${r.program} | ${r.season} | ${fmt(r.postings)} | ${r.companies} | ${r.boards} |`), "",
-    ...(claim ? [] : ["## Gaps", "", none ? "**Gaps not claimed**: 0 boards were read, so nothing here says what the pool lacks." : `**Gaps not claimed**: ${(rate * 100).toFixed(1)}% of boards failed, above the ${GAP_FAIL_MAX * 100}% limit. A gap here could be a board that was not read.`, ""]),
+    ...(claim ? [] : ["## No gap claimed", "", none ? "**Gaps not claimed**: 0 boards were read, so nothing here says what the pool lacks." : `**Gaps not claimed**: ${(rate * 100).toFixed(1)}% of boards failed, above the ${GAP_FAIL_MAX * 100}% limit. A gap here could be a board that was not read.`, ""]),
     ...(!claim ? [] : [G, "", `- Families with no open posting: ${c.noSource.join(", ") || "none"}.`,
     `- Student cells with nothing (family x internship/co-op/new grad x summer 2027 or 2027), ${c.emptyCells.length} of ${FAMILIES.length * 6}:`,
     ...FAMILIES.map((f) => { const e = c.emptyCells.filter((x) => x.family === f.id); return e.length ? `  - ${f.id}: ${e.map((x) => `${PROGRAMS.find((p) => p.id === x.program)?.id} ${x.season}`).join(", ")}` : ""; }).filter(Boolean),
-    ...(o.sample ? ["", "## Gaps (from the board directory, not the sample)", ""] : []), `- Named firms (firm-sets.json) with no live board, ${gaps.length}:`,
+    ...(o.sample || partial ? ["", "## Named firms with no live board (from the board directory, not the read)", ""] : []), `- Named firms (firm-sets.json) with no live board, ${gaps.length}:`,
     ...Object.entries(gaps.reduce((a: Record<string, string[]>, g) => { (a[g.set] ??= []).push(`${g.firm}${g.why !== "no board in the directory" ? ` (${g.why})` : ""}`); return a; }, {})).map(([s, f]) => `  - ${s}: ${f.join(", ")}`), ""])];
   return L.join("\n");
 }
@@ -146,7 +150,9 @@ if (import.meta.main) {
   const sets = JSON.parse(await Deno.readTextFile(new URL("firm-sets.json", dataDir))).sets;
   let pool: PoolPosting[], source: string, stats: ReadStats | undefined;
   if (a.includes("--live")) {
-    const r = await livePool(opt("--providers").split(",").filter(Boolean), Number(opt("--max-boards", "1000000")), Number(opt("--concurrency", "16")));
+    const mb = opt("--max-boards", "1000000");
+    if (!/^\d+$/.test(mb)) { console.error(`--max-boards must be a whole number of 0 or more, got ${JSON.stringify(mb)}`); Deno.exit(2); }
+    const r = await livePool(opt("--providers").split(",").filter(Boolean), Number(mb), Number(opt("--concurrency", "16")));
     pool = r.pool; source = r.note; stats = r.stats;
   } else if (opt("--pool")) {
     pool = (await Deno.readTextFile(opt("--pool"))).split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));

@@ -50,3 +50,23 @@ Deno.test("absences in the committed sample are marked sample-only, not gaps; a 
   const full = report(coverage(pool), firmGaps(dir, sets), "pool export", undefined);
   assert(full.includes("## Gaps") && full.includes("Families with no open posting") && !full.includes("Sample-only"), full);
 });
+
+// Third review of #968 (architect ruling): "## Gaps" only from a read of the whole directory at <= 10% failed.
+Deno.test("a partial live read labels its absences partial-read, never gaps", () => {
+  const swe = [{ company: "Acme", title: "Software Engineer Intern", description: "Summer 2027." }];
+  const md = report(coverage(swe), [], "live read", { boards: 1, read: 1, failed: 0, errors: {} });
+  assert(!md.includes("## Gaps"), md);
+  assert(md.includes("Partial-read absences (not gaps: read 1 of"), md);
+  const sub = report(coverage(swe), [], "live read", { boards: 5, read: 5, failed: 0, errors: {}, directory: 900 });
+  assert(!sub.includes("## Gaps") && sub.includes("read 5 of 900 boards"), sub);
+  const whole = report(coverage(swe), [], "live read", { boards: 900, read: 850, failed: 50, errors: { timeout: 50 }, directory: 900 });
+  assert(whole.includes("## Gaps") && !whole.includes("Partial-read"), whole);
+});
+
+Deno.test("--max-boards rejects a negative or non-integer value and exits nonzero", async () => {
+  for (const v of ["-1", "2.5", "x"]) {
+    const r = await new Deno.Command(Deno.execPath(), { args: ["run", "-A", "--no-check", new URL("./coverage.ts", import.meta.url).pathname, "--live", "--max-boards", v], stdout: "null", stderr: "piped" }).output();
+    assert(!r.success, v);
+    assert(new TextDecoder().decode(r.stderr).includes("--max-boards"), v);
+  }
+});

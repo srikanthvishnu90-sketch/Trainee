@@ -76,5 +76,8 @@ What broke, why, and the rule it produced. Newest first. Eval-case root causes i
   processes you started (by PID or by your own temp directory).
 - **A migration timestamp collided** with another branch's. Rule: check `supabase/migrations/` on trunk before naming
   a new migration.
+- **A blunt reply finaliser broke exact-wording tests** (#975: splitting a first line over 160 characters, and dropping
+  "Nothing was sent" by a word list on the person's text). Rule: a finaliser keys off the handler's result, not the
+  person's words, and never re-breaks lines that architect tests pin.
 - **The regress slop runner cannot run in a cloud session** whose network blocks esm.sh (it imports supabase-js from
   there at run time). Rule: run the mass-apply half and `scripts/evals/feel.ts` locally, and let CI run the full gate.

@@ -34,3 +34,7 @@ DECISIONS.md.
 - **Reply length (fix/short-replies, owner priority 1):** `finishReply` (reply_feel.ts) drops safety narration only on
   turns with no outbound action; whether "Nothing was sent" should also go from File-page notes (trainee-file) is the
   architect's call. The budget line is once a day per thread (`_careerThread.spendNoteDay`), not per person.
+  Review of #975: the narration is kept or dropped from the turn's result (intent, handler, status, card/result shape,
+  the turn's outbound writes), never the person's text; blockers are keyed by UTC day. Two router shortenings went back
+  to trunk's words until their tests are amended: the forms template (`career-routing-families.test.cjs` "fields:")
+  and the posting-requirement line (BUG-271, `career-iteration-named-gaps.test.cjs`).

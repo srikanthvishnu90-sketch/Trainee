@@ -20,7 +20,7 @@ const crypto = require("node:crypto");
 const { validateAction, assertObservation } = require("../../workers/career-browser/protocol.cjs");
 
 const dir = process.argv[2];
-if (!dir) { console.error("usage: portal-browser-helper.cjs <sessionDir>"); process.exit(2); }
+if (!dir && require.main === module) { console.error("usage: portal-browser-helper.cjs <sessionDir>"); process.exit(2); }
 
 function resolvePlaywright() {
   const tries = [];
@@ -36,7 +36,7 @@ function resolvePlaywright() {
   return null;
 }
 const pw = resolvePlaywright();
-if (!pw) { fs.writeFileSync(path.join(dir, "fatal.json"), JSON.stringify({ code: "PLAYWRIGHT_UNRESOLVABLE", message: "playwright not resolvable in helper (set UPMORE_PLAYWRIGHT_PATH)" })); process.exit(3); }
+if (!pw && require.main === module) { fs.writeFileSync(path.join(dir, "fatal.json"), JSON.stringify({ code: "PLAYWRIGHT_UNRESOLVABLE", message: "playwright not resolvable in helper (set UPMORE_PLAYWRIGHT_PATH)" })); process.exit(3); }
 
 const boards = new Map(); // boardId -> { context, page, url }
 let browser = null;
@@ -393,7 +393,14 @@ const normOpt = (s) => String(s || "").toLowerCase().replace(/[’‘]/g, "").re
 // "Prefer not to answer", "I don't wish to answer", "Do not wish to
 // disclose"...). Exact text matching made the §6.1 default unreliable;
 // decline-class equivalence is matched explicitly, nothing else is.
-const isDeclineText = (s) => /decline|prefer not|do not wish|don t wish|dont wish|not (to )?answer|not (to )?disclose|no answer/.test(normOpt(s));
+// F-024: the refusal verb family is wish AND want — Lever's disability
+// select renders the CC-305 wording "I do not want to answer", which
+// the wish-only vocabulary missed, so that one fill returned null while
+// its siblings (rendered with "decline"/"wish") landed. The widget
+// drive's in-page copy of this predicate (driveWidget) carries the
+// identical literal; tests/career-eeo-disability-decline.test.cjs
+// guards both the behavior and the two copies staying identical.
+const isDeclineText = (s) => /decline|prefer not|do not (wish|want)|don t (wish|want)|dont (wish|want)|not (to )?answer|not (to )?disclose|no answer/.test(normOpt(s));
 function matchOption(options, value) {
   const v = normOpt(value);
   if (!v) return null;
@@ -600,7 +607,7 @@ async function driveWidget(board, cmd) {
       // only when nothing stronger exists anywhere in the list.
       const seg = full.split(/\s+[-–—,]\s+/)[0].trim();
       let segHit = null, tokenHit = null, prefixHit = null, declineHit = null;
-      const isDecline = (s) => /decline|prefer not|do not wish|don t wish|dont wish|not (to )?answer|not (to )?disclose|no answer/.test(norm(s));
+      const isDecline = (s) => /decline|prefer not|do not (wish|want)|don t (wish|want)|dont (wish|want)|not (to )?answer|not (to )?disclose|no answer/.test(norm(s));
       const wantedDecline = isDecline(full);
       for (const sel of pools) {
         for (const el of Array.from(document.querySelectorAll(sel))) {
@@ -1006,8 +1013,15 @@ async function pump() {
     try { fs.unlinkSync(full); } catch (e) {}
   }
 }
+// Test seam for the F-024 guard (tests/career-eeo-disability-decline.test.cjs):
+// the option matcher and its decline predicate, exercised directly so the
+// guard drives the real fill logic, not a copy.
+module.exports.matchOption = matchOption;
+module.exports.isDeclineText = isDeclineText;
+if (require.main === module) {
 fs.writeFileSync(path.join(dir, "ready.json"), JSON.stringify({ pid: process.pid, at: Date.now(), chromiumSandbox: !SANDBOX_OFF }));
 setInterval(() => {
   pump().catch(() => {});
   if (Date.now() - lastActivity > 15 * 60 * 1000) process.exit(0);
 }, 25);
+}
